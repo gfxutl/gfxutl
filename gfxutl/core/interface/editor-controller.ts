@@ -1621,7 +1621,6 @@ export class EditorController {
     this.writeCameraAtTime(camera, time);
   };
   beginCameraHandleInteraction = (handle: CameraHandleKind, ndcX: number, ndcY: number) => {
-    if (this.state.playing) return;
     const generation = ++this.cameraHandleDragGeneration;
     this.cameraHandleDragTime = this.state.currentTime;
     this.cameraHandleDragQueue = this.cameraHandleDragQueue.then(() => this.engine.cameraHandleDrag("start", ndcX, ndcY, handle)).then(() => {

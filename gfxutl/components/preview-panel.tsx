@@ -250,8 +250,8 @@ export function PreviewPanel() {
   }, [controller, state.previewCropClipId]);
 
   useEffect(() => {
-    controller.setCameraHandles(inspectorView && (hoveredCamera || Boolean(draggingCameraHandle)) && !state.playing && !poppedOut);
-  }, [controller, draggingCameraHandle, hoveredCamera, inspectorView, poppedOut, state.playing]);
+    controller.setCameraHandles(inspectorView && (hoveredCamera || Boolean(draggingCameraHandle)) && !poppedOut);
+  }, [controller, draggingCameraHandle, hoveredCamera, inspectorView, poppedOut]);
 
   useEffect(() => () => {
     controller.setPreviewTransformHandles(undefined);
@@ -273,7 +273,7 @@ export function PreviewPanel() {
   };
 
   const hoverObject = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (state.playing || state.previewCropClipId || draggingClipId || draggingCameraHandleRef.current || inspectorNavigationActiveRef.current) return;
+    if ((state.playing && !inspectorView) || state.previewCropClipId || draggingClipId || draggingCameraHandleRef.current || inspectorNavigationActiveRef.current) return;
     pendingPickRef.current = { x: event.clientX, y: event.clientY };
     if (pickFrameRef.current !== null) return;
     const element = event.currentTarget;
@@ -485,7 +485,7 @@ export function PreviewPanel() {
   };
 
   const beginCameraHandleDrag = (event: ReactPointerEvent<HTMLDivElement>, handle: CameraHandleKind) => {
-    if (!inspectorView || state.playing || poppedOut || event.button !== 0) return;
+    if (!inspectorView || poppedOut || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     inspectorNavigationClickRef.current = true;
@@ -533,7 +533,7 @@ export function PreviewPanel() {
   };
 
   const beginInspectorNavigation = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!inspectorView || state.playing || poppedOut || event.button !== 0) return;
+    if (!inspectorView || poppedOut || event.button !== 0) return;
     const operation = event.ctrlKey || event.metaKey ? "pan" : event.shiftKey ? "walk" : "orbit";
     event.preventDefault();
     event.stopPropagation();
@@ -592,7 +592,7 @@ export function PreviewPanel() {
   };
 
   const zoomInspectorCamera = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!inspectorView || state.playing || poppedOut) return;
+    if (!inspectorView || poppedOut) return;
     event.preventDefault();
     event.stopPropagation();
     const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;

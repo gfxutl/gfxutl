@@ -61,6 +61,14 @@ test("inspector pointer navigation captures drags and wheel dolly stays bounded"
   assert.match(preview, /stage\.setPointerCapture\(pointerId\)/);
   assert.match(preview, /inspectorNavigationActiveRef\.current/);
   assert.match(preview, /moveInspectorCamera\("dolly", 0, delta\)/);
+  assert.match(preview, /const beginInspectorNavigation[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/);
+  assert.match(preview, /const zoomInspectorCamera[\s\S]*?if \(!inspectorView \|\| poppedOut\) return;/);
+  assert.match(preview, /state\.playing && !inspectorView/);
+  assert.match(preview, /const beginCameraHandleDrag[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/);
+
+  const worker = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
+  assert.match(worker, /previewView === "inspector", cameraHandlesVisible/);
+  assert.doesNotMatch(worker, /previewView === "inspector" && !playbackActive, cameraHandlesVisible/);
 });
 
 test("sequenceEnd preserves an explicit duration and expands for content", async () => {

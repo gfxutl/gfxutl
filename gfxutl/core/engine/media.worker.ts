@@ -1959,7 +1959,7 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
     height,
     `${timelineRevision}:${time}`,
   );
-  cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector" && !playbackActive, cameraHandlesVisible);
+  cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector", cameraHandlesVisible);
   await pluginRuntime.runFrame({ time, fps: previewFps, mode: playbackActive ? "playback" : "realtime" });
   await waitForPlaybackPresentation();
   const renderStartedAt = performance.now();
@@ -1992,7 +1992,7 @@ async function render(time: number, shouldCache: boolean, mode: "realtime" | "pl
   graphics?.setObjectPreviewActive(Boolean(focusClipId));
   if (playbackActive) {
     transformHandles?.sync();
-    cameraHandles?.sync();
+    if (previewView !== "inspector") cameraHandles?.sync();
   }
   if (previewView === "camera" && !focusClipId && mode === "playback" && ramPreviewEnabled && await renderCachedPreview(renderTime, previewFps)) {
     return { previewSource: "cache" as const };
@@ -3137,7 +3137,7 @@ async function handleMessage(message: EngineRequest) {
     }
     if (message.type === "camera-handles" && graphics) {
       cameraHandlesVisible = message.visible;
-      cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector" && !playbackActive, cameraHandlesVisible);
+      cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector", cameraHandlesVisible);
       if (previewView === "inspector" && !messageQueue.some((queued) => queued.type === "render")) graphics.render("inspector");
     }
     if (message.type === "camera-handle-drag" && graphics) {
