@@ -131,3 +131,4 @@ UIスレッドはグラフが要求したファイルを `File.stream()` のTran
 - `gfxutl/tests/`: Playwrightによる編集操作・描画・保存・書き出しのE2Eテスト
 
 `core/interface` と `core/engine` は互いをimportせず、`core/protocol` だけを共有します。これによりUI状態とRenderer実装の境界を保ちつつ、通信量を差分へ限定しています。
+
