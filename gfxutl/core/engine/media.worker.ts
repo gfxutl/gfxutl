@@ -6,7 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BufferTarget, CanvasSource, Input, Mp4OutputFormat, Output, VideoSampleSink, WebMOutputFormat } from "mediabunny";
+import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BufferTarget, CanvasSource, Input, Mp4OutputFormat, Output, type VideoSample, VideoSampleSink, WebMOutputFormat } from "mediabunny";
 import type { AudioProcessingSpec, CameraHandleKind, ClipEffect, ClipKeyframe, EngineRequest, EngineResponse, FilterRegion, MediaFileSource, PreviewPickResult, PreviewView, RenderClip, RenderFilter, SceneKeyframe, SceneObjectSpec, SceneSettings, SvgAssetSpec, TimelinePatch, TimelineSnapshot, TransformHandleKind } from "../protocol/engine-protocol";
 import { RamPreviewCache } from "./ram-preview-cache";
 import { createRenderPipeline, renderPipelineSettingsSignature, shadowTypeFrom, ThreeRendererCore, toneMappingFrom } from "./three-renderer-core";
@@ -27,6 +27,7 @@ import { croppedPlaneGeometry } from "../protocol/preview-crop";
 import { applyClipEffectNodes, clipEffectChangesAlpha } from "./clip-effect-nodes";
 import { applyClipMaskNodes } from "./clip-mask-nodes";
 import { resolveVisualOpacity, updateVisualOpacityControl } from "./visual-opacity";
+import { SequentialSampleCursor } from "./sequential-sample-cursor";
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 const canceledExports = new Set<string>();
@@ -110,6 +111,7 @@ interface VideoSurface {
   aspect: number;
   effectSignature: string;
   cropSignature: string;
+  playbackCursor?: SequentialSampleCursor<VideoSample>;
 }
 
 interface ImageRuntime {
@@ -241,10 +243,32 @@ let activeSceneObjectCount = 0;
 let activeModelObjectCount = 0;
 let activeParticleObjectCount = 0;
 let cachedPreviewSurface: CachedPreviewSurface | null = null;
+let deferredPreviewFrames: VideoFrame[] = [];
 let previewDecoder: VideoDecoder | null = null;
 let previewDecoderSize = "";
 let pendingPreviewDecode: ((frame: VideoFrame | null) => void) | null = null;
 let previewDecodeFlushTimer = 0;
+
+function closeVideoFrames(frames: VideoFrame[]) {
+  for (const frame of frames) {
+    try { frame.close(); } catch { /* A decoder error may already have invalidated the frame. */ }
+  }
+}
+
+function deferPreviewFrameRelease(frames: VideoFrame[]) {
+  deferredPreviewFrames.push(...frames);
+}
+
+function completePreviewPresentation(retiredFrames: VideoFrame[]) {
+  const releasable = deferredPreviewFrames;
+  deferredPreviewFrames = retiredFrames;
+  closeVideoFrames(releasable);
+}
+
+async function waitForPlaybackPresentation() {
+  if (!playbackActive || typeof worker.requestAnimationFrame !== "function") return;
+  await new Promise<void>((resolve) => worker.requestAnimationFrame(() => resolve()));
+}
 
 function resolveImageTexture(assetId: string, usage: "color" | "data" | "normal" | "background" | "environment") {
   const runtime = imageRuntimes.get(assetId);
@@ -322,6 +346,8 @@ async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nex
   cameraHandles = null;
   timelineParkingRoot = null;
   await graphics?.dispose();
+  closeVideoFrames(deferredPreviewFrames);
+  deferredPreviewFrames = [];
   encoder?.close();
   encoder = null;
   canvas = nextCanvas;
@@ -514,8 +540,9 @@ async function renderCachedPreview(time: number, fps: number) {
   surface.frame = frame;
   surface.texture.setFrame(frame);
   surface.mesh.visible = true;
+  await waitForPlaybackPresentation();
   graphics.render("camera");
-  retired?.close();
+  completePreviewPresentation(retired ? [retired] : []);
   return true;
 }
 
@@ -527,7 +554,9 @@ function removeVideoSurface(id: string) {
 }
 
 function disposeVideoSurface(id: string, surface: VideoSurface) {
-  surface.frame?.close();
+  surface.playbackCursor?.close();
+  if (surface.frame) deferPreviewFrameRelease([surface.frame]);
+  surface.frame = null;
   surface.texture.dispose();
   surface.mesh.geometry.dispose();
   surface.mesh.material.dispose();
@@ -789,7 +818,20 @@ function applyTextureCrop(surface: VideoSurface | ImageSurface, clip: RenderClip
   surface.cropSignature = signature;
 }
 
-async function updateVideoSurfaces(time: number, frame: RenderFrameIndex) {
+async function decodeVideoSurfaceSample(surface: VideoSurface, runtime: MediaRuntime, requestedTime: number, sequential: boolean) {
+  if (!runtime.videoSink) return null;
+  if (!sequential) {
+    surface.playbackCursor?.close();
+    surface.playbackCursor = undefined;
+    return runtime.videoSink.getSample(requestedTime);
+  }
+  surface.playbackCursor ??= new SequentialSampleCursor<VideoSample>((startTimestamp) => (
+    runtime.videoSink!.samples(startTimestamp)[Symbol.asyncIterator]()
+  ));
+  return surface.playbackCursor.sampleAt(requestedTime);
+}
+
+async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, sequentialPlayback = false) {
   const retiredFrames: VideoFrame[] = [];
   const samplesToClose: Array<Awaited<ReturnType<VideoSampleSink["getSample"]>>> = [];
   const readyClipIds: Array<{ clipId: string; timestamp: number }> = [];
@@ -800,7 +842,7 @@ async function updateVideoSurfaces(time: number, frame: RenderFrameIndex) {
   // grouped by asset: independent decoders run concurrently while requests
   // against the same MediaBunny sink remain ordered.
   const activeIds = new Set(frame.activeClips.map((clip) => clip.id));
-  const requestsByAsset = new Map<string, Array<{ clip: RenderClip; runtime: MediaRuntime; requestedTime: number }>>();
+  const requestsByAsset = new Map<string, Array<{ clip: RenderClip; runtime: MediaRuntime; surface: VideoSurface; requestedTime: number; sequential: boolean }>>();
   for (const clip of frame.residentClips) {
     if (!clip.assetId) continue;
     const runtime = mediaRuntimes.get(clip.assetId);
@@ -811,14 +853,14 @@ async function updateVideoSurfaces(time: number, frame: RenderFrameIndex) {
       : Math.max(0, clip.offset);
     if (surface.frame && Math.abs(surface.requestedTime - requestedTime) <= 0.000001) continue;
     const requests = requestsByAsset.get(clip.assetId) ?? [];
-    requests.push({ clip, runtime, requestedTime });
+    requests.push({ clip, runtime, surface, requestedTime, sequential: sequentialPlayback && activeIds.has(clip.id) });
     requestsByAsset.set(clip.assetId, requests);
   }
   const decoded = (await Promise.all([...requestsByAsset.values()].map(async (requests) => {
     requests.sort((left, right) => Number(activeIds.has(right.clip.id)) - Number(activeIds.has(left.clip.id)));
     const results: Array<{ clip: RenderClip; requestedTime: number; sample: Awaited<ReturnType<VideoSampleSink["getSample"]>> }> = [];
     for (const request of requests) {
-      const sample = await request.runtime.videoSink!.getSample(request.requestedTime).catch(() => null);
+      const sample = await decodeVideoSurfaceSample(request.surface, request.runtime, request.requestedTime, request.sequential).catch(() => null);
       results.push({ clip: request.clip, requestedTime: request.requestedTime, sample });
     }
     return results;
@@ -1891,7 +1933,7 @@ async function preloadTimelineObjects() {
   const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(preloadTime, frame);
   applyTimelineHierarchy(frame.activeClips);
   reportActiveSceneObjectCount();
-  retiredFrames.forEach((videoFrame) => videoFrame.close());
+  deferPreviewFrameRelease(retiredFrames);
   samplesToClose.forEach((sample) => sample?.close());
   for (const ready of readyClipIds) {
     reportedVideoClips.add(ready.clipId);
@@ -1908,7 +1950,7 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
   updateImageSurfaces(frame);
   updateModelSurfaces(time, frame);
   updateParticleSurfaces(time, frame);
-  const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(time, frame);
+  const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(time, frame, playbackActive);
   applyTimelineHierarchy(frame.activeClips);
   reportActiveSceneObjectCount();
   transformHandles?.sync(
@@ -1919,10 +1961,11 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
   );
   cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector" && !playbackActive, cameraHandlesVisible);
   await pluginRuntime.runFrame({ time, fps: previewFps, mode: playbackActive ? "playback" : "realtime" });
+  await waitForPlaybackPresentation();
   const renderStartedAt = performance.now();
   graphics.render(previewView);
   const renderedAt = performance.now();
-  retiredFrames.forEach((frame) => frame.close());
+  completePreviewPresentation(retiredFrames);
   samplesToClose.forEach((sample) => sample?.close());
   for (const ready of readyClipIds) {
     reportedVideoClips.add(ready.clipId);
@@ -1938,7 +1981,14 @@ async function render(time: number, shouldCache: boolean, mode: "realtime" | "pl
     : time;
   lastTimelineTime = time;
   previewFps = Math.max(1, Math.min(120, fps));
+  const wasPlaying = playbackActive;
   playbackActive = mode === "playback";
+  if (wasPlaying && !playbackActive) {
+    for (const surface of videoSurfaces.values()) {
+      surface.playbackCursor?.close();
+      surface.playbackCursor = undefined;
+    }
+  }
   graphics?.setObjectPreviewActive(Boolean(focusClipId));
   if (playbackActive) {
     transformHandles?.sync();

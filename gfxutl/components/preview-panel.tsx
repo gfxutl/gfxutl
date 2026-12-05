@@ -49,10 +49,10 @@ export function PreviewPanel() {
   const pickSequenceRef = useRef(0);
   const pendingPickRef = useRef<{ x: number; y: number } | null>(null);
   const inspectorNavigationClickRef = useRef(false);
+  const inspectorNavigationActiveRef = useRef(false);
   const previewClickStartRef = useRef<{ x: number; y: number } | null>(null);
   const hoveredCameraHandleRef = useRef<CameraHandleKind | null>(null);
   const draggingCameraHandleRef = useRef<CameraHandleKind | null>(null);
-  const cameraWheelTimerRef = useRef(0);
   const [hoveredClipId, setHoveredClipId] = useState<string | null>(null);
   const [hoveredHandle, setHoveredHandle] = useState<TransformHandleKind | null>(null);
   const [hoveredCamera, setHoveredCamera] = useState(false);
@@ -123,7 +123,6 @@ export function PreviewPanel() {
 
   useEffect(() => () => {
     if (pickFrameRef.current !== null) cancelAnimationFrame(pickFrameRef.current);
-    window.clearTimeout(cameraWheelTimerRef.current);
     popoutObserverRef.current?.disconnect();
     popoutDprCleanupRef.current?.();
     if (popoutRef.current && !popoutRef.current.closed) popoutRef.current.close();
@@ -274,7 +273,7 @@ export function PreviewPanel() {
   };
 
   const hoverObject = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (state.playing || state.previewCropClipId || draggingClipId || draggingCameraHandleRef.current) return;
+    if (state.playing || state.previewCropClipId || draggingClipId || draggingCameraHandleRef.current || inspectorNavigationActiveRef.current) return;
     pendingPickRef.current = { x: event.clientX, y: event.clientY };
     if (pickFrameRef.current !== null) return;
     const element = event.currentTarget;
@@ -538,14 +537,23 @@ export function PreviewPanel() {
     const operation = event.ctrlKey || event.metaKey ? "pan" : event.shiftKey ? "walk" : "orbit";
     event.preventDefault();
     event.stopPropagation();
-    inspectorNavigationClickRef.current = false;
+    pickSequenceRef.current += 1;
+    pendingPickRef.current = null;
+    hoveredCameraHandleRef.current = null;
+    setHoveredCameraHandle(null);
+    inspectorNavigationActiveRef.current = true;
     setInspectorNavigation(operation);
+    const stage = event.currentTarget;
     const pointerId = event.pointerId;
+    stage.setPointerCapture(pointerId);
+    const startX = event.clientX;
+    const startY = event.clientY;
     let previousX = event.clientX;
     let previousY = event.clientY;
     let deltaX = 0;
     let deltaY = 0;
     let moveFrame = 0;
+    let moved = false;
     const flushMove = () => {
       moveFrame = 0;
       if (!deltaX && !deltaY) return;
@@ -555,21 +563,28 @@ export function PreviewPanel() {
     };
     const move = (pointer: PointerEvent) => {
       if (pointer.pointerId !== pointerId) return;
-      deltaX += pointer.clientX - previousX;
-      deltaY += pointer.clientY - previousY;
+      const movementX = pointer.clientX - previousX;
+      const movementY = pointer.clientY - previousY;
+      if (!movementX && !movementY) return;
+      deltaX += movementX;
+      deltaY += movementY;
       previousX = pointer.clientX;
       previousY = pointer.clientY;
+      moved ||= isPreviewPointerDrag(startX, startY, pointer.clientX, pointer.clientY);
       if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
     };
     const end = (pointer: PointerEvent) => {
       if (pointer.pointerId !== pointerId) return;
       if (moveFrame) cancelAnimationFrame(moveFrame);
       flushMove();
-      inspectorNavigationClickRef.current = false;
+      inspectorNavigationActiveRef.current = false;
+      inspectorNavigationClickRef.current = moved && pointer.type !== "pointercancel";
+      if (stage.hasPointerCapture(pointerId)) stage.releasePointerCapture(pointerId);
       setInspectorNavigation(null);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);
+      if (inspectorNavigationClickRef.current) window.setTimeout(() => { inspectorNavigationClickRef.current = false; }, 0);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
@@ -582,9 +597,7 @@ export function PreviewPanel() {
     event.stopPropagation();
     const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
     if (!delta) return;
-    controller.moveCameraAtPlayhead("dolly", 0, delta, event.currentTarget.clientHeight);
-    window.clearTimeout(cameraWheelTimerRef.current);
-    cameraWheelTimerRef.current = window.setTimeout(controller.finishCameraInteraction, 160);
+    controller.moveInspectorCamera("dolly", 0, delta);
   };
 
   const beginStageInteraction = (event: ReactPointerEvent<HTMLDivElement>) => {

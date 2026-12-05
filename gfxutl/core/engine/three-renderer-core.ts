@@ -9,6 +9,7 @@ import type { LightSpec, PreviewView, SceneSettings, ToneMappingKind } from "../
 import { objectPreviewFrustum } from "../protocol/object-preview-camera";
 import { nativePreviewPixelRatio } from "../protocol/preview-resolution";
 import { INSPECTOR_HELPERS_LAYER, TRANSFORM_HANDLES_LAYER } from "./editor-layers";
+import { inspectorDollyDistance } from "./inspector-camera-navigation";
 
 const INSPECTOR_LAYER = INSPECTOR_HELPERS_LAYER;
 const MAX_PREVIEW_MSAA_SAMPLES = 4;
@@ -283,7 +284,7 @@ export class ThreeRendererCore {
     this.inspectorCameraInitialized = true;
   }
 
-  moveInspectorCamera(operation: "orbit" | "pan" | "walk", deltaX: number, deltaY: number) {
+  moveInspectorCamera(operation: "orbit" | "pan" | "walk" | "dolly", deltaX: number, deltaY: number) {
     if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return;
     this.updateInspectorCamera();
     const offset = this.inspectorCamera.position.clone().sub(this.inspectorTarget);
@@ -293,6 +294,9 @@ export class ThreeRendererCore {
       spherical.theta -= deltaX * 0.008;
       spherical.phi = THREE.MathUtils.clamp(spherical.phi - deltaY * 0.008, 0.05, Math.PI - 0.05);
       this.inspectorCamera.position.copy(this.inspectorTarget).add(offset.setFromSpherical(spherical));
+    } else if (operation === "dolly") {
+      const nextDistance = inspectorDollyDistance(distance, deltaY);
+      this.inspectorCamera.position.copy(this.inspectorTarget).add(offset.normalize().multiplyScalar(nextDistance));
     } else {
       const forward = this.inspectorTarget.clone().sub(this.inspectorCamera.position).normalize();
       const right = new THREE.Vector3().crossVectors(forward, this.inspectorCamera.up).normalize();

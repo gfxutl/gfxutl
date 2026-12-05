@@ -19,6 +19,50 @@ async function importThreeTransformHandles() {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 
+test("playback video decoding keeps a sequential iterator and restarts after seeks", async () => {
+  const { SequentialSampleCursor } = await importTypeScript("../core/engine/sequential-sample-cursor.ts");
+  const decoderStarts = [];
+  let decoderCount = 0;
+  class Sample {
+    constructor(timestamp) { this.timestamp = timestamp; }
+    clone() { return new Sample(this.timestamp); }
+    close() {}
+  }
+  const timestamps = [0, 1 / 30, 2 / 30, 3 / 30];
+  const cursor = new SequentialSampleCursor((startTimestamp) => {
+    decoderCount++;
+    decoderStarts.push(startTimestamp);
+    const firstAfterStart = timestamps.findIndex((timestamp) => timestamp > startTimestamp);
+    const startIndex = Math.max(0, (firstAfterStart < 0 ? timestamps.length : firstAfterStart) - 1);
+    return (async function* () {
+      for (const timestamp of timestamps.slice(startIndex)) yield new Sample(timestamp);
+    })();
+  });
+
+  assert.equal((await cursor.sampleAt(0)).timestamp, 0);
+  assert.equal((await cursor.sampleAt(1 / 30)).timestamp, 1 / 30);
+  assert.equal((await cursor.sampleAt(2 / 30)).timestamp, 2 / 30);
+  assert.equal(decoderCount, 1);
+
+  assert.equal((await cursor.sampleAt(0.01)).timestamp, 0);
+  assert.equal(decoderCount, 2);
+  assert.deepEqual(decoderStarts, [0, 0.01]);
+  cursor.close();
+});
+
+test("inspector pointer navigation captures drags and wheel dolly stays bounded", async () => {
+  const { inspectorDollyDistance } = await importTypeScript("../core/engine/inspector-camera-navigation.ts");
+  assert.ok(inspectorDollyDistance(10, 100) > 10);
+  assert.ok(inspectorDollyDistance(10, -100) < 10);
+  assert.equal(inspectorDollyDistance(0.001, -10_000), 0.05);
+  assert.equal(inspectorDollyDistance(1_000_000, 10_000), 100_000);
+
+  const preview = await readFile(new URL("../components/preview-panel.tsx", import.meta.url), "utf8");
+  assert.match(preview, /stage\.setPointerCapture\(pointerId\)/);
+  assert.match(preview, /inspectorNavigationActiveRef\.current/);
+  assert.match(preview, /moveInspectorCamera\("dolly", 0, delta\)/);
+});
+
 test("sequenceEnd preserves an explicit duration and expands for content", async () => {
   const { alignExportRangeToSequence, sequenceEnd } = await importTypeScript("../core/interface/sequence-duration.ts");
   assert.equal(sequenceEnd([], 30, 12), 12);
