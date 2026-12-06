@@ -343,7 +343,7 @@ svg { width: 16px; height: 16px; }
 .export-submit:hover { background: #e7e7e7; }
 
 /* Preview */
-.preview-panel { z-index: 4; top: var(--title-h); bottom: calc(var(--status-h) + var(--timeline-h)); left: calc(var(--rail-w) + var(--left-w)); right: var(--right-w); border-width: 0 1px 1px 0; background: #090a0b; display: grid; grid-template-rows: var(--pane-tab-h) minmax(0, 1fr); }
+.preview-panel { z-index: 4; top: var(--title-h); bottom: calc(var(--status-h) + var(--timeline-h)); left: calc(var(--rail-w) + var(--left-w)); right: var(--right-w); contain: layout paint; border-width: 0 1px 1px 0; background: #090a0b; display: grid; grid-template-rows: var(--pane-tab-h) minmax(0, 1fr); }
 .preview-tabs { min-width: 0; height: var(--pane-tab-h); display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; border-bottom: 1px solid #25282c; background: #101214; scrollbar-width: none; }
 .preview-tabs::-webkit-scrollbar { display: none; }
 .preview-tab { height: calc(var(--pane-tab-h) - 1px); flex: none; border: 0; border-right: 1px solid #282c30; background: #121416; color: #73787d; cursor: pointer; }

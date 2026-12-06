@@ -11,6 +11,7 @@ import { OPEN_AUDIO_RECORDING_EVENT } from "../core/interface/recording-events";
 import { OPEN_GFX_TEXT_EVENT, type GfxTextEditorEntry } from "../core/interface/gfxtext-document";
 import { clampCropInsets, croppedPlaneGeometry, resolveCropDrag, type CropHandle } from "../core/protocol/preview-crop";
 import { OBJECT_PREVIEW_WORLD_HEIGHT } from "../core/protocol/object-preview-camera";
+import { PANEL_RESIZE_END_EVENT } from "../core/interface/panel-resize-session";
 
 const AudioRecordingPanel = lazy(() => import("./audio-recording-panel").then((module) => ({ default: module.AudioRecordingPanel })));
 const GfxTextEditor = lazy(() => import("./gfxtext-editor").then((module) => ({ default: module.GfxTextEditor })));
@@ -88,14 +89,26 @@ export function PreviewPanel() {
     if (!canvas || !stage || poppedOut || activeAudioClip || recordingTabActive || activeGfxTextId) return;
     const rect = stage.getBoundingClientRect();
     controller.connectPreview(canvas, Math.floor(rect.width), Math.floor(rect.height), window.devicePixelRatio);
+    let resizeFrame = 0;
     const resize = () => {
-      const next = stage.getBoundingClientRect();
-      controller.resizePreview(Math.floor(next.width), Math.floor(next.height), window.devicePixelRatio);
+      if (resizeFrame || document.body.classList.contains("is-resizing")) return;
+      resizeFrame = window.requestAnimationFrame(() => {
+        resizeFrame = 0;
+        if (document.body.classList.contains("is-resizing")) return;
+        const next = stage.getBoundingClientRect();
+        controller.resizePreview(Math.floor(next.width), Math.floor(next.height), window.devicePixelRatio);
+      });
     };
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
     const stopDprObserver = observeDevicePixelRatio(window, resize);
-    return () => { observer.disconnect(); stopDprObserver(); };
+    window.addEventListener(PANEL_RESIZE_END_EVENT, resize);
+    return () => {
+      observer.disconnect();
+      stopDprObserver();
+      window.removeEventListener(PANEL_RESIZE_END_EVENT, resize);
+      if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
+    };
   }, [controller, poppedOut, surfaceKey, activeAudioClip?.id, recordingTabActive, activeGfxTextId]);
 
   useEffect(() => {

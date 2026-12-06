@@ -2,6 +2,7 @@ import type { KeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { EditorLayout } from "../core/interface";
 import { shallowEqual, useEditor } from "../core/interface";
 import { useI18n } from "../core/i18n";
+import { createAnimationFrameBatch, PANEL_RESIZE_END_EVENT } from "../core/interface/panel-resize-session";
 
 type ResizeKey = keyof EditorLayout;
 
@@ -9,6 +10,12 @@ const labels: Record<ResizeKey, string> = {
   leftPanelWidth: "メディアパネルの幅",
   rightPanelWidth: "インスペクタの幅",
   timelineHeight: "タイムラインの高さ",
+};
+
+const cssVariables: Record<ResizeKey, string> = {
+  leftPanelWidth: "--left-w",
+  rightPanelWidth: "--right-w",
+  timelineHeight: "--timeline-h",
 };
 
 export function PanelResizers() {
@@ -30,6 +37,13 @@ export function PanelResizers() {
     const startY = event.clientY;
     const startValue = state.layout[key];
     const orientation = key === "timelineHeight" ? "ns" : "ew";
+    const root = document.getElementById("main");
+    let finalValue = startValue;
+    const layoutUpdates = createAnimationFrameBatch(
+      window.requestAnimationFrame.bind(window),
+      window.cancelAnimationFrame.bind(window),
+      (value: number) => root?.style.setProperty(cssVariables[key], `${value}px`),
+    );
     document.body.classList.add("is-resizing", `is-resizing-${orientation}`);
 
     const move = (pointer: PointerEvent) => {
@@ -38,11 +52,14 @@ export function PanelResizers() {
         : key === "rightPanelWidth"
           ? startX - pointer.clientX
           : pointer.clientX - startX;
-      controller.setLayout({ [key]: Math.round(clampSize(key, startValue + delta)) });
+      finalValue = Math.round(clampSize(key, startValue + delta));
+      layoutUpdates.schedule(finalValue);
     };
     const end = () => {
+      layoutUpdates.flush();
+      controller.setLayout({ [key]: finalValue }, true);
       document.body.classList.remove("is-resizing", `is-resizing-${orientation}`);
-      controller.setLayout({}, true);
+      window.dispatchEvent(new Event(PANEL_RESIZE_END_EVENT));
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);

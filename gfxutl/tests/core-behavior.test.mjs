@@ -498,6 +498,38 @@ test("timeline resize alignment offers the playhead for either clip edge", async
   assert.equal(findTimelinePlayheadAlignment({ start: 4, duration: 2 }, 5, 10, ["start"]), null);
 });
 
+test("live panel resizing coalesces layout and defers expensive viewport work", async () => {
+  const { createAnimationFrameBatch } = await importTypeScript("../core/interface/panel-resize-session.ts");
+  const callbacks = [];
+  const cancelled = [];
+  const applied = [];
+  let nextHandle = 0;
+  const batch = createAnimationFrameBatch(
+    (callback) => { callbacks.push(callback); return ++nextHandle; },
+    (handle) => cancelled.push(handle),
+    (value) => applied.push(value),
+  );
+  batch.schedule(280);
+  batch.schedule(320);
+  assert.equal(callbacks.length, 1);
+  callbacks.shift()(0);
+  assert.deepEqual(applied, [320]);
+  batch.schedule(360);
+  batch.flush();
+  assert.deepEqual(cancelled, [2]);
+  assert.deepEqual(applied, [320, 360]);
+
+  const resizers = await readFile(new URL("../components/panel-resizers.tsx", import.meta.url), "utf8");
+  assert.match(resizers, /const move[\s\S]*?layoutUpdates\.schedule\(finalValue\)/);
+  assert.match(resizers, /const end[\s\S]*?controller\.setLayout\(\{ \[key\]: finalValue \}, true\)/);
+  const preview = await readFile(new URL("../components/preview-panel.tsx", import.meta.url), "utf8");
+  assert.match(preview, /document\.body\.classList\.contains\("is-resizing"\)/);
+  assert.match(preview, /addEventListener\(PANEL_RESIZE_END_EVENT, resize\)/);
+  const timeline = await readFile(new URL("../components/timeline-panel.tsx", import.meta.url), "utf8");
+  assert.match(timeline, /document\.body\.classList\.contains\("is-resizing"\)/);
+  assert.match(timeline, /addEventListener\(PANEL_RESIZE_END_EVENT, schedule\)/);
+});
+
 test("timeline ruler hover seek accounts for scrolling and clamps to the sequence", async () => {
   const { timelineRulerSeekTime } = await importTypeScript("../core/interface/timeline-ruler-seek.ts");
   assert.equal(timelineRulerSeekTime(50, 150, 20, 30), 10);

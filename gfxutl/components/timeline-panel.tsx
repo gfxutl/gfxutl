@@ -24,6 +24,7 @@ import type { MediaAsset, SceneKeyframe, TimelineClip } from "../core/interface"
 import { useI18n } from "../core/i18n";
 import { constrainTimelineDrag, resolveTimelineDragAxis, type TimelineDragAxis } from "../core/interface/timeline-drag";
 import { timelineRulerSeekTime } from "../core/interface/timeline-ruler-seek";
+import { PANEL_RESIZE_END_EVENT } from "../core/interface/panel-resize-session";
 
 const MIN_WORKSPACE_HEIGHT = 720;
 const BASE_PX_PER_SECOND = 26;
@@ -188,14 +189,19 @@ export function TimelinePanel() {
         return current.scrollLeft === next.scrollLeft && current.scrollTop === next.scrollTop && current.width === next.width && current.height === next.height ? current : next;
       });
     };
-    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const schedule = () => {
+      if (frame || document.body.classList.contains("is-resizing")) return;
+      frame = requestAnimationFrame(update);
+    };
     update();
     scroll.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener(PANEL_RESIZE_END_EVENT, schedule);
     const observer = new ResizeObserver(schedule);
     observer.observe(scroll);
     return () => {
       if (frame) cancelAnimationFrame(frame);
       scroll.removeEventListener("scroll", schedule);
+      window.removeEventListener(PANEL_RESIZE_END_EVENT, schedule);
       observer.disconnect();
     };
   }, []);
