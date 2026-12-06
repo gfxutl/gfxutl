@@ -54,6 +54,7 @@ export interface GeometrySpec {
   depth?: number;
   color?: number;
   outlineColor?: number;
+  /** 2D Text outline width in output pixels. */
   outlineWidth?: number;
   /** Raster density used by Canvas-backed geometry, measured in output pixels per world unit. */
   rasterPixelsPerUnit?: number;

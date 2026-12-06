@@ -23,3 +23,8 @@ export function clampTextLetterSpacing(value: number) {
 export function textLetterSpacingDistance(fontSize: number, letterSpacing = 0) {
   return Math.max(0, Number.isFinite(fontSize) ? fontSize : 0) * clampTextLetterSpacing(letterSpacing) / 100;
 }
+
+/** Resolves a 2D Text outline width measured directly in output pixels. */
+export function text2DOutlinePixels(outlineWidth = 0) {
+  return Math.max(0, Number.isFinite(outlineWidth) ? outlineWidth : 0);
+}

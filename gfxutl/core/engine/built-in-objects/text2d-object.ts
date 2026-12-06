@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import type { GeometrySpec } from "../../protocol/engine-protocol";
 import { fontVariationWeight, type FontVariationSettings } from "../../fonts/font-variation";
-import { textLetterSpacingDistance } from "../../interface/text-spacing";
+import { text2DOutlinePixels, textLetterSpacingDistance } from "../../interface/text-spacing";
 import { BuiltInObject } from "./built-in-object";
 
 const FONT_PIXELS = 128;
@@ -71,7 +71,7 @@ function createCanvasTextGeometry(spec: GeometrySpec) {
   const size = Math.max(0.001, spec.size ?? 1.2);
   const fontPixels = Math.max(16, Math.ceil(spec.rasterPixelsPerUnit === undefined ? FONT_PIXELS : size * spec.rasterPixelsPerUnit));
   const idealLetterSpacingPixels = textLetterSpacingDistance(fontPixels, spec.letterSpacing);
-  const idealOutlinePixels = Math.max(0, (spec.outlineWidth ?? 0) / size * fontPixels);
+  const idealOutlinePixels = text2DOutlinePixels(spec.outlineWidth);
   const idealPadding = Math.max(2, Math.ceil(idealOutlinePixels + fontPixels * 0.08));
   const probe = createCanvas(1, 1);
   const probeContext = contextFor(probe);
