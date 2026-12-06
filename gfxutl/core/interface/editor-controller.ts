@@ -22,7 +22,7 @@ import { AUDIO_WAVEFORM_VERSION } from "./audio-waveform";
 import { orderedTimelineFilters, orderedVisualClips } from "./timeline-draw-order";
 import { defaultThreeGeometry, isThreeGeometryKind, threeGeometryClassName } from "../protocol/three-geometry-catalog";
 import { nativePreviewPixelRatio } from "../protocol/preview-resolution";
-import { createEmptyTimelineKeyframe, resolveTimelineKeyframeTime } from "./timeline-keyframe";
+import { createEmptyTimelineKeyframe, resolveTimelineKeyframeTime, scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } from "./timeline-keyframe";
 import { isSvgImageFile, isTextureImageFile, mediaKindForFile } from "./media-format";
 import type { FontData } from "three/addons/loaders/FontLoader.js";
 
@@ -1752,10 +1752,11 @@ export class EditorController {
     if (this.state.playing) this.syncAudioPlayback(true, true);
   };
 
-  resizeStaticClip = (id: string, start: number, duration: number) => {
+  resizeStaticClip = (id: string, start: number, duration: number, keyframeOrigin?: { duration: number; keyframes?: ClipKeyframe[] }) => {
     const clip = this.state.clips.find((item) => item.id === id);
     if (!clip || clip.locked) return;
     const asset = clip.assetId ? this.state.assets.find((item) => item.id === clip.assetId) : undefined;
+    const isTimedMedia = asset?.kind === "video" || asset?.kind === "audio";
     const minimumDuration = 1 / this.state.fps;
     const requestedStart = Math.max(0, start);
     const oldEnd = clip.start + clip.duration;
@@ -1764,17 +1765,28 @@ export class EditorController {
     const speed = Math.max(0.01, (clip.speed ?? 100) / 100);
     let nextStart = requestedStart;
     let nextOffset = clip.offset;
-    if (isLeftTrim && asset && asset.kind !== "image") {
+    if (isLeftTrim && isTimedMedia) {
       const delta = requestedStart - clip.start;
       nextOffset = Math.max(0, clip.offset + delta * speed);
       // A left trim cannot expose media before source time zero.
       if (nextOffset === 0 && clip.offset + delta * speed < 0) nextStart = clip.start - clip.offset / speed;
     }
     let nextDuration = Math.max(minimumDuration, isLeftTrim ? oldEnd - nextStart : duration);
-    if (asset && asset.kind !== "image" && asset.duration > 0) {
+    if (isTimedMedia && asset.duration > 0) {
       nextDuration = Math.min(nextDuration, Math.max(minimumDuration, (asset.duration - nextOffset) / speed));
     }
-    const proposed = this.state.clips.map((item) => item.id === id ? { ...item, start: nextStart, duration: nextDuration, offset: nextOffset } : item);
+    const keyframeSource = keyframeOrigin?.keyframes ?? clip.keyframes;
+    const keyframeSourceDuration = keyframeOrigin?.duration ?? clip.duration;
+    const nextKeyframes = shouldScaleTimelineKeyframesWithDuration(clip, asset)
+      ? scaleTimelineKeyframeTimes(keyframeSource, keyframeSourceDuration, nextDuration)
+      : clip.keyframes;
+    const proposed = this.state.clips.map((item) => item.id === id ? {
+      ...item,
+      start: nextStart,
+      duration: nextDuration,
+      offset: nextOffset,
+      keyframes: nextKeyframes,
+    } : item);
     if (hasGroupBoundaryCrossing(proposed)) return;
     this.update({
       clips: assignTimelineGroups(proposed),

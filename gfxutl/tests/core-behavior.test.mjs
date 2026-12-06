@@ -101,6 +101,28 @@ test("timeline object double-click times clamp and snap to frame boundaries", as
   });
 });
 
+test("non-media timeline object keyframes scale proportionally with duration", async () => {
+  const { scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } = await importTypeScript("../core/interface/timeline-keyframe.ts");
+  const keyframes = [
+    { id: "start", property: "opacity", time: 0, value: 0 },
+    { id: "middle", property: "opacity", time: 2, value: 50 },
+    { id: "end", property: "opacity", time: 5, value: 100 },
+  ];
+
+  assert.deepEqual(scaleTimelineKeyframeTimes(keyframes, 5, 8), [
+    { id: "start", property: "opacity", time: 0, value: 0 },
+    { id: "middle", property: "opacity", time: 3.2, value: 50 },
+    { id: "end", property: "opacity", time: 8, value: 100 },
+  ]);
+  assert.equal(shouldScaleTimelineKeyframesWithDuration({ kind: "title" }), true);
+  assert.equal(shouldScaleTimelineKeyframesWithDuration({ kind: "filter" }), true);
+  assert.equal(shouldScaleTimelineKeyframesWithDuration({ kind: "object" }), true);
+  assert.equal(shouldScaleTimelineKeyframesWithDuration({ kind: "object" }, { kind: "model" }), true);
+  assert.equal(shouldScaleTimelineKeyframesWithDuration({ kind: "video" }, { kind: "video" }), false);
+  assert.equal(shouldScaleTimelineKeyframesWithDuration({ kind: "audio" }, { kind: "audio" }), false);
+  assert.equal(shouldScaleTimelineKeyframesWithDuration({ kind: "object" }, { kind: "image" }), false);
+});
+
 test("SVG files are accepted and converted to native Three.js vector meshes", async () => {
   const { isBrowserPreviewImageName, isImportImageName, isTextureImageFile, mediaKindForFile, SUPPORTED_MEDIA_EXTENSIONS } = await importTypeScript("../core/interface/media-format.ts");
   assert.equal(SUPPORTED_MEDIA_EXTENSIONS.has("svg"), true);

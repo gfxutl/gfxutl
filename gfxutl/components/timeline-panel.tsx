@@ -747,6 +747,7 @@ const Clip = memo(function Clip({ clip, asset, waveformPeaks, pxPerSecond, verti
     const originalStart = clip.start;
     const originalDuration = clip.duration;
     const originalEnd = originalStart + originalDuration;
+    const originalKeyframes = clip.keyframes;
     const minimumDuration = 1 / fps;
     setResizing(true);
     const move = (pointer: PointerEvent) => {
@@ -759,7 +760,7 @@ const Clip = memo(function Clip({ clip, asset, waveformPeaks, pxPerSecond, verti
         onAlignmentSuggestions(alignment?.suggestions ?? []);
         const snappedStart = !snapEnabled || pointer.shiftKey ? rawStart : alignment?.start ?? Math.round(rawStart * fps) / fps;
         const start = Math.max(0, Math.min(originalEnd - minimumDuration, snappedStart));
-        controller.resizeStaticClip(clip.id, start, originalEnd - start);
+        controller.resizeStaticClip(clip.id, start, originalEnd - start, { duration: originalDuration, keyframes: originalKeyframes });
       } else {
         const rawDuration = originalDuration + delta;
         const candidateDuration = Math.max(minimumDuration, rawDuration);
@@ -767,7 +768,7 @@ const Clip = memo(function Clip({ clip, asset, waveformPeaks, pxPerSecond, verti
         const alignment = findTimelineAlignment({ start: originalStart, duration: candidateDuration, y: clip.y, height: timelineClipHeight(clip) }, snapshot.clips, new Set([clip.id]), pxPerSecond, verticalZoom, ["end"], [], snapshot.currentTime);
         onAlignmentSuggestions(alignment?.suggestions ?? []);
         const duration = Math.max(minimumDuration, !snapEnabled || pointer.shiftKey ? rawDuration : alignment?.time !== undefined ? alignment.time - originalStart : Math.round(rawDuration * fps) / fps);
-        controller.resizeStaticClip(clip.id, originalStart, duration);
+        controller.resizeStaticClip(clip.id, originalStart, duration, { duration: originalDuration, keyframes: originalKeyframes });
       }
     };
     const end = () => {
