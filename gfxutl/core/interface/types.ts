@@ -33,6 +33,8 @@ export interface MediaAsset {
   sourcePath?: string;
   color: string;
   handle?: FileSystemFileHandle;
+  /** Initialization segment paired with a CMAF media segment. */
+  initHandle?: FileSystemFileHandle;
   fileStatus?: "ready" | "loading" | "permission-required" | "missing";
 }
 

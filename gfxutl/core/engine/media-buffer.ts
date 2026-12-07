@@ -6,6 +6,7 @@ export const MEDIA_BUFFER_MAX_BYTES = 128 * 1024 * 1024;
 interface MediaBufferEntry {
   source: MediaFileSource;
   file: File;
+  initFile?: File;
   profile: SourceIoProfile;
   touched: number;
   generation: number;
@@ -22,10 +23,15 @@ interface MediaBufferInstance {
   dispose: (value: unknown) => void;
 }
 
+function mediaBufferEntrySize(entry: MediaBufferEntry) {
+  return entry.source.size + (entry.initFile?.size ?? 0);
+}
+
 export interface BufferedMediaSource {
   source: MediaFileSource;
   blob: Blob;
   mediaSource: BlobSource;
+  initMediaSource?: BlobSource;
   profile: SourceIoProfile;
   readAll(): Promise<Uint8Array<ArrayBuffer>>;
 }
@@ -59,7 +65,10 @@ export class MediaBuffer {
 
   get usedBytes() {
     let total = 0;
-    for (const assetId of this.residentAssetIds) total += this.entries.get(assetId)?.source.size ?? 0;
+    for (const assetId of this.residentAssetIds) {
+      const entry = this.entries.get(assetId);
+      if (entry) total += mediaBufferEntrySize(entry);
+    }
     return total;
   }
 
@@ -92,10 +101,10 @@ export class MediaBuffer {
       .filter((entry): entry is readonly [string, MediaBufferEntry] => Boolean(entry[1]) && !selectedSet.has(entry[0]))
       .sort((left, right) => right[1].touched - left[1].touched);
     for (const [assetId, entry] of tail) {
-      if (entry.source.size > available) continue;
+      if (mediaBufferEntrySize(entry) > available) continue;
       selected.push(assetId);
       selectedSet.add(assetId);
-      available -= entry.source.size;
+      available -= mediaBufferEntrySize(entry);
     }
 
     for (const assetId of [...this.residentAssetIds]) if (!selectedSet.has(assetId)) this.evictInstances(assetId);
@@ -106,20 +115,24 @@ export class MediaBuffer {
 
   reconcile() { return this.setGraph(this.graph); }
 
-  async load(assetId: string, source: MediaFileSource, file: File) {
+  async load(assetId: string, source: MediaFileSource, file: File, initFile?: File) {
     if (!Number.isSafeInteger(source.size) || source.size < 0) throw new Error(`${source.name}: ファイルサイズが不正です`);
-    this.ensureCapacity(source.size, assetId);
+    this.ensureCapacity(source.size + (initFile?.size ?? 0), assetId);
     const existing = this.entries.get(assetId);
-    const unchanged = existing?.source.size === source.size && existing.source.lastModified === source.lastModified;
+    const unchanged = existing?.source.size === source.size
+      && existing.source.lastModified === source.lastModified
+      && existing.initFile?.size === initFile?.size
+      && existing.initFile?.lastModified === initFile?.lastModified;
     if (!unchanged && existing) {
       this.evict(assetId);
       if (existing.retainCount) this.notifyEviction(assetId, existing);
     }
     const profile: SourceIoProfile = { backend: "blob-source", bytesRead: 0, readOperations: 0, largestRead: 0 };
-    if (!unchanged) this.entries.set(assetId, { source, file, profile, touched: ++this.clock, generation: 0, retainCount: 0, evictionPending: false, evictionNotified: false, deletePending: false, instances: new Map(), pendingInstances: new Map() });
+    if (!unchanged) this.entries.set(assetId, { source, file, initFile, profile, touched: ++this.clock, generation: 0, retainCount: 0, evictionPending: false, evictionNotified: false, deletePending: false, instances: new Map(), pendingInstances: new Map() });
     else {
       existing.source = source;
       existing.file = file;
+      existing.initFile = initFile;
       existing.touched = ++this.clock;
       if (!existing.evictionNotified) {
         existing.evictionPending = false;
@@ -140,6 +153,7 @@ export class MediaBuffer {
       source: entry.source,
       blob: entry.file,
       mediaSource,
+      initMediaSource: entry.initFile ? new BlobSource(entry.initFile) : undefined,
       profile: entry.profile,
       readAll: async () => new Uint8Array(await entry.file.arrayBuffer()),
     };

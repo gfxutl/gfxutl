@@ -2,7 +2,7 @@ import type { RendererPluginBundle, RendererPluginInfo } from "../plugins/plugin
 import type { FontVariationSettings } from "../fonts/font-variation";
 
 export interface ExportSettings {
-  format: "mp4" | "webm";
+  format: "mp4" | "mov" | "cmaf" | "webm";
   videoCodec: "avc" | "hevc" | "vp8" | "vp9" | "av1";
   audioCodec: "aac" | "opus" | "vorbis" | "none";
   width: number;
@@ -519,11 +519,11 @@ export type EngineRequest =
   | { type: "render"; sequence: number; time: number; cache: boolean; mode: "realtime" | "playback"; fps: number; previewView: PreviewView; focusClipId?: string; sceneSettingsPatch?: SceneSettingsPatch }
   | { type: "timeline-sync"; snapshot: TimelineSnapshot }
   | { type: "timeline-patch"; patch: TimelinePatch }
-  | { type: "inspect-media"; requestId: string; assetId: string; source: MediaFileSource; file: File }
+  | { type: "inspect-media"; requestId: string; assetId: string; source: MediaFileSource; file: File; initFile?: File }
   | { type: "inspect-image"; requestId: string; assetId: string; source: MediaFileSource; file: File; svg?: SvgAssetSpec }
   | { type: "inspect-model"; requestId: string; assetId: string; source: MediaFileSource; file: File }
   | { type: "media-buffer-plan"; graph: MediaReadGraph }
-  | { type: "media-buffer-load"; assetId: string; kind: "video" | "audio" | "image" | "model"; source: MediaFileSource; file: File; svg?: SvgAssetSpec }
+  | { type: "media-buffer-load"; assetId: string; kind: "video" | "audio" | "image" | "model"; source: MediaFileSource; file: File; initFile?: File; svg?: SvgAssetSpec }
   | { type: "release-media"; assetId: string }
   | { type: "decode-audio-preview"; requestId: string; assetId: string; startTime: number; endTime: number }
   | { type: "media-thumbnail"; requestId: string; assetId: string; time: number; timeline?: { width: number; height: number } }
@@ -563,7 +563,7 @@ export type EngineResponse =
   | { type: "audio-preview-data"; requestId: string; chunks: Array<{ timestamp: number; duration: number; sampleRate: number; channels: ArrayBuffer[] }> }
   | { type: "media-thumbnail"; requestId: string; bitmap?: ImageBitmap; frame?: VideoFrame; peaks?: number[] }
   | { type: "export-progress"; requestId: string; progress: number }
-  | { type: "export-complete"; requestId: string; buffer: ArrayBuffer; mimeType: string }
+  | { type: "export-complete"; requestId: string; buffer: ArrayBuffer; mimeType: string; initBuffer?: ArrayBuffer }
   | { type: "export-canceled"; requestId: string }
   | { type: "geometry-ready"; id: string }
   | { type: "scene-object-count"; count: number }

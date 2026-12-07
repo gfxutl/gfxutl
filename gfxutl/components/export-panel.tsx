@@ -24,12 +24,12 @@ export function ExportPanel() {
       <div className="export-group">
         <div className="export-group-title"><FileVideo2 /> {t("ファイル")}</div>
         <label className="export-field"><span>{t("ファイル名")}</span><input value={settings.filename} onChange={(event) => controller.updateExportSettings({ filename: event.target.value })} /></label>
-        <label className="export-field"><span>{t("形式")}</span><select value={settings.format} onChange={(event) => controller.updateExportSettings({ format: event.target.value as "mp4" | "webm" })}><option value="mp4">MP4</option><option value="webm">WebM</option></select></label>
+        <label className="export-field"><span>{t("形式")}</span><select value={settings.format} onChange={(event) => controller.updateExportSettings({ format: event.target.value as typeof settings.format })}><option value="mp4">MP4</option><option value="mov">MOV</option><option value="cmaf">CMAF</option><option value="webm">WebM</option></select></label>
       </div>
       <div className="export-group">
         <div className="export-group-title"><Settings2 /> {t("映像")}</div>
         <label className="export-field"><span>{t("映像コーデック")}</span><select value={settings.videoCodec} onChange={(event) => controller.updateExportSettings({ videoCodec: event.target.value as typeof settings.videoCodec })}>
-          {settings.format === "mp4" ? <><option value="avc">H.264 / AVC</option><option value="hevc">H.265 / HEVC</option><option value="av1">AV1</option></> : <><option value="vp9">VP9</option><option value="vp8">VP8</option><option value="av1">AV1</option></>}
+          {settings.format !== "webm" ? <><option value="avc">H.264 / AVC</option><option value="hevc">H.265 / HEVC</option><option value="av1">AV1</option></> : <><option value="vp9">VP9</option><option value="vp8">VP8</option><option value="av1">AV1</option></>}
         </select></label>
         <div className="export-field"><span>{t("範囲（秒）")}</span><div className="export-range"><input aria-label={t("開始時間")} type="number" min={0} max={settings.endTime} step={0.1} value={settings.startTime} onChange={(event) => controller.updateExportSettings({ startTime: Number(event.target.value) })} /><i>–</i><input aria-label={t("終了時間")} type="number" min={settings.startTime} step={0.1} value={settings.endTime} onChange={(event) => controller.updateExportSettings({ endTime: Number(event.target.value) })} /></div></div>
         <label className="export-field"><span>{t("解像度")}</span><select value={hasPreset ? presetValue : "custom"} onChange={(event) => {
@@ -44,7 +44,7 @@ export function ExportPanel() {
         <div className="export-group-title"><Settings2 /> {t("音声")}</div>
         <label className="export-field"><span>{t("音声コーデック")}</span><select value={settings.audioCodec} onChange={(event) => controller.updateExportSettings({ audioCodec: event.target.value as typeof settings.audioCodec })}>
           <option value="none">{t("音声なし")}</option>
-          {settings.format === "mp4" ? <><option value="aac">AAC</option><option value="opus">Opus</option></> : <><option value="opus">Opus</option><option value="vorbis">Vorbis</option></>}
+          {settings.format !== "webm" ? <><option value="aac">AAC</option><option value="opus">Opus</option></> : <><option value="opus">Opus</option><option value="vorbis">Vorbis</option></>}
         </select></label>
         {settings.audioCodec !== "none" && <label className="export-field"><span>{t("音声レート")}</span><div className="bitrate-input"><input type="number" min={32} max={512} step={16} value={settings.audioBitrate / 1000} onChange={(event) => controller.updateExportSettings({ audioBitrate: Number(event.target.value) * 1000 })} /><small>kbps</small></div></label>}
       </div>

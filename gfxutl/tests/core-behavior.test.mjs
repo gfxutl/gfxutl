@@ -142,6 +142,21 @@ test("SVG files are accepted and converted to native Three.js vector meshes", as
   assert.match(workerPipeline, /combineSvgMeshParts/);
 });
 
+test("MOV and CMAF are supported for import and export", async () => {
+  const { isImportVideoName, mediaKindForFile, SUPPORTED_MEDIA_EXTENSIONS } = await importTypeScript("../core/interface/media-format.ts");
+  assert.equal(SUPPORTED_MEDIA_EXTENSIONS.has("mov"), true);
+  assert.equal(SUPPORTED_MEDIA_EXTENSIONS.has("m4s"), true);
+  assert.equal(mediaKindForFile({ name: "clip.MOV", type: "" }), "video");
+  assert.equal(mediaKindForFile({ name: "segment.M4S", type: "" }), "video");
+  assert.equal(mediaKindForFile({ name: "audio.CMFA", type: "" }), "audio");
+  assert.equal(isImportVideoName("track.cmfv"), true);
+
+  const worker = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
+  assert.match(worker, /new MovOutputFormat/);
+  assert.match(worker, /new CmafOutputFormat/);
+  assert.match(worker, /new Input\(\{ formats: ALL_FORMATS, source: source\.mediaSource,[\s\S]*?initInput/);
+});
+
 test("SVG parts retain painter order when combined into one Three.js mesh", async () => {
   const { combineSvgMeshParts } = await importTypeScript("../core/engine/svg-painter-order.ts");
   const combined = combineSvgMeshParts([

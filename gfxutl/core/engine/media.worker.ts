@@ -6,7 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BufferTarget, CanvasSource, Input, Mp4OutputFormat, Output, type VideoSample, VideoSampleSink, WebMOutputFormat } from "mediabunny";
+import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BufferTarget, CanvasSource, CmafOutputFormat, Input, MovOutputFormat, Mp4OutputFormat, Output, type VideoSample, VideoSampleSink, WebMOutputFormat } from "mediabunny";
 import type { AudioProcessingSpec, CameraHandleKind, ClipEffect, ClipKeyframe, EngineRequest, EngineResponse, FilterRegion, MediaFileSource, PreviewPickResult, PreviewView, RenderClip, RenderFilter, SceneKeyframe, SceneObjectSpec, SceneSettings, SvgAssetSpec, TimelinePatch, TimelineSnapshot, TransformHandleKind } from "../protocol/engine-protocol";
 import { RamPreviewCache } from "./ram-preview-cache";
 import { createRenderPipeline, renderPipelineSettingsSignature, shadowTypeFrom, ThreeRendererCore, toneMappingFrom } from "./three-renderer-core";
@@ -92,6 +92,7 @@ let sceneSettings: SceneSettings = {
 
 interface MediaRuntime {
   input: Input;
+  initInput?: Input;
   videoSink?: VideoSampleSink;
   audioSink?: AudioSampleSink;
   duration: number;
@@ -99,6 +100,19 @@ interface MediaRuntime {
   height?: number;
   codec?: string;
   hasAudio: boolean;
+}
+
+function createMediaInput(source: { mediaSource: import("mediabunny").BlobSource; initMediaSource?: import("mediabunny").BlobSource }) {
+  const initInput = source.initMediaSource ? new Input({ formats: ALL_FORMATS, source: source.initMediaSource }) : undefined;
+  return {
+    input: new Input({ formats: ALL_FORMATS, source: source.mediaSource, ...(initInput ? { initInput } : {}) }),
+    initInput,
+  };
+}
+
+function disposeMediaRuntime(runtime: MediaRuntime) {
+  runtime.input.dispose();
+  runtime.initInput?.dispose();
 }
 
 interface VideoSurface {
@@ -2059,7 +2073,7 @@ async function loadRequestedMediaBufferAsset(message: Extract<EngineRequest, { t
   registration.source = message.source;
   registration.svg = message.svg;
   bufferedAssets.set(message.assetId, registration);
-  await mediaBuffer.load(message.assetId, message.source, message.file);
+  await mediaBuffer.load(message.assetId, message.source, message.file, message.initFile);
   await hydrateBufferedAsset(message.assetId);
   reconcileMediaBuffer();
   if (graphics) await render(lastTimelineTime, false, "realtime", previewFps);
@@ -2067,7 +2081,7 @@ async function loadRequestedMediaBufferAsset(message: Extract<EngineRequest, { t
 
 async function hydrateMedia(assetId: string) {
   const runtime = await mediaBuffer.instantiate<MediaRuntime>(assetId, "mediabunny-input", async (workerSource) => {
-    const input = new Input({ formats: ALL_FORMATS, source: workerSource.mediaSource });
+    const { input, initInput } = createMediaInput(workerSource);
     try {
       if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
       const [durationFromMetadata, video, audio] = await Promise.all([
@@ -2082,6 +2096,7 @@ async function hydrateMedia(assetId: string) {
         : [undefined, undefined];
       return {
         input,
+        initInput,
         videoSink: video ? new VideoSampleSink(video) : undefined,
         audioSink: audio ? new AudioSampleSink(audio) : undefined,
         duration,
@@ -2092,9 +2107,10 @@ async function hydrateMedia(assetId: string) {
       };
     } catch (error) {
       input.dispose();
+      initInput?.dispose();
       throw error;
     }
-  }, (value) => value.input.dispose());
+  }, disposeMediaRuntime);
   mediaRuntimes.set(assetId, runtime);
   return {
     duration: runtime.duration,
@@ -2110,7 +2126,7 @@ async function getThumbnailMediaRuntime(assetId: string) {
   const existing = thumbnailMediaRuntimes.get(assetId);
   if (existing) return existing;
   const runtime = await mediaBuffer.instantiate<MediaRuntime>(assetId, "mediabunny-thumbnail-input", async (workerSource) => {
-    const input = new Input({ formats: ALL_FORMATS, source: workerSource.mediaSource });
+    const { input, initInput } = createMediaInput(workerSource);
     try {
       if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
       const video = await input.getPrimaryVideoTrack();
@@ -2118,6 +2134,7 @@ async function getThumbnailMediaRuntime(assetId: string) {
       const duration = await input.getDurationFromMetadata() ?? await input.computeDuration();
       return {
         input,
+        initInput,
         videoSink: new VideoSampleSink(video),
         duration,
         width: await video.getDisplayWidth(),
@@ -2127,9 +2144,10 @@ async function getThumbnailMediaRuntime(assetId: string) {
       };
     } catch (error) {
       input.dispose();
+      initInput?.dispose();
       throw error;
     }
-  }, (value) => value.input.dispose());
+  }, disposeMediaRuntime);
   thumbnailMediaRuntimes.set(assetId, runtime);
   return runtime;
 }
@@ -2138,13 +2156,14 @@ async function getWaveformMediaRuntime(assetId: string) {
   const existing = waveformMediaRuntimes.get(assetId);
   if (existing) return existing;
   const runtime = await mediaBuffer.instantiate<MediaRuntime>(assetId, "mediabunny-waveform-input", async (workerSource) => {
-    const input = new Input({ formats: ALL_FORMATS, source: workerSource.mediaSource });
+    const { input, initInput } = createMediaInput(workerSource);
     try {
       if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
       const audio = await input.getPrimaryAudioTrack();
       if (!audio) throw new Error("音声波形を生成できるトラックがありません");
       return {
         input,
+        initInput,
         audioSink: new AudioSampleSink(audio),
         duration: await input.getDurationFromMetadata() ?? await input.computeDuration(),
         codec: await audio.getCodec() ?? undefined,
@@ -2152,16 +2171,17 @@ async function getWaveformMediaRuntime(assetId: string) {
       };
     } catch (error) {
       input.dispose();
+      initInput?.dispose();
       throw error;
     }
-  }, (value) => value.input.dispose());
+  }, disposeMediaRuntime);
   waveformMediaRuntimes.set(assetId, runtime);
   return runtime;
 }
 
 async function inspectMedia(message: Extract<EngineRequest, { type: "inspect-media" }>) {
   bufferedAssets.set(message.assetId, { kind: "media", source: message.source });
-  await mediaBuffer.load(message.assetId, message.source, message.file);
+  await mediaBuffer.load(message.assetId, message.source, message.file, message.initFile);
   const info = await hydrateMedia(message.assetId);
   send({ type: "media-info", requestId: message.requestId, ...info });
   reconcileMediaBuffer();
@@ -2841,10 +2861,15 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
   let pipelineSignature = renderPipelineSettingsSignature(initialSettings);
 
   const target = new BufferTarget();
+  const initTarget = message.settings.format === "cmaf" ? new BufferTarget() : undefined;
   const format = message.settings.format === "mp4"
     ? new Mp4OutputFormat({ fastStart: "in-memory" })
-    : new WebMOutputFormat();
-  const output = new Output({ format, target });
+    : message.settings.format === "mov"
+      ? new MovOutputFormat({ fastStart: "in-memory" })
+      : message.settings.format === "cmaf"
+        ? new CmafOutputFormat()
+        : new WebMOutputFormat();
+  const output = new Output({ format, target, ...(initTarget ? { initTarget } : {}) });
   const source = new CanvasSource(exportCanvas, {
     codec: message.settings.videoCodec,
     bitrate: Math.max(250_000, Math.min(100_000_000, message.settings.bitrate)),
@@ -2906,9 +2931,11 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
     if (audioPromise) await audioPromise;
     await output.finalize();
     if (!target.buffer) throw new Error("出力ファイルを生成できませんでした");
-    const mimeType = message.settings.format === "mp4" ? "video/mp4" : "video/webm";
+    if (initTarget && !initTarget.buffer) throw new Error("CMAF初期化セグメントを生成できませんでした");
+    const mimeType = message.settings.format === "mov" ? "video/quicktime" : message.settings.format === "webm" ? "video/webm" : "video/mp4";
     const buffer = target.buffer;
-    send({ type: "export-complete", requestId: message.requestId, buffer, mimeType }, [buffer]);
+    const initBuffer = initTarget?.buffer ?? undefined;
+    send({ type: "export-complete", requestId: message.requestId, buffer, mimeType, ...(initBuffer ? { initBuffer } : {}) }, initBuffer ? [buffer, initBuffer] : [buffer]);
   } catch (error) {
     await audioPromise?.catch(() => undefined);
     if (output.state === "started") await output.cancel();

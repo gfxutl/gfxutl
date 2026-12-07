@@ -35,7 +35,7 @@ import { Tooltip } from "./ui/tooltip";
 import { useI18n } from "../core/i18n";
 import { openAudioRecordingTab, SAVE_AUDIO_RECORDING_EVENT, type SaveAudioRecordingDetail } from "../core/interface/recording-events";
 import { S3MediaSource, type S3ConnectionSettings } from "../core/interface/s3-media-source";
-import { isBrowserPreviewImageName, isImportImageName, SUPPORTED_MEDIA_EXTENSIONS } from "../core/interface/media-format";
+import { isBrowserPreviewImageName, isImportImageName, isImportVideoName, SUPPORTED_MEDIA_EXTENSIONS } from "../core/interface/media-format";
 
 const ExportPanel = lazy(() => import("./export-panel").then((module) => ({ default: module.ExportPanel })));
 const SettingsPanel = lazy(() => import("./settings-panel").then((module) => ({ default: module.SettingsPanel })));
@@ -1041,6 +1041,6 @@ function supportedExtension(extension: string) { return SUPPORTED_MEDIA_EXTENSIO
 function isSupported(name: string) { return supportedExtension(extensionLabel(name).toLowerCase()); }
 function isGfxText(name: string) { return name.toLowerCase().endsWith(".gfxtext.json"); }
 function isBrowserPreviewImage(name: string) { return isBrowserPreviewImageName(name); }
-function isBrowserPreviewVideo(name: string) { return ["mp4", "mov", "webm", "mkv"].includes(extensionLabel(name).toLowerCase()); }
+function isBrowserPreviewVideo(name: string) { return isImportVideoName(name); }
 function extensionLabel(name: string) { return name.includes(".") ? name.split(".").pop()!.toUpperCase() : "FILE"; }
 function formatDuration(value: number) { return `${Math.floor(value / 60)}:${Math.floor(value % 60).toString().padStart(2, "0")}`; }

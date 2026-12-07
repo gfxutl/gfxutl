@@ -12,8 +12,9 @@ const PLUGIN_PREFIX = "gfxutl:plugin-directory:v1:";
 
 export interface HandleProjectRecord {
   version: 1 | 2 | 3;
-  asset: Omit<MediaAsset, "handle">;
+  asset: Omit<MediaAsset, "handle" | "initHandle">;
   handle: FileSystemFileHandle;
+  initHandle?: FileSystemFileHandle;
   clips?: TimelineClip[];
   project?: Omit<ProjectDocument, "assets" | "clips">;
   savedAt: number;
@@ -27,11 +28,12 @@ export async function loadHandleProjects() {
 
 export async function saveHandleProject(asset: MediaAsset, clips: TimelineClip[], project?: Omit<ProjectDocument, "assets" | "clips">) {
   if (!asset.handle) return;
-  const { handle, ...serializableAsset } = asset;
+  const { handle, initHandle, ...serializableAsset } = asset;
   const record: HandleProjectRecord = {
     version: 3,
     asset: serializableAsset,
     handle,
+    initHandle,
     // The autosave is the single source of truth for project data. Duplicating
     // the complete timeline in every handle record made startup I/O grow with
     // both asset count and project size.

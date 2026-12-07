@@ -216,6 +216,7 @@ export class EditorController {
   private activeAudioSignature = "";
   private explorerFiles = new Map<string, { file?: File; handle?: FileSystemFileHandle; loadFile?: () => Promise<File> }>();
   private runtimeFiles = new Map<string, File>();
+  private runtimeInitFiles = new Map<string, File>();
   private runtimeAssetLoads = new Map<string, Promise<void>>();
   private runtimeReadyAssetIds = new Set<string>();
   private persistedHandleSignatures = new Map<string, string>();
@@ -405,9 +406,9 @@ export class EditorController {
       const assets = autosave
         ? autosave.assets.map((asset) => {
           const record = handles.get(asset.id);
-          return record ? { ...asset, handle: record.handle, fileStatus: "loading" as const } : { ...asset, fileStatus: "missing" as const };
+          return record ? { ...asset, handle: record.handle, initHandle: record.initHandle, fileStatus: "loading" as const } : { ...asset, fileStatus: "missing" as const };
         })
-        : records.map((record) => ({ ...record.asset, handle: record.handle, fileStatus: "loading" as const }));
+        : records.map((record) => ({ ...record.asset, handle: record.handle, initHandle: record.initHandle, fileStatus: "loading" as const }));
       const clips = autosave?.clips ?? [...new Map(records.flatMap((record) => record.clips ?? []).map((clip) => [clip.id, clip])).values()];
       const project = autosave ?? [...records].sort((a, b) => b.savedAt - a.savedAt).find((record) => record.project)?.project;
       this.hydrateGoogleFontEntries(project?.fonts ?? []);
@@ -509,7 +510,7 @@ export class EditorController {
       const assets = project.assets.map((asset) => {
         const connected = this.state.assets.find((item) => item.sourcePath && item.sourcePath === asset.sourcePath)
           ?? this.state.assets.find((item) => item.name === asset.name && item.size === asset.size);
-        return connected ? { ...asset, handle: connected.handle, fileStatus: connected.fileStatus } : { ...asset, fileStatus: "missing" as const };
+        return connected ? { ...asset, handle: connected.handle, initHandle: connected.initHandle, fileStatus: connected.fileStatus } : { ...asset, fileStatus: "missing" as const };
       });
       this.update({
         projectName: project.name,
@@ -618,15 +619,18 @@ export class EditorController {
     try {
       let permission = await queryReadPermission(asset.handle);
       if (permission !== "granted" && requestPermission) permission = await requestReadPermission(asset.handle);
-      if (permission !== "granted") {
+      let initPermission = asset.initHandle ? await queryReadPermission(asset.initHandle) : "granted";
+      if (asset.initHandle && initPermission !== "granted" && requestPermission) initPermission = await requestReadPermission(asset.initHandle);
+      if (permission !== "granted" || initPermission !== "granted") {
         this.updateRuntime({ assets: this.state.assets.map((item) => item.id === assetId ? { ...item, fileStatus: "permission-required" } : item) });
         return false;
       }
       const file = await asset.handle.getFile();
-      this.registerAvailableFile(asset.id, file);
-      const changed = asset.size !== file.size || asset.lastModified !== file.lastModified;
+      const initFile = await asset.initHandle?.getFile();
+      this.registerAvailableFile(asset.id, file, initFile);
+      const changed = asset.size !== file.size || asset.lastModified !== file.lastModified || Boolean(initFile);
       const info: Partial<MediaAsset> = { size: file.size, lastModified: file.lastModified };
-      if (changed) Object.assign(info, await this.registerRuntimeFile(asset, file), { waveformPeaks: undefined, waveformVersion: undefined });
+      if (changed) Object.assign(info, await this.registerRuntimeFile(asset, file, initFile), { waveformPeaks: undefined, waveformVersion: undefined });
       this.updateRuntime({ assets: this.state.assets.map((item) => item.id === assetId ? { ...item, ...info, fileStatus: "ready" } : item) });
       if (this.assetRestorePriority(assetId) !== Number.MAX_SAFE_INTEGER) this.renderPreview(true);
       return true;
@@ -655,13 +659,22 @@ export class EditorController {
       if (window.showOpenFilePicker) {
         [handle] = await window.showOpenFilePicker({ multiple: false });
         file = await handle.getFile();
-      } else file = await this.openWithInput("video/*,audio/*,image/*,.svg,.hdr,.exr,.glb");
+      } else file = await this.openWithInput("video/*,audio/*,image/*,.m4s,.cmfv,.cmfa,.svg,.hdr,.exr,.glb");
       if (mediaKindForFile(file) !== asset.kind) throw new Error(t("同じ種類の素材を選択してください"));
       const pending: MediaAsset = { ...asset, handle, size: file.size, lastModified: file.lastModified, fileStatus: "loading" };
-      this.update({ assets: this.state.assets.map((item) => item.id === assetId ? pending : item) });
-      const info = await this.registerRuntimeFile(pending, file);
+      let initFile: File | undefined;
+      let initHandle: FileSystemFileHandle | undefined;
+      if (isCmafMediaSegmentName(file.name)) {
+        if (window.showOpenFilePicker) {
+          [initHandle] = await window.showOpenFilePicker({ multiple: false, types: [{ description: "CMAF Initialization Segment", accept: { "video/mp4": [".mp4"] } }] });
+          initFile = await initHandle.getFile();
+        } else initFile = await this.openWithInput(".mp4,video/mp4");
+      }
+      const pendingWithInit: MediaAsset = { ...pending, initHandle };
+      this.update({ assets: this.state.assets.map((item) => item.id === assetId ? pendingWithInit : item) });
+      const info = await this.registerRuntimeFile(pendingWithInit, file, initFile);
       const retainWaveform = asset.kind === "audio" && asset.size === file.size && asset.lastModified === file.lastModified && asset.waveformVersion === AUDIO_WAVEFORM_VERSION;
-      const ready: MediaAsset = { ...pending, ...info, waveformPeaks: retainWaveform ? asset.waveformPeaks : undefined, waveformVersion: retainWaveform ? asset.waveformVersion : undefined, fileStatus: "ready" };
+      const ready: MediaAsset = { ...pendingWithInit, ...info, waveformPeaks: retainWaveform ? asset.waveformPeaks : undefined, waveformVersion: retainWaveform ? asset.waveformVersion : undefined, fileStatus: "ready" };
       this.update({ assets: this.state.assets.map((item) => item.id === assetId ? ready : item) });
       if (handle) {
         const { assets: _assets, clips: _clips, ...project } = this.currentProjectDocument();
@@ -675,8 +688,8 @@ export class EditorController {
     }
   };
 
-  private async registerRuntimeFile(asset: MediaAsset, file: File) {
-    this.registerAvailableFile(asset.id, file);
+  private async registerRuntimeFile(asset: MediaAsset, file: File, initFile?: File) {
+    this.registerAvailableFile(asset.id, file, initFile);
     this.runtimeReadyAssetIds.delete(asset.id);
     const svg = asset.kind === "image" && isSvgImageFile(file)
       ? await import("./svg-image").then((module) => module.parseSvgImageFile(file))
@@ -685,15 +698,17 @@ export class EditorController {
       ? await this.engine.inspectImage(file, asset.id, asset.handle, svg)
       : asset.kind === "model"
         ? await this.engine.inspectModel(file, asset.id, asset.handle)
-        : await this.engine.inspectMedia(file, asset.id, asset.handle);
+        : await this.engine.inspectMedia(file, asset.id, asset.handle, initFile);
     this.runtimeReadyAssetIds.add(asset.id);
     return info;
   }
 
-  private registerAvailableFile(assetId: string, file: File) {
+  private registerAvailableFile(assetId: string, file: File, initFile?: File) {
     this.runtimeFiles.set(assetId, file);
+    if (initFile) this.runtimeInitFiles.set(assetId, initFile);
+    else this.runtimeInitFiles.delete(assetId);
     const kind = this.state.assets.find((asset) => asset.id === assetId)?.kind;
-    if (kind && !(kind === "image" && isSvgImageFile(file))) this.engine.registerMediaFile(assetId, file, kind);
+    if (kind && !(kind === "image" && isSvgImageFile(file))) this.engine.registerMediaFile(assetId, file, kind, initFile);
   }
 
   private ensureAssetRuntime(assetId: string) {
@@ -705,7 +720,8 @@ export class EditorController {
       if (!asset) throw new Error("Media asset is unavailable");
       const file = this.runtimeFiles.get(assetId) ?? await asset.handle?.getFile();
       if (!file) throw new Error("Media file access is unavailable");
-      const info = await this.registerRuntimeFile(asset, file);
+      const initFile = this.runtimeInitFiles.get(assetId) ?? await asset.initHandle?.getFile();
+      const info = await this.registerRuntimeFile(asset, file, initFile);
       this.updateRuntime({
         assets: this.state.assets.map((item) => item.id === assetId
           ? { ...item, ...info, size: file.size, lastModified: file.lastModified, fileStatus: "ready" }
@@ -1299,6 +1315,7 @@ export class EditorController {
     if (referenced.size) this.removeClipIds(referenced);
     this.engine.releaseMedia(id);
     this.runtimeFiles.delete(id);
+    this.runtimeInitFiles.delete(id);
     this.runtimeReadyAssetIds.delete(id);
     this.runtimeAssetLoads.delete(id);
     this.persistedHandleSignatures.delete(id);
@@ -1573,7 +1590,7 @@ export class EditorController {
       ? Math.max(1 / this.state.fps, patch.endTime, ...this.state.clips.map((clip) => clip.start + clip.duration))
       : this.state.duration;
     next = alignExportRangeToSequence(next, requestedDuration);
-    if (patch.format === "mp4") {
+    if (patch.format === "mp4" || patch.format === "mov" || patch.format === "cmaf") {
       if (!["avc", "hevc", "av1"].includes(next.videoCodec)) next.videoCodec = "avc";
       if (!["aac", "opus", "none"].includes(next.audioCodec)) next.audioCodec = "aac";
     } else if (patch.format === "webm") {
@@ -2618,30 +2635,45 @@ export class EditorController {
   exportVideo = async () => {
     if (this.state.exportStatus === "exporting") return;
     const settings = this.state.exportSettings;
-    const extension = settings.format;
+    const extension = settings.format === "cmaf" ? "m4s" : settings.format;
     const filename = `${settings.filename.trim() || "GfxUtl Export"}.${extension}`;
+    const initFilename = `${settings.filename.trim() || "GfxUtl Export"}-init.mp4`;
     let handle: FileSystemFileHandle | undefined;
+    let initHandle: FileSystemFileHandle | undefined;
     try {
       if (window.showSaveFilePicker) {
+        const fileType: { description: string; accept: Record<string, string[]> } = settings.format === "mov"
+          ? { description: "QuickTime Video", accept: { "video/quicktime": [`.${extension}`] } }
+          : settings.format === "webm"
+            ? { description: "WebM Video", accept: { "video/webm": [`.${extension}`] } }
+            : { description: settings.format === "cmaf" ? "CMAF Media Segment" : "MPEG-4 Video", accept: { "video/mp4": [`.${extension}`] } };
         handle = await window.showSaveFilePicker({
           suggestedName: filename,
-          types: [{ description: settings.format === "mp4" ? "MPEG-4 Video" : "WebM Video", accept: { [settings.format === "mp4" ? "video/mp4" : "video/webm"]: [`.${extension}`] } }],
+          types: [fileType],
         });
+        if (settings.format === "cmaf") {
+          initHandle = await window.showSaveFilePicker({
+            suggestedName: initFilename,
+            types: [{ description: "CMAF Initialization Segment", accept: { "video/mp4": [".mp4"] } }],
+          });
+        }
       }
       this.update({ exportStatus: "exporting", exportProgress: 0 });
       const result = await this.engine.exportVideo(settings, Math.max(1 / settings.fps, settings.endTime - settings.startTime), this.getRenderClips(), this.state.background.scene, this.state.settings.audioChannels);
       const blob = new Blob([result.buffer], { type: result.mimeType });
+      const initBlob = result.initBuffer ? new Blob([result.initBuffer], { type: "video/mp4" }) : undefined;
       if (handle) {
         const writable = await handle.createWritable();
         await writable.write(blob);
         await writable.close();
+        if (initHandle && initBlob) {
+          const initWritable = await initHandle.createWritable();
+          await initWritable.write(initBlob);
+          await initWritable.close();
+        }
       } else {
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = filename;
-        anchor.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        if (initBlob) downloadBlob(initBlob, initFilename);
+        downloadBlob(blob, filename);
       }
       this.update({ exportStatus: "done", exportProgress: 1 });
       this.toast(t("{name} を書き出しました", { name: filename }));
@@ -2709,23 +2741,31 @@ export class EditorController {
     try {
       let file: File;
       let handle: FileSystemFileHandle | undefined;
+      let initFile: File | undefined;
+      let initHandle: FileSystemFileHandle | undefined;
       if (window.showOpenFilePicker) {
         [handle] = await window.showOpenFilePicker({
           multiple: false,
-          types: [{ description: "Media", accept: { "video/*": [".mp4", ".mov", ".webm", ".mkv"], "audio/*": [".wav", ".mp3", ".aac", ".flac"], "image/*": [".png", ".jpg", ".jpeg", ".webp", ".svg", ".hdr", ".exr"] } }],
+          types: [{ description: "Media", accept: { "video/*": [".mp4", ".mov", ".webm", ".mkv", ".m4s", ".cmfv"], "audio/*": [".wav", ".mp3", ".aac", ".flac", ".cmfa"], "image/*": [".png", ".jpg", ".jpeg", ".webp", ".svg", ".hdr", ".exr"] } }],
         });
         file = await handle.getFile();
       } else {
-        file = await this.openWithInput("video/*,audio/*,image/*,.svg,.hdr,.exr");
+        file = await this.openWithInput("video/*,audio/*,image/*,.m4s,.cmfv,.cmfa,.svg,.hdr,.exr");
+      }
+      if (isCmafMediaSegmentName(file.name)) {
+        if (window.showOpenFilePicker) {
+          [initHandle] = await window.showOpenFilePicker({ multiple: false, types: [{ description: "CMAF Initialization Segment", accept: { "video/mp4": [".mp4"] } }] });
+          initFile = await initHandle.getFile();
+        } else initFile = await this.openWithInput(".mp4,video/mp4");
       }
 
-      await this.importMediaFile(file, handle);
+      await this.importMediaFile(file, handle, undefined, initFile, initHandle);
     } catch (error) {
       if ((error as DOMException).name !== "AbortError") this.toast(t("メディアを開けませんでした"));
     }
   };
 
-  importMediaFile = async (file: File, handle?: FileSystemFileHandle, sourcePath?: string) => {
+  importMediaFile = async (file: File, handle?: FileSystemFileHandle, sourcePath?: string, initFile?: File, initHandle?: FileSystemFileHandle) => {
     const kind = mediaKindForFile(file);
     if (!kind) {
       this.toast(t("{name} は対応していないファイルです", { name: file.name }));
@@ -2737,17 +2777,17 @@ export class EditorController {
     const id = existing?.id ?? crypto.randomUUID();
     const extension = file.name.split(".").pop()?.toLowerCase();
     const asset: MediaAsset = existing
-      ? { ...existing, handle: handle ?? existing.handle, sourcePath: sourcePath ?? existing.sourcePath, fileStatus: "loading" }
+      ? { ...existing, handle: handle ?? existing.handle, initHandle: initHandle ?? existing.initHandle, sourcePath: sourcePath ?? existing.sourcePath, fileStatus: "loading" }
       : {
           id, name: file.name, kind, duration: kind === "image" ? 0 : kind === "model" ? 5 : 10,
-          size: file.size, lastModified: file.lastModified, sourcePath, color: mediaColor(kind), handle, fileStatus: "loading",
+          size: file.size, lastModified: file.lastModified, sourcePath, color: mediaColor(kind), handle, initHandle, fileStatus: "loading",
         };
     this.update({
       assets: existing ? this.state.assets.map((item) => item.id === id ? asset : item) : [...this.state.assets, asset],
       selectedAssetId: id, selectedClipId: null, selectedClipIds: [],
     });
     try {
-      const info = await this.registerRuntimeFile(asset, file);
+      const info = await this.registerRuntimeFile(asset, file, initFile);
       // Waveforms are requested by the first visible thumbnail and persisted
       // afterwards; they are not part of the file-import critical path.
       const retainWaveform = kind === "audio" && existing?.size === file.size && existing.lastModified === file.lastModified && existing.waveformVersion === AUDIO_WAVEFORM_VERSION;
@@ -3193,6 +3233,19 @@ async function queryReadPermission(handle: FileSystemFileHandle) {
 async function requestReadPermission(handle: FileSystemFileHandle) {
   const permissionHandle = handle as FileSystemFileHandle & { requestPermission?: (options: { mode: "read" }) => Promise<PermissionState> };
   return permissionHandle.requestPermission ? permissionHandle.requestPermission({ mode: "read" }) : "prompt";
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function isCmafMediaSegmentName(name: string) {
+  return /\.(?:m4s|cmfv|cmfa)$/i.test(name);
 }
 
 async function queryDirectoryReadPermission(handle: FileSystemDirectoryHandle) {

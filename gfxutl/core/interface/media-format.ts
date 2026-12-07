@@ -1,12 +1,13 @@
 export type ImportMediaKind = "video" | "audio" | "image" | "model";
 
-const AUDIO_EXTENSIONS = new Set(["wav", "mp3", "aac", "flac"]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "webm", "mkv", "m4s", "cmfv"]);
+const AUDIO_EXTENSIONS = new Set(["wav", "mp3", "aac", "flac", "cmfa"]);
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "svg", "hdr", "exr"]);
 const TEXTURE_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp"]);
 const BROWSER_PREVIEW_IMAGE_EXTENSIONS = new Set([...TEXTURE_IMAGE_EXTENSIONS, "svg"]);
 
 export const SUPPORTED_MEDIA_EXTENSIONS: ReadonlySet<string> = new Set([
-  "mp4", "mov", "webm", "mkv",
+  ...VIDEO_EXTENSIONS,
   ...AUDIO_EXTENSIONS,
   ...IMAGE_EXTENSIONS,
   "glb", "gltf",
@@ -39,6 +40,10 @@ export function isTextureImageFile(file: Pick<File, "name" | "type">) {
 
 export function isImportImageName(name: string) {
   return IMAGE_EXTENSIONS.has(fileExtension(name));
+}
+
+export function isImportVideoName(name: string) {
+  return VIDEO_EXTENSIONS.has(fileExtension(name));
 }
 
 export function isBrowserPreviewImageName(name: string) {

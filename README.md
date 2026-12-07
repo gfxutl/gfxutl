@@ -80,12 +80,14 @@ File System Access API、Local Font Access API、WebGPU、WebCodecs、OffscreenC
 
 ### メディアと書き出し
 
-- MP4、MOV、WebM、MKV、WAV、MP3、AAC、FLAC、PNG、JPEG、WebP、HDR、EXR、GLBをメディアブラウザへ読み込み
+- MP4、MOV、CMAF、WebM、MKV、WAV、MP3、AAC、FLAC、PNG、JPEG、WebP、HDR、EXR、GLBをメディアブラウザへ読み込み
+- CMAFメディアセグメント（`.m4s`／`.cmfv`／`.cmfa`）の読み込み時は、対応する初期化セグメント（`.mp4`）を指定
 - File System Access API対応環境ではディレクトリをツリー／グリッド表示し、ハンドルを保持したまま再接続
 - S3互換ストレージをエンドポイント、リージョン、バケット、Access Key ID、Secret Access Key、任意のSession Tokenで接続し、プレフィックス以下を遅延表示。署名には`aws4fetch`を使用し、認証情報はメモリ内だけに保持
 - 動画サムネイル、音声波形、実ファイルのコーデック・解像度・サイズ・読み取り統計を表示
 - 音声オブジェクト選択時は中央ペインを波形エディタへ切り替え、範囲選択、スクラブ、ゲイン、パン、フェード、ハイ／ローカット、3バンドEQ、コンプレッサー、リバーブ、フィードバックディレイを非破壊編集
-- MP4／WebM、映像・音声コーデック、解像度、FPS、ビットレート、上限を固定しない出力範囲、ステレオ／モノラルを設定して書き出し
+- MP4／MOV／CMAF／WebM、映像・音声コーデック、解像度、FPS、ビットレート、上限を固定しない出力範囲、ステレオ／モノラルを設定して書き出し
+- CMAF書き出しではメディアセグメント（`.m4s`）と初期化セグメント（`-init.mp4`）を生成
 - 静止画書き出しにもタイムライン上の作用とシーン設定を反映
 
 MediaBunnyがWorker内で動画・音声をデコードし、動画フレームは `VideoSample.toVideoFrame()` から `THREE.VideoFrameTexture.setFrame()` へ渡されます。GPU描画後に不要な `VideoFrame` を明示的にcloseします。
