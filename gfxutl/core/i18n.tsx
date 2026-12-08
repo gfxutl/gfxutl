@@ -119,6 +119,7 @@ const EN: Record<string, string> = {
   "画面またはウィンドウをWebMで収録": "Capture a screen or window as WebM",
   "録音する": "Record audio",
   "プレビューでマイク音声を収録": "Record microphone audio in the preview",
+  "ディレクトリが選択されていないため、ファイルの書き込み先がありません": "No directory is selected, so there is nowhere to write the file",
   "書き込み可能なメディアフォルダを開いてください": "Open a writable media folder",
   "このブラウザーでは画面録画を利用できません": "Screen recording is not available in this browser",
   "このブラウザーはWebM録画に対応していません": "This browser does not support WebM recording",

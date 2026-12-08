@@ -429,6 +429,12 @@ export function MediaPanel() {
     return { directory, handle: directory.handle };
   };
 
+  const hasRecordingDirectory = () => {
+    if (root) return true;
+    setDirectoryError(t("ディレクトリが選択されていないため、ファイルの書き込み先がありません"));
+    return false;
+  };
+
   const createTextDocument = async () => {
     setCreateMenuOpen(false);
     setDirectoryError(null);
@@ -453,6 +459,7 @@ export function MediaPanel() {
 
   const startScreenRecording = async () => {
     setRecordMenuOpen(false);
+    if (!hasRecordingDirectory()) return;
     setDirectoryError(null);
     setScreenStarting(true);
     let stream: MediaStream | null = null;
@@ -534,6 +541,13 @@ export function MediaPanel() {
     } finally {
       setScreenStarting(false);
     }
+  };
+
+  const openAudioRecording = () => {
+    setRecordMenuOpen(false);
+    if (!hasRecordingDirectory()) return;
+    setDirectoryError(null);
+    openAudioRecordingTab();
   };
 
   useEffect(() => {
@@ -636,7 +650,7 @@ export function MediaPanel() {
           <Tooltip label={t(screenRecording ? "画面録画を停止" : "収録")}><Button size="icon" variant="ghost" className={`record-button ${screenRecording ? "recording" : ""}`} disabled={screenStarting} onClick={() => { setDirectoryMenuOpen(false); setCreateMenuOpen(false); if (screenRecording) stopScreenRecording(); else setRecordMenuOpen((open) => !open); }} aria-label={t(screenRecording ? "画面録画を停止" : "収録")} aria-haspopup={screenRecording ? undefined : "menu"} aria-expanded={screenRecording ? undefined : recordMenuOpen}>{screenRecording ? <Stop /> : <span className="record-dot" />}</Button></Tooltip>
           {recordMenuOpen && !screenRecording && <div className="record-menu" role="menu" aria-label={t("収録方法")}>
             <button type="button" role="menuitem" onClick={() => void startScreenRecording()}><Desktop /><span><strong>{t("画面録画する")}</strong><small>{t("画面またはウィンドウをWebMで収録")}</small></span></button>
-            <button type="button" role="menuitem" onClick={() => { setRecordMenuOpen(false); openAudioRecordingTab(); }}><Mic /><span><strong>{t("録音する")}</strong><small>{t("プレビューでマイク音声を収録")}</small></span></button>
+            <button type="button" role="menuitem" onClick={openAudioRecording}><Mic /><span><strong>{t("録音する")}</strong><small>{t("プレビューでマイク音声を収録")}</small></span></button>
           </div>}
         </div>
         <span className="spacer" />
