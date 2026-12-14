@@ -349,10 +349,11 @@ svg { width: 16px; height: 16px; }
 .preview-tab { height: calc(var(--pane-tab-h) - 1px); flex: none; border: 0; border-right: 1px solid #282c30; background: #121416; color: #73787d; cursor: pointer; }
 .preview-tab:hover { background: #191c1f; color: #c9ccce; }
 .preview-tab.active { background: #090a0b; color: #f0f1f2; box-shadow: inset 0 2px #fff; }
-.preview-tab-composite { position: sticky; z-index: 2; left: 0; min-width: 96px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; font-size: 8px; white-space: nowrap; }
+.preview-tab-composite { position: sticky; z-index: 2; left: 0; min-width: min(96px, 50%); max-width: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; font-size: 8px; white-space: nowrap; }
 .preview-tab-composite svg { width: 12px; height: 12px; }
+.preview-tab-composite > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .preview-tab-object { max-width: 180px; display: flex; align-items: center; gap: 7px; padding: 0 5px 0 9px; font-size: 8px; }
-.preview-tab-camera { position: sticky; z-index: 2; left: 96px; min-width: 72px; justify-content: center; padding-right: 9px; }
+.preview-tab-camera { position: sticky; z-index: 2; left: min(96px, 50%); min-width: min(72px, 50%); max-width: 50%; overflow: hidden; justify-content: center; padding-right: 9px; }
 .preview-tab-object > svg { width: 12px; height: 12px; flex: none; }
 .preview-tab-object > span { max-width: 135px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-tab-object > button { width: 16px; height: 16px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 3px; background: transparent; color: inherit; cursor: pointer; }
