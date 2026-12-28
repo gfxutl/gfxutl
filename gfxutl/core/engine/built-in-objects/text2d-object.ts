@@ -3,6 +3,7 @@ import type { GeometrySpec } from "../../protocol/engine-protocol";
 import { fontVariationWeight, type FontVariationSettings } from "../../fonts/font-variation";
 import { text2DOutlinePixels, textLetterSpacingDistance } from "../../interface/text-spacing";
 import { BuiltInObject } from "./built-in-object";
+import { textCaretLayout } from "../text-caret-layout";
 
 const FONT_PIXELS = 128;
 const LINE_HEIGHT = 1.2;
@@ -66,7 +67,7 @@ function drawLine(context: CanvasContext, line: string, x: number, y: number, le
  * The texture lives with the cached geometry so identical 2D titles share it.
  */
 function createCanvasTextGeometry(spec: GeometrySpec) {
-  const text = spec.text || "Text";
+  const text = spec.text ?? "Text";
   const lines = text.split("\n");
   const size = Math.max(0.001, spec.size ?? 1.2);
   const fontPixels = Math.max(16, Math.ceil(spec.rasterPixelsPerUnit === undefined ? FONT_PIXELS : size * spec.rasterPixelsPerUnit));
@@ -113,7 +114,8 @@ function createCanvasTextGeometry(spec: GeometrySpec) {
 
   const geometry = new THREE.PlaneGeometry(idealWidth / fontPixels * size, idealHeight / fontPixels * size, 32, 16);
   Object.defineProperty(geometry, "type", { value: "GfxCanvasTextGeometry", configurable: true });
-  geometry.userData.gfxCanvasText = { text, width, height, lineCount: lines.length, rasterScale, fontPixels, letterSpacing: spec.letterSpacing ?? 0, rasterPixelsPerUnit: spec.rasterPixelsPerUnit, fontFamily: spec.fontFamily ?? "sans-serif" };
+  const caretPositions = textCaretLayout(text, size, LINE_HEIGHT, (value) => probeContext.measureText(value).width / fontPixels * size, textLetterSpacingDistance(size, spec.letterSpacing));
+  geometry.userData.gfxCanvasText = { text, width, height, lineCount: lines.length, rasterScale, fontPixels, letterSpacing: spec.letterSpacing ?? 0, rasterPixelsPerUnit: spec.rasterPixelsPerUnit, fontFamily: spec.fontFamily ?? "sans-serif", caretPositions, caretHeight: size * LINE_HEIGHT, caretColor: spec.color ?? 0x202020 };
   geometry.userData.gfxCanvasTextTexture = texture;
   geometry.addEventListener("dispose", () => texture.dispose());
   return geometry;

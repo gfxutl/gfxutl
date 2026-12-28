@@ -28,6 +28,9 @@ import { applyClipEffectNodes, clipEffectChangesAlpha } from "./clip-effect-node
 import { applyClipMaskNodes } from "./clip-mask-nodes";
 import { resolveVisualOpacity, updateVisualOpacityControl } from "./visual-opacity";
 import { SequentialSampleCursor } from "./sequential-sample-cursor";
+import { previewTextBounds } from "./preview-text-bounds";
+import { ThreeTextCaret } from "./three-text-caret";
+import { textCaretOffsetAtPoint, type TextCaretPosition } from "./text-caret-layout";
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 const canceledExports = new Set<string>();
@@ -228,6 +231,20 @@ const audioWaveformCache = new Map<string, number[]>();
 let timelineThumbnailCacheBytes = 0;
 /** THREE-OPT: O(1) timeline root lookup replaces recursive Scene.getObjectByName scans. */
 const timelineRoots = new Map<string, THREE.Object3D>();
+const textCaret = new ThreeTextCaret();
+let textCaretState: { clipId?: string; offset: number; visible: boolean } | undefined;
+let lastTextCaretLocation: Extract<EngineResponse, { type: "text-caret-position" }> | undefined;
+
+function syncTextCaret() {
+  const root = textCaretState?.clipId ? timelineRoots.get(textCaretState.clipId) : undefined;
+  textCaret.sync(root, textCaretState?.offset, Boolean(root && worldVisible(root) && !playbackActive && textCaretState?.visible));
+  if (!textCaretState?.clipId || !graphics) { lastTextCaretLocation = undefined; return; }
+  const position = textCaret.screenPosition(graphics.previewCamera);
+  if (lastTextCaretLocation?.clipId === textCaretState.clipId && lastTextCaretLocation.offset === textCaretState.offset
+    && lastTextCaretLocation.position?.x === position?.x && lastTextCaretLocation.position?.y === position?.y) return;
+  lastTextCaretLocation = { type: "text-caret-position", clipId: textCaretState.clipId, offset: textCaretState.offset, position };
+  send(lastTextCaretLocation);
+}
 /** THREE-OPT: picking is high-frequency; retain Three.js math objects instead of allocating per pointer event. */
 const previewRaycaster = new THREE.Raycaster();
 const previewPointer = new THREE.Vector2();
@@ -353,6 +370,7 @@ async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nex
     cachedPreviewSurface.mesh.material.dispose();
     cachedPreviewSurface = null;
   }
+  textCaret.sync();
   sceneCore?.dispose();
   transformHandles?.dispose();
   transformHandles = null;
@@ -1384,6 +1402,8 @@ function updateParticleSurfaces(time: number, frame: RenderFrameIndex, renderer 
 
 async function updateTimelineSceneObjects(frame: RenderFrameIndex) {
   if (!sceneCore) return false;
+  // The caret owns its material; detach before replaced text roots are disposed.
+  textCaret.line.removeFromParent();
   let changed = false;
   for (const id of sceneClipSignatures.keys()) {
     if (!frame.sceneObjectIds.has(id)) {
@@ -1445,6 +1465,16 @@ function reportActiveSceneObjectCount() {
   }
 }
 
+function clipPickResult(clipId: string, hitPoint?: THREE.Vector3): PreviewPickResult {
+  if (sceneClipSignatures.get(`timeline:${clipId}`)?.geometry.kind !== "text2d") return { clipId };
+  const root = timelineRoots.get(clipId);
+  const textBounds = root && graphics ? previewTextBounds(root, graphics.previewCamera) : undefined;
+  const positions = root?.userData.gfxTextMode === "2d"
+    ? (root as THREE.Mesh).geometry.userData.gfxCanvasText?.caretPositions as TextCaretPosition[] | undefined : undefined;
+  const localPoint = root && hitPoint && positions ? root.worldToLocal(hitPoint.clone()) : undefined;
+  return { clipId, textBounds, textCaretOffset: positions && localPoint ? textCaretOffsetAtPoint(positions, localPoint.x, localPoint.y) : undefined };
+}
+
 function pickSceneObject(ndcX: number, ndcY: number) {
   if (!graphics) return {};
   // Camera-view picking must not see the inspector-only camera helper: its
@@ -1464,11 +1494,11 @@ function pickSceneObject(ndcX: number, ndcY: number) {
     .sort(comparePickIntersections);
   const handleHit = intersections.find((hit) => typeof hit.object.userData.gfxTransformHandleKind === "string");
   if (handleHit && transformHandleClipId) {
-    return { clipId: transformHandleClipId, handle: handleHit.object.userData.gfxTransformHandleKind as TransformHandleKind } satisfies PreviewPickResult;
+    return { ...clipPickResult(transformHandleClipId), handle: handleHit.object.userData.gfxTransformHandleKind as TransformHandleKind } satisfies PreviewPickResult;
   }
   const boundsHit = intersections.some((hit) => hit.object.userData.gfxTransformBounds === true);
   if (boundsHit && transformHandleClipId) {
-    return { clipId: transformHandleClipId } satisfies PreviewPickResult;
+    return clipPickResult(transformHandleClipId);
   }
   const cameraHandle = previewView === "inspector" ? intersections
     .map((hit) => cameraHandleKind(hit.object))
@@ -1485,7 +1515,7 @@ function pickSceneObject(ndcX: number, ndcY: number) {
     let object: THREE.Object3D | null = hit.object;
     while (object) {
       if (object.name.startsWith("media:")) return { clipId: object.name.slice("media:".length) } satisfies PreviewPickResult;
-      if (object.name.startsWith("timeline:")) return { clipId: object.name.slice("timeline:".length) } satisfies PreviewPickResult;
+      if (object.name.startsWith("timeline:")) return clipPickResult(object.name.slice("timeline:".length), hit.point);
       object = object.parent;
     }
   }
@@ -1974,6 +2004,7 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
     `${timelineRevision}:${time}`,
   );
   cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector", cameraHandlesVisible);
+  syncTextCaret();
   await pluginRuntime.runFrame({ time, fps: previewFps, mode: playbackActive ? "playback" : "realtime" });
   await waitForPlaybackPresentation();
   const renderStartedAt = performance.now();
@@ -2017,7 +2048,7 @@ async function render(time: number, shouldCache: boolean, mode: "realtime" | "pl
   // Populate the RAM cache from the frame already on screen. The old prefetcher
   // rendered a future frame and then rendered the current frame again, doubling
   // GPU work and video seeks precisely while the user was interacting.
-  if (previewView === "camera" && !focusClipId && !transformHandleClipId && ramPreviewEnabled && shouldCache && !playbackActive && canvas) encodePreviewFrame(canvas, renderTime, previewFps);
+  if (previewView === "camera" && !focusClipId && !transformHandleClipId && !textCaretState?.clipId && ramPreviewEnabled && shouldCache && !playbackActive && canvas) encodePreviewFrame(canvas, renderTime, previewFps);
   const statsTime = performance.now();
   let rendererStats;
   if (graphics && statsTime - lastRendererStatsAt >= 500) {
@@ -3178,6 +3209,11 @@ async function handleMessage(message: EngineRequest) {
       }
       send({ type: "camera-handle-drag-result", requestId: message.requestId, transform });
     }
+    if (message.type === "text-caret") {
+      textCaretState = message.clipId ? message : undefined;
+      syncTextCaret();
+      if (!messageQueue.some((queued) => queued.type === "render")) graphics?.render(previewView);
+    }
     if (message.type === "pick") send({ type: "pick-result", requestId: message.requestId, ...pickSceneObject(message.ndcX, message.ndcY) });
     if (message.type === "plugin-load") {
       const plugin = await pluginRuntime.load(message.plugin);
@@ -3277,7 +3313,7 @@ function enqueueMessage(message: EngineRequest) {
       if (messageQueue[index].type === message.type) messageQueue.splice(index, 1);
     }
     messageQueue.push(message);
-  } else if (message.type === "pick" || message.type === "transform-handles" || message.type === "camera-handles" || message.type === "camera-handle-drag" || message.type === "inspector-camera") {
+  } else if (message.type === "text-caret" || message.type === "pick" || message.type === "transform-handles" || message.type === "camera-handles" || message.type === "camera-handle-drag" || message.type === "inspector-camera") {
     const firstBackgroundTask = messageQueue.findIndex((queued) => queued.type === "media-thumbnail" || queued.type === "inspect-media" || queued.type === "inspect-image" || queued.type === "inspect-model");
     messageQueue.splice(firstBackgroundTask < 0 ? messageQueue.length : firstBackgroundTask, 0, message);
   } else {

@@ -25,6 +25,7 @@ import { nativePreviewPixelRatio } from "../protocol/preview-resolution";
 import { createEmptyTimelineKeyframe, resolveTimelineKeyframeTime, scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } from "./timeline-keyframe";
 import { isSvgImageFile, isTextureImageFile, mediaKindForFile } from "./media-format";
 import type { FontData } from "three/addons/loaders/FontLoader.js";
+import type { PreviewTextCaretLocation } from "../protocol/engine-protocol";
 
 type Listener = () => void;
 
@@ -176,6 +177,7 @@ const PERSISTED_KEYS = new Set<keyof EditorState>([...HISTORY_KEYS, "fonts", "pl
 export class EditorController {
   private state = initialState;
   private listeners = new Set<Listener>();
+  private textCaretListeners = new Set<(location: PreviewTextCaretLocation) => void>();
   private engine: EngineClient;
   private virtualTimeline = new VirtualTimeline();
   private mediaReadPlanner = new MediaReadPlanner();
@@ -225,6 +227,8 @@ export class EditorController {
   private historySuspended = false;
   private lastHistorySignature = "";
   private lastHistoryAt = 0;
+  private previewTextDraft?: { clipId: string; text: string; originalText?: string; originalName: string };
+  private previewTextCaretClipId?: string;
   private projectFileHandle?: FileSystemFileHandle;
   private pluginDirectories = new Map<string, FileSystemDirectoryHandle>();
   private cameraHandleDragQueue: Promise<void> = Promise.resolve();
@@ -243,6 +247,11 @@ export class EditorController {
   subscribe = (listener: Listener) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  };
+
+  subscribePreviewTextCaret = (listener: (location: PreviewTextCaretLocation) => void) => {
+    this.textCaretListeners.add(listener);
+    return () => { this.textCaretListeners.delete(listener); };
   };
 
   private update(patch: Partial<EditorState>) {
@@ -896,7 +905,9 @@ export class EditorController {
   }
 
   private onEngineMessage(message: EngineResponse) {
-    if (message.type === "ready") {
+    if (message.type === "text-caret-position") {
+      if (message.clipId === this.previewTextCaretClipId) this.textCaretListeners.forEach((listener) => listener(message));
+    } else if (message.type === "ready") {
       this.update({ engine: message.backend, mediaBunnyReady: message.mediaBunnyReady, cameraProjection: message.cameraProjection });
       this.renderPreview(true);
     } else if (message.type === "cache") {
@@ -1015,7 +1026,8 @@ export class EditorController {
     if (this.renderClipSource === this.state.clips && this.renderClipContextSignature === renderClipContextSignature) return this.renderClipCache;
     const visualSolo = this.state.clips.some((clip) => clip.solo && clip.kind !== "group" && clip.kind !== "audio");
     const audioSolo = this.state.clips.some((clip) => clip.solo && clipHasAudio(clip, this.state.assets));
-    const visualClips = this.state.clips.filter((clip) => clip.kind !== "group" && clip.kind !== "filter");
+    const visualClips = this.state.clips.filter((clip) => clip.kind !== "group" && clip.kind !== "filter")
+      .map((clip) => this.previewTextDraft?.clipId === clip.id ? { ...clip, text: this.previewTextDraft.text } : clip);
     const filters = orderedTimelineFilters(this.state.clips)
       .filter((clip) => !clip.muted && (!visualSolo || clip.solo));
     this.renderClipSource = this.state.clips;
@@ -1917,6 +1929,43 @@ export class EditorController {
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
+  };
+
+  /** Render the in-place editor's draft without adding keystrokes to project history. */
+  previewText = (id: string, text: string) => {
+    const clip = this.state.clips.find((item) => item.id === id);
+    if (!clip || clip.kind !== "title" || clip.textMode !== "2d" || clip.locked) return;
+    if (this.previewTextDraft?.clipId === id && this.previewTextDraft.text === text) return;
+    const original = this.previewTextDraft?.clipId === id ? this.previewTextDraft : { originalText: clip.text, originalName: clip.name };
+    this.previewTextDraft = { clipId: id, text, originalText: original.originalText, originalName: original.originalName };
+    this.renderClipSource = null;
+    this.renderPreview(false);
+  };
+
+  previewTextCaret = (id: string, offset: number, visible: boolean) => {
+    const clip = this.state.clips.find((item) => item.id === id);
+    if (!clip || clip.kind !== "title" || clip.textMode !== "2d" || clip.locked) return;
+    this.previewTextCaretClipId = id;
+    this.engine.setTextCaret(id, Math.max(0, offset), visible);
+  };
+
+  finishPreviewTextEdit = (id: string, commit: boolean) => {
+    if (this.previewTextCaretClipId === id) {
+      this.previewTextCaretClipId = undefined;
+      this.engine.setTextCaret(undefined, 0, false);
+    }
+    const draft = this.previewTextDraft;
+    if (!draft || draft.clipId !== id) return;
+    this.previewTextDraft = undefined;
+    this.renderClipSource = null;
+    const clip = this.state.clips.find((item) => item.id === id);
+    if (commit && clip?.kind === "title" && clip.textMode === "2d" && !clip.locked && clip.text === draft.originalText && clip.name === draft.originalName && draft.text !== (clip.text ?? clip.name)) {
+      this.lastHistorySignature = "";
+      this.updateClip(id, { text: draft.text, name: draft.text.split("\n")[0].slice(0, 36) || "2D Text" });
+      this.lastHistorySignature = "";
+    } else {
+      this.renderPreview(false);
+    }
   };
 
   updateClip = (id: string, patch: Partial<import("./types").TimelineClip>) => {

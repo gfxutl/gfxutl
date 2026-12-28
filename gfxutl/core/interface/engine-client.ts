@@ -84,7 +84,7 @@ export class EngineClient {
       }
       this.pendingThumbnails.delete(message.requestId);
     } else if (message.type === "pick-result") {
-      this.pendingPicks.get(message.requestId)?.({ clipId: message.clipId, handle: message.handle, camera: message.camera, cameraHandle: message.cameraHandle });
+      this.pendingPicks.get(message.requestId)?.({ clipId: message.clipId, handle: message.handle, camera: message.camera, cameraHandle: message.cameraHandle, textBounds: message.textBounds, textCaretOffset: message.textCaretOffset });
       this.pendingPicks.delete(message.requestId);
     } else if (message.type === "camera-handle-drag-result") {
       this.pendingCameraHandleDrags.get(message.requestId)?.(message.transform);
@@ -320,6 +320,10 @@ export class EngineClient {
       }
       this.flushPendingPick();
     });
+  }
+
+  setTextCaret(clipId: string | undefined, offset: number, visible: boolean) {
+    this.post({ type: "text-caret", clipId, offset, visible });
   }
 
   moveInspectorCamera(operation: "orbit" | "pan" | "walk" | "dolly", deltaX: number, deltaY: number) {

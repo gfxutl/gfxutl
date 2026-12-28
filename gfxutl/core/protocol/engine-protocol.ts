@@ -292,7 +292,10 @@ export type PreviewView = "camera" | "inspector";
 export type TransformHandleKind = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "rotation";
 export type CameraHandleKind = "translate-x" | "translate-y" | "translate-z" | "rotate-x" | "rotate-y" | "rotate-z";
 export interface CameraHandleTransform { position: [number, number, number]; target: [number, number, number] }
-export interface PreviewPickResult { clipId?: string; handle?: TransformHandleKind; camera?: boolean; cameraHandle?: CameraHandleKind }
+/** Screen coordinates normalized to the preview canvas, with a top-left origin. */
+export interface PreviewScreenBounds { left: number; top: number; width: number; height: number }
+export interface PreviewTextCaretLocation { clipId: string; offset: number; position?: { x: number; y: number } }
+export interface PreviewPickResult { clipId?: string; handle?: TransformHandleKind; camera?: boolean; cameraHandle?: CameraHandleKind; textBounds?: PreviewScreenBounds; textCaretOffset?: number }
 
 export interface RendererSettings {
   previewScale: number;
@@ -534,6 +537,7 @@ export type EngineRequest =
   | { type: "font-variation-register"; fontId: string; sourceFontId: string; variations: FontVariationSettings }
   | { type: "inspector-camera"; operation: "orbit" | "pan" | "walk" | "dolly"; deltaX: number; deltaY: number }
   | { type: "transform-handles"; clipId?: string }
+  | { type: "text-caret"; clipId?: string; offset: number; visible: boolean }
   | { type: "camera-handles"; visible: boolean }
   | { type: "camera-handle-drag"; requestId: string; phase: "start"; handle: CameraHandleKind; ndcX: number; ndcY: number }
   | { type: "camera-handle-drag"; requestId: string; phase: "move" | "end"; ndcX: number; ndcY: number }
@@ -570,7 +574,8 @@ export type EngineResponse =
   | { type: "image-object-count"; count: number }
   | { type: "font-ready"; fontId: string }
   | { type: "video-frame-ready"; clipId: string; timestamp: number }
-  | { type: "pick-result"; requestId: string; clipId?: string; handle?: TransformHandleKind; camera?: boolean; cameraHandle?: CameraHandleKind }
+  | ({ type: "pick-result"; requestId: string } & PreviewPickResult)
+  | ({ type: "text-caret-position" } & PreviewTextCaretLocation)
   | { type: "camera-handle-drag-result"; requestId: string; transform?: CameraHandleTransform }
   | { type: "plugin-state"; plugin: RendererPluginInfo; requestId?: string }
   | { type: "cache"; usedBytes: number; maxBytes: number; entries: number }

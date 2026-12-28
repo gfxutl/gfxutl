@@ -14,6 +14,8 @@ import { OPEN_GFX_TEXT_EVENT, type GfxTextEditorEntry } from "../core/interface/
 import { clampCropInsets, croppedPlaneGeometry, resolveCropDrag, type CropHandle } from "../core/protocol/preview-crop";
 import { OBJECT_PREVIEW_WORLD_HEIGHT } from "../core/protocol/object-preview-camera";
 import { PANEL_RESIZE_END_EVENT } from "../core/interface/panel-resize-session";
+import type { PreviewScreenBounds } from "../core/protocol/engine-protocol";
+import { PreviewTextEditor } from "./preview-text-editor";
 
 const AudioRecordingPanel = lazy(() => import("./audio-recording-panel").then((module) => ({ default: module.AudioRecordingPanel })));
 const GfxTextEditor = lazy(() => import("./gfxtext-editor").then((module) => ({ default: module.GfxTextEditor })));
@@ -70,6 +72,28 @@ export function PreviewPanel() {
   const [audioRecording, setAudioRecording] = useState(false);
   const [gfxTextTabs, setGfxTextTabs] = useState<GfxTextEditorEntry[]>([]);
   const [activeGfxTextId, setActiveGfxTextId] = useState<string | null>(null);
+  const [textEdit, setTextEdit] = useState<{ clipId: string; originalText: string; context: string; bounds?: PreviewScreenBounds; offset?: number } | null>(null);
+  const textEditRequestRef = useRef(0);
+  const textEditContext = JSON.stringify([state.activePreviewClipId, state.activePreviewView, state.currentTime, recordingTabActive, activeGfxTextId, poppedOut]);
+  const canEditText = !state.playing && !state.previewCropClipId && !recordingTabActive && !activeGfxTextId && !poppedOut;
+  const editingTextClip = canEditText && textEdit?.context === textEditContext
+    ? state.clips.find((clip) => clip.id === textEdit.clipId && clip.kind === "title" && clip.textMode === "2d" && !clip.locked && clip.visible !== false && (clip.text ?? clip.name) === textEdit.originalText)
+    : undefined;
+  const selectedTextClip = canEditText ? state.clips.find((clip) => clip.kind === "title" && clip.textMode === "2d" && !clip.locked && clip.visible !== false && state.selectedClipIds.includes(clip.id)
+    && (state.activePreviewClipId ? state.activePreviewClipId === clip.id : state.currentTime >= clip.start && state.currentTime < clip.start + clip.duration)) : undefined;
+  useEffect(() => {
+    textEditRequestRef.current++;
+    return () => { textEditRequestRef.current++; };
+  }, [textEditContext, canEditText]);
+  useEffect(() => {
+    if (textEdit && !editingTextClip) {
+      controller.finishPreviewTextEdit(textEdit.clipId, true);
+      setTextEdit(null);
+    }
+  }, [controller, textEdit, editingTextClip]);
+  useEffect(() => () => {
+    if (textEdit) controller.finishPreviewTextEdit(textEdit.clipId, true);
+  }, [controller, textEdit]);
   const previewTabs = useMemo(() => state.previewClipTabs
     .map((id) => state.clips.find((clip) => clip.id === id))
     .filter((clip): clip is TimelineClip => Boolean(clip)), [state.clips, state.previewClipTabs]);
@@ -240,8 +264,8 @@ export function PreviewPanel() {
   }) : null;
 
   useEffect(() => {
-    controller.setPreviewTransformHandles(!inspectorView && !state.playing && !poppedOut && !state.previewCropClipId ? hoveredObject?.clip.id : undefined);
-  }, [controller, hoveredObject?.clip.id, inspectorView, poppedOut, state.playing, state.previewCropClipId]);
+    controller.setPreviewTransformHandles(!editingTextClip && !inspectorView && !state.playing && !poppedOut && !state.previewCropClipId ? hoveredObject?.clip.id : undefined);
+  }, [controller, editingTextClip, hoveredObject?.clip.id, inspectorView, poppedOut, state.playing, state.previewCropClipId]);
 
   useEffect(() => {
     if (!state.previewCropClipId) return;
@@ -265,8 +289,8 @@ export function PreviewPanel() {
   }, [controller, state.previewCropClipId]);
 
   useEffect(() => {
-    controller.setCameraHandles(inspectorView && (hoveredCamera || Boolean(draggingCameraHandle)) && !poppedOut);
-  }, [controller, draggingCameraHandle, hoveredCamera, inspectorView, poppedOut]);
+    controller.setCameraHandles(!editingTextClip && inspectorView && (hoveredCamera || Boolean(draggingCameraHandle)) && !poppedOut);
+  }, [controller, editingTextClip, draggingCameraHandle, hoveredCamera, inspectorView, poppedOut]);
 
   useEffect(() => () => {
     controller.setPreviewTransformHandles(undefined);
@@ -287,8 +311,26 @@ export function PreviewPanel() {
     return controller.pickPreviewTarget(ndcX, ndcY, coalesce);
   };
 
+  const openTextEditor = (clip: TimelineClip, bounds?: PreviewScreenBounds, offset?: number) => {
+    pickSequenceRef.current++;
+    pendingPickRef.current = null;
+    setTextEdit({ clipId: clip.id, originalText: clip.text ?? clip.name, context: textEditContext, bounds, offset });
+  };
+
+  const editTextAtPointer = async (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!canEditText || editingTextClip) return;
+    const request = ++textEditRequestRef.current;
+    const target = await pickTarget(event.currentTarget, event.clientX, event.clientY);
+    const snapshot = controller.getSnapshot();
+    if (request !== textEditRequestRef.current || snapshot.playing || snapshot.previewCropClipId
+      || snapshot.activePreviewClipId !== state.activePreviewClipId || snapshot.activePreviewView !== state.activePreviewView || snapshot.currentTime !== state.currentTime) return;
+    const clip = snapshot.clips.find((item) => item.id === target.clipId);
+    if (!clip || clip.kind !== "title" || clip.textMode !== "2d" || clip.locked || clip.visible === false || target.handle) return;
+    openTextEditor(clip, target.textBounds, target.textCaretOffset);
+  };
+
   const hoverObject = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if ((state.playing && !inspectorView) || state.previewCropClipId || draggingClipId || draggingCameraHandleRef.current || inspectorNavigationActiveRef.current) return;
+    if (editingTextClip || (state.playing && !inspectorView) || state.previewCropClipId || draggingClipId || draggingCameraHandleRef.current || inspectorNavigationActiveRef.current) return;
     pendingPickRef.current = { x: event.clientX, y: event.clientY };
     if (pickFrameRef.current !== null) return;
     const element = event.currentTarget;
@@ -683,7 +725,12 @@ export function PreviewPanel() {
         {gfxTextTabs.map((entry) => <GfxTextEditor key={entry.id} entry={entry} active={activeGfxTextId === entry.id} />)}
       </Suspense>
       <div className={`preview-viewport ${activeAudioClip || recordingTabActive || activeGfxTextId ? "preview-content-hidden" : ""}`}>
-        <div className={`preview-stage ${inspectorView ? "inspector-view" : ""} ${inspectorNavigation ? `inspector-${inspectorNavigation}` : ""} ${hoveredCameraHandle ? "camera-handle-hover" : ""} ${draggingCameraHandle ? "camera-handle-dragging" : ""} ${poppedOut ? "preview-popped-out" : ""} ${draggingClipId ? "object-dragging" : ""} ${state.previewCropClipId ? "preview-cropping" : ""} ${previewCursorClass(hoveredHandle, hoveredObject)}`} ref={stageRef} style={previewStyle} title={inspectorView ? t("ギズモ: 軸操作 / ドラッグ: 周回 / Ctrl+ドラッグ: 上下左右 / Shift+ドラッグ: 前後左右 / ホイール: カメラズーム") : undefined} onPointerDownCapture={(event) => { if (event.button === 0) previewClickStartRef.current = { x: event.clientX, y: event.clientY }; }} onPointerUpCapture={() => { window.setTimeout(() => { previewClickStartRef.current = null; }, 0); }} onPointerCancelCapture={() => { previewClickStartRef.current = null; }} onPointerDown={beginStageInteraction} onWheel={zoomInspectorCamera} onMouseMove={hoverObject} onMouseLeave={() => { pickSequenceRef.current += 1; setHoveredCamera(false); hoveredCameraHandleRef.current = null; setHoveredCameraHandle(null); if (!draggingClipId) { setHoveredClipId(null); setHoveredHandle(null); } }} onClick={selectObjectAtPointer} onContextMenu={(event) => {
+        <div className={`preview-stage ${inspectorView ? "inspector-view" : ""} ${inspectorNavigation ? `inspector-${inspectorNavigation}` : ""} ${hoveredCameraHandle ? "camera-handle-hover" : ""} ${draggingCameraHandle ? "camera-handle-dragging" : ""} ${poppedOut ? "preview-popped-out" : ""} ${draggingClipId ? "object-dragging" : ""} ${state.previewCropClipId ? "preview-cropping" : ""} ${previewCursorClass(hoveredHandle, hoveredObject)}`} ref={stageRef} style={previewStyle} tabIndex={0} aria-label={t("プレビュー")} onDoubleClick={editTextAtPointer} onKeyDown={(event) => {
+          if (event.target === event.currentTarget && event.key === "F2" && selectedTextClip) {
+            event.preventDefault();
+            openTextEditor(selectedTextClip);
+          }
+        }} title={inspectorView ? t("ギズモ: 軸操作 / ドラッグ: 周回 / Ctrl+ドラッグ: 上下左右 / Shift+ドラッグ: 前後左右 / ホイール: カメラズーム") : undefined} onPointerDownCapture={(event) => { if (event.button === 0) previewClickStartRef.current = { x: event.clientX, y: event.clientY }; }} onPointerUpCapture={() => { window.setTimeout(() => { previewClickStartRef.current = null; }, 0); }} onPointerCancelCapture={() => { previewClickStartRef.current = null; }} onPointerDown={beginStageInteraction} onWheel={zoomInspectorCamera} onMouseMove={hoverObject} onMouseLeave={() => { pickSequenceRef.current += 1; setHoveredCamera(false); hoveredCameraHandleRef.current = null; setHoveredCameraHandle(null); if (!draggingClipId) { setHoveredClipId(null); setHoveredHandle(null); } }} onClick={selectObjectAtPointer} onContextMenu={(event) => {
           event.preventDefault();
           const element = event.currentTarget;
           const rect = element.getBoundingClientRect();
@@ -736,6 +783,23 @@ export function PreviewPanel() {
             }} />
             <span>{selectedFilterObject.clip.name}</span>
           </div>}
+          {editingTextClip && textEdit ? <PreviewTextEditor key={editingTextClip.id} clip={editingTextClip} bounds={textEdit.bounds} initialOffset={textEdit.offset}
+            onChange={(text) => controller.previewText(editingTextClip.id, text)}
+            onCaretChange={(offset, visible) => controller.previewTextCaret(editingTextClip.id, offset, visible)}
+            subscribeCaretPosition={controller.subscribePreviewTextCaret}
+            onPickCaret={async (clientX, clientY) => {
+              const stage = stageRef.current;
+              if (!stage) return undefined;
+              const target = await pickTarget(stage, clientX, clientY);
+              return target.clipId === editingTextClip.id ? target.textCaretOffset : undefined;
+            }}
+            onCommit={() => {
+              controller.finishPreviewTextEdit(editingTextClip.id, true);
+              setTextEdit(null);
+            }}
+            onCancel={() => { controller.finishPreviewTextEdit(editingTextClip.id, false); setTextEdit(null); }} />
+            : selectedTextClip && <Button className="preview-text-edit-button" size="sm" aria-keyshortcuts="F2" title={t("ダブルクリックで2D Textを編集")}
+              onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); openTextEditor(selectedTextClip); }}><TextFont />{t("2D Textを編集")}</Button>}
           {!inspectorView && <div className="safe-area" />}
         </div>
       </div>

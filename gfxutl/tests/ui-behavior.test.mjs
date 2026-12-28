@@ -79,6 +79,308 @@ async function inputValue(element, value) {
   });
 }
 
+async function previewController() {
+  const { EditorController } = await server.ssrLoadModule("/core/interface/editor-controller.ts");
+  const startup = ["restoreLocalFonts", "restoreGoogleFonts", "restoreHandleProjects"];
+  const originals = startup.map((name) => EditorController.prototype[name]);
+  let controller;
+  try {
+    for (const name of startup) EditorController.prototype[name] = async () => {};
+    controller = new EditorController(() => { throw new Error("Tests must not start a renderer worker"); });
+  } finally {
+    startup.forEach((name, index) => { EditorController.prototype[name] = originals[index]; });
+  }
+  const messages = [];
+  const renders = [];
+  controller.engine.post = (message) => messages.push(message);
+  controller.engine.render = (...args) => renders.push(args);
+  controller.canvasReady = true;
+  controller.connectPreview = () => {};
+  controller.resizePreview = () => {};
+  controller.schedulePersistence = () => {};
+  controller.invalidatePreviewCache = () => {};
+  const clip = { id: "text-1", kind: "title", textMode: "2d", text: "Original", name: "Original", start: 0, duration: 5, y: 0, offset: 0, color: "#ffffff" };
+  controller.state = { ...controller.getSnapshot(), clips: [clip], assets: [], activePreviewClipId: clip.id, selectedClipId: clip.id, selectedClipIds: [clip.id], previewClipTabs: [clip.id], projectDirty: false };
+  return { controller, clip, messages, renders };
+}
+
+test("transparent preview text input streams multiline and IME input without intercepting text editing", async () => {
+  const { PreviewTextEditor } = await server.ssrLoadModule("/components/preview-text-editor.tsx");
+  const clip = { id: "text-1", text: "Original", name: "Original" };
+  const changes = [];
+  const carets = [];
+  let commits = 0;
+  let cancels = 0;
+  let stageKeys = 0;
+  let stagePointers = 0;
+  let caretLocationListener;
+  const subscribeCaretPosition = (listener) => {
+    caretLocationListener = listener;
+    return () => { caretLocationListener = undefined; };
+  };
+  const show = async (key) => render(React.createElement("div", null,
+    React.createElement("div", { className: "preview-stage", tabIndex: 0, onKeyDown: () => stageKeys++, onPointerDown: () => stagePointers++ },
+      React.createElement(PreviewTextEditor, { key, clip, subscribeCaretPosition, onPickCaret: async () => 3, onChange: (value) => changes.push(value), onCaretChange: (offset, visible) => carets.push({ offset, visible }), onCommit: () => commits++, onCancel: () => cancels++ })),
+    React.createElement("button", { id: "outside-text-editor" }, "Outside")));
+  await show("commit");
+  let textarea = window.document.querySelector(".preview-text-input");
+  assert.equal(window.document.activeElement, textarea);
+  assert.equal(textarea.selectionStart, clip.text.length);
+  assert.equal(textarea.selectionEnd, clip.text.length);
+  assert.deepEqual(carets.at(-1), { offset: clip.text.length, visible: true });
+  const style = window.getComputedStyle(textarea);
+  assert.equal(style.backgroundColor, "transparent");
+  assert.equal(style.color, "transparent");
+  assert.equal(style.caretColor, "transparent");
+  assert.equal(style.userSelect, "none");
+  assert.equal(style.width, "1px");
+  assert.equal(style.height, "1px");
+  await React.act(async () => caretLocationListener({ clipId: clip.id, offset: clip.text.length, position: { x: 0.23, y: 0.71 } }));
+  assert.equal(textarea.style.left, "23%");
+  assert.equal(textarea.style.top, "71%");
+  await React.act(async () => caretLocationListener({ clipId: "another-clip", offset: clip.text.length, position: { x: 0, y: 0 } }));
+  await React.act(async () => caretLocationListener({ clipId: clip.id, offset: 1, position: { x: 0, y: 0 } }));
+  assert.equal(textarea.style.left, "23%");
+  await React.act(async () => caretLocationListener({ clipId: clip.id, offset: clip.text.length, position: { x: 1.25, y: -0.2 } }));
+  assert.equal(textarea.style.left, "125%");
+  assert.equal(textarea.style.top, "-20%");
+  assert.equal(window.document.activeElement, textarea);
+  assert.equal(window.document.querySelector(".preview-text-editor button"), null);
+  await inputValue(textarea, "日本語\nSecond line");
+  assert.equal(changes.at(-1), "日本語\nSecond line");
+  await React.act(async () => {
+    textarea.setSelectionRange(0, 3);
+    textarea.dispatchEvent(new window.Event("select", { bubbles: true }));
+    const selectAll = new window.KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+    textarea.dispatchEvent(selectAll);
+    assert.equal(selectAll.defaultPrevented, true);
+  });
+  assert.equal(textarea.selectionStart, textarea.selectionEnd);
+  assert.deepEqual(carets.at(-1), { offset: textarea.selectionEnd, visible: true });
+  assert.equal(commits, 0);
+  await React.act(async () => {
+    textarea.dispatchEvent(new window.CompositionEvent("compositionstart", { bubbles: true }));
+    textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(commits, 0);
+  assert.equal(cancels, 0);
+  await React.act(async () => textarea.dispatchEvent(new window.CompositionEvent("compositionend", { bubbles: true })));
+  await React.act(async () => {
+    const enter = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    textarea.dispatchEvent(enter);
+    assert.equal(enter.defaultPrevented, false);
+    textarea.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true }));
+    textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
+  });
+  assert.equal(stageKeys, 0);
+  assert.equal(stagePointers, 0);
+  assert.equal(commits, 1);
+  assert.equal(window.document.activeElement.className, "preview-stage");
+
+  await show("cancel");
+  textarea = window.document.querySelector(".preview-text-input");
+  await inputValue(textarea, "");
+  assert.equal(changes.at(-1), "");
+  await React.act(async () => textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  assert.equal(cancels, 1);
+  assert.equal(commits, 1);
+
+  await show("blur");
+  textarea = window.document.querySelector(".preview-text-input");
+  await inputValue(textarea, "Blur applies");
+  await React.act(async () => window.document.querySelector("#outside-text-editor").focus());
+  assert.equal(commits, 2);
+  assert.equal(window.document.activeElement.id, "outside-text-editor");
+});
+
+test("2D text drafts reach renderer patches immediately and commit as a single undoable change", async () => {
+  const { controller, clip, messages, renders } = await previewController();
+  controller.previewText(clip.id, "First");
+  controller.previewText(clip.id, "First\n日本語");
+  controller.previewTextCaret(clip.id, 3, true);
+  assert.deepEqual(messages.at(-1), { type: "text-caret", clipId: clip.id, offset: 3, visible: true });
+  const lastPatch = () => messages.filter((message) => message.type === "timeline-patch").at(-1);
+  assert.equal(lastPatch().patch.upserts[0].sceneObject.geometry.text, "First\n日本語");
+  assert.equal(controller.getSnapshot().clips[0].text, "Original");
+  assert.equal(controller.getSnapshot().projectDirty, false);
+  assert.equal(controller.getSnapshot().canUndo, false);
+  assert.equal(renders.length, 2);
+  assert.ok(renders.every((args) => args[1] === false));
+  controller.finishPreviewTextEdit(clip.id, false);
+  assert.deepEqual(messages.filter((message) => message.type === "text-caret").at(-1), { type: "text-caret", clipId: undefined, offset: 0, visible: false });
+  assert.equal(lastPatch().patch.upserts[0].sceneObject.geometry.text, "Original");
+  assert.equal(controller.getSnapshot().canUndo, false);
+
+  controller.previewText(clip.id, "Changed\nLine 2");
+  controller.finishPreviewTextEdit(clip.id, true);
+  assert.equal(controller.getSnapshot().clips[0].text, "Changed\nLine 2");
+  assert.equal(controller.getSnapshot().clips[0].name, "Changed");
+  assert.equal(controller.getSnapshot().projectDirty, true);
+  controller.undo();
+  assert.equal(controller.getSnapshot().clips[0].text, "Original");
+  assert.equal(controller.getSnapshot().canUndo, false);
+  controller.redo();
+  assert.equal(controller.getSnapshot().clips[0].text, "Changed\nLine 2");
+
+  controller.previewText(clip.id, "");
+  assert.equal(lastPatch().patch.upserts[0].sceneObject.geometry.text, "");
+  controller.finishPreviewTextEdit(clip.id, true);
+  assert.equal(controller.getSnapshot().clips[0].text, "");
+  assert.equal(controller.getSnapshot().clips[0].name, "2D Text");
+  controller.updateClip(clip.id, { locked: true });
+  const beforeLockedInput = messages.length;
+  controller.previewText(clip.id, "Blocked");
+  assert.equal(messages.length, beforeLockedInput);
+});
+
+test("2D text editing bounds follow the camera, parent transforms and clipping", async () => {
+  const THREE = await import("three/webgpu");
+  const { previewTextBounds } = await server.ssrLoadModule("/core/engine/preview-text-bounds.ts");
+  const camera = new THREE.OrthographicCamera(-10, 10, 5, -5, 0.1, 100);
+  camera.position.z = 10;
+  const text = new THREE.Mesh(new THREE.PlaneGeometry(4, 2));
+  text.userData.gfxTextMode = "2d";
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.00001, `${actual} should equal ${expected}`);
+  const initial = previewTextBounds(text, camera);
+  near(initial.left, 0.4); near(initial.top, 0.4);
+  near(initial.width, 0.2); near(initial.height, 0.2);
+  const parent = new THREE.Group();
+  parent.position.set(2, 1, 0);
+  parent.add(text);
+  text.scale.x = 2;
+  text.rotation.z = Math.PI / 2;
+  const transformed = previewTextBounds(text, camera);
+  near(transformed.left, 0.55); near(transformed.top, 0);
+  near(transformed.width, 0.1); near(transformed.height, 0.8);
+  parent.position.x = 100;
+  assert.equal(previewTextBounds(text, camera), undefined);
+  parent.position.set(0, 0, 0);
+  text.scale.setScalar(1); text.rotation.z = 0;
+  const perspective = new THREE.PerspectiveCamera(90, 2, 0.1, 100);
+  perspective.position.z = 10;
+  const projected = previewTextBounds(text, perspective);
+  near(projected.left, 0.45); near(projected.top, 0.45);
+  near(projected.width, 0.1); near(projected.height, 0.1);
+  text.visible = false;
+  assert.equal(previewTextBounds(text, perspective), undefined);
+  text.geometry.dispose(); text.material.dispose();
+});
+
+test("Canvas carets follow UTF-16 offsets, multiline text, letter spacing and object transforms", async () => {
+  const THREE = await import("three/webgpu");
+  const { textCaretLayout, textCaretOffsetAtPoint } = await server.ssrLoadModule("/core/engine/text-caret-layout.ts");
+  const { ThreeTextCaret } = await server.ssrLoadModule("/core/engine/three-text-caret.ts");
+  const layout = textCaretLayout("AB\n😀C", 1, 1.2, (value) => [...value].length * 0.5, 0.1);
+  assert.deepEqual(layout.map((position) => position.offset), [0, 1, 2, 3, 5, 6]);
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.00001);
+  near(layout[0].x, -0.55); near(layout[0].y, 0.6);
+  near(layout[2].x, 0.55); near(layout[3].y, -0.6);
+  near(layout[4].x, 0.05);
+  assert.equal(textCaretOffsetAtPoint(layout, 0.05, -0.6), 5);
+  assert.equal(textCaretOffsetAtPoint(layout, -100, 0.6), 0);
+  assert.equal(textCaretOffsetAtPoint([], 0, 0), undefined);
+  assert.equal(textCaretLayout("", 1, 1.2, () => 0, 0)[0].offset, 0);
+  const text = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  text.userData.gfxTextMode = "2d";
+  text.geometry.userData.gfxCanvasText = { caretPositions: layout, caretHeight: 1.2, caretColor: 0x123456 };
+  text.rotation.z = Math.PI / 2;
+  text.position.set(1, 2, 0);
+  const caret = new ThreeTextCaret();
+  caret.sync(text, 5, true);
+  assert.equal(caret.line.parent, text);
+  assert.equal(caret.line.visible, true);
+  assert.equal(caret.line.material.color.getHex(), 0x123456);
+  const positions = caret.line.geometry.getAttribute("position");
+  near(positions.getX(0), layout[4].x);
+  near(positions.getY(0), layout[4].y - 0.6);
+  near(positions.getY(1), layout[4].y + 0.6);
+  const camera = new THREE.OrthographicCamera(-10, 10, 5, -5, 0.1, 100);
+  camera.position.z = 10;
+  const anchor = caret.screenPosition(camera);
+  near(anchor.x, 0.61); near(anchor.y, 0.295);
+  caret.sync(text, 5, false);
+  assert.equal(caret.line.visible, false);
+  near(caret.screenPosition(camera).x, anchor.x);
+  camera.left = -20; camera.right = 20; camera.updateProjectionMatrix();
+  near(caret.screenPosition(camera).x, 0.555);
+  camera.left = -10; camera.right = 10; camera.updateProjectionMatrix();
+  text.position.x = 15;
+  near(caret.screenPosition(camera).x, 1.31);
+  caret.sync();
+  assert.equal(caret.line.parent, null);
+  assert.equal(caret.screenPosition(camera), undefined);
+  caret.dispose(); text.geometry.dispose(); text.material.dispose();
+});
+
+test("preview double-click edits live text, cancels drafts and ignores stale or locked picks", async () => {
+  const { controller, clip, messages } = await previewController();
+  const { createServer } = await import("vite");
+  globalThis.__gfxutlPreviewTestController = controller;
+  const previewServer = await createServer({
+    configFile: false, cacheDir: join(cacheDir, "preview-panel"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
+    plugins: [{ name: "preview-test-runtime", enforce: "pre", load(id) {
+      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlPreviewTestController;";
+    } }],
+  });
+  try {
+    const { PreviewPanel } = await previewServer.ssrLoadModule("/components/preview-panel.tsx");
+    controller.engine.pick = async () => ({ clipId: clip.id, textBounds: { left: 0.4, top: 0.4, width: 0.2, height: 0.2 } });
+    await render(React.createElement(PreviewPanel));
+    const stage = window.document.querySelector(".preview-stage");
+    stage.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 450);
+    const doubleClick = () => React.act(async () => stage.dispatchEvent(new window.MouseEvent("dblclick", { clientX: 400, clientY: 225, bubbles: true })));
+    await doubleClick();
+    let textarea = window.document.querySelector(".preview-text-input");
+    assert.ok(textarea);
+    assert.equal(window.getComputedStyle(textarea).width, "1px");
+    assert.equal(window.getComputedStyle(textarea).height, "1px");
+    const beforePosition = controller.getSnapshot();
+    await React.act(async () => controller.engine.receive({ data: { type: "text-caret-position", clipId: clip.id, offset: textarea.selectionEnd, position: { x: 0.75, y: 0.33 } } }));
+    assert.equal(textarea.style.left, "75%");
+    assert.equal(textarea.style.top, "33%");
+    assert.equal(controller.getSnapshot(), beforePosition);
+    controller.engine.pick = async () => ({ clipId: clip.id, textCaretOffset: 2 });
+    await React.act(async () => window.document.querySelector(".preview-text-editor").dispatchEvent(new window.MouseEvent("pointerdown", { clientX: 350, clientY: 225, bubbles: true, cancelable: true })));
+    assert.equal(textarea.selectionStart, 2);
+    assert.equal(textarea.selectionEnd, 2);
+    await React.act(async () => controller.engine.receive({ data: { type: "text-caret-position", clipId: clip.id, offset: 2, position: { x: 0.4, y: 0.6 } } }));
+    assert.equal(textarea.style.left, "40%");
+    assert.equal(textarea.style.top, "60%");
+    await inputValue(textarea, "Live text");
+    assert.equal(messages.filter((message) => message.type === "timeline-patch").at(-1).patch.upserts[0].sceneObject.geometry.text, "Live text");
+    assert.equal(controller.getSnapshot().clips[0].text, "Original");
+    assert.equal(controller.textCaretListeners.size, 1);
+    await React.act(async () => textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    assert.equal(window.document.querySelector(".preview-text-input"), null);
+    assert.equal(controller.textCaretListeners.size, 0);
+    assert.equal(controller.getSnapshot().clips[0].text, "Original");
+    await doubleClick();
+    textarea = window.document.querySelector(".preview-text-input");
+    await inputValue(textarea, "Applied");
+    await React.act(async () => textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })));
+    assert.equal(controller.getSnapshot().clips[0].text, "Applied");
+    assert.equal(window.document.querySelector(".preview-text-input"), null);
+
+    let resolvePick;
+    controller.engine.pick = () => new Promise((resolve) => { resolvePick = resolve; });
+    await doubleClick();
+    await React.act(async () => controller.setTime(1));
+    await React.act(async () => resolvePick({ clipId: clip.id }));
+    assert.equal(window.document.querySelector(".preview-text-input"), null);
+    controller.engine.pick = async () => ({ clipId: clip.id });
+    await React.act(async () => controller.updateClip(clip.id, { locked: true }));
+    await doubleClick();
+    assert.equal(window.document.querySelector(".preview-text-input"), null);
+    assert.equal(window.document.querySelector(".preview-text-edit-button"), null);
+  } finally {
+    await render(null);
+    await previewServer.close();
+    delete globalThis.__gfxutlPreviewTestController;
+  }
+});
+
 test("Fluent portals inherit the theme without covering the editor viewport", async () => {
   await render(React.createElement(Portal, null, React.createElement("div", { id: "overlay-content" })));
   const provider = window.document.querySelector("#main > .app-provider");
