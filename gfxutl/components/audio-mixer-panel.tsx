@@ -1,3 +1,4 @@
+import { Button } from "./ui/button";
 import { shallowEqual, useEditor } from "../core/interface";
 import { AUDIO_ROLES } from "../core/interface/audio-roles";
 import { Slider } from "./ui/slider";
@@ -13,7 +14,7 @@ export function AudioMixerPanel() {
       const mix = state.settings.audioRoles[role];
       const meter = state.audioMeters[role];
       return <section className="audio-role-strip" key={role}>
-        <header><strong>{t(LABELS[role])}</strong><div><button className={mix.muted ? "active" : ""} onClick={() => controller.updateAudioRole(role, { muted: !mix.muted })}>M</button><button className={mix.solo ? "active" : ""} onClick={() => controller.updateAudioRole(role, { solo: !mix.solo })}>S</button></div></header>
+        <header><strong>{t(LABELS[role])}</strong><div><Button variant="ghost" className={mix.muted ? "active" : ""} onClick={() => controller.updateAudioRole(role, { muted: !mix.muted })}>M</Button><Button variant="ghost" className={mix.solo ? "active" : ""} onClick={() => controller.updateAudioRole(role, { solo: !mix.solo })}>S</Button></div></header>
         <div className={`audio-role-meter ${meter.clipped ? "clipped" : ""}`} title={`${Math.round(meter.peak * 100)}%`}><i style={{ width: `${Math.max(1, meter.peak * 100)}%` }} /></div>
         <label><span>{mix.gain.toFixed(1)} dB</span><Slider min={-60} max={12} step={0.5} value={mix.gain} onChange={(event) => controller.updateAudioRole(role, { gain: Number(event.target.value) })} /></label>
       </section>;

@@ -1,3 +1,5 @@
+import { Button } from "./ui/button";
+import { Checkbox, Input, Select, Textarea } from "./ui/fields";
 import { TextFont16Regular as TextFont } from "@fluentui/react-icons";
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import * as THREE from "three";
@@ -133,8 +135,8 @@ export function GfxTextEditor({ entry, active }: { entry: GfxTextEditorEntry; ac
     </header>
     <div className="gfxtext-editor-body">
       <div className="gfxtext-form">
-        <label><span>{t("名前")}</span><input value={document.name} onChange={(event) => update({ name: event.target.value })} /></label>
-        <label><span>{t("内容")}</span><textarea value={document.text} onChange={(event) => update({ text: event.target.value })} /></label>
+        <label><span>{t("名前")}</span><Input value={document.name} onChange={(event) => update({ name: event.target.value })} /></label>
+        <label><span>{t("内容")}</span><Textarea value={document.text} onChange={(event) => update({ text: event.target.value })} /></label>
         <FontPicker
           fonts={state.fonts}
           value={document.fontId}
@@ -159,12 +161,12 @@ export function GfxTextEditor({ entry, active }: { entry: GfxTextEditorEntry; ac
         <NumberInput label={t("枠線の太さ")} value={document.textOutlineWidth} minimum={0} onChange={(textOutlineWidth) => update({ textOutlineWidth })} />
         <fieldset className="gfxtext-settings">
           <legend>{t("マテリアル")}</legend>
-          <label><span>{t("種類")}</span><select value={document.material.type} onChange={(event) => updateMaterial({ type: event.target.value as GfxTextMaterialSettings["type"] })}>
+          <label><span>{t("種類")}</span><Select value={document.material.type} onChange={(event) => updateMaterial({ type: event.target.value as GfxTextMaterialSettings["type"] })}>
             <option value="standard">Standard</option>
             <option value="physical">Physical</option>
             <option value="phong">Phong</option>
             <option value="basic">Basic</option>
-          </select></label>
+          </Select></label>
           {(document.material.type === "standard" || document.material.type === "physical") && <div className="gfxtext-field-grid">
             <NumberInput label={t("金属度")} value={document.material.metalness} minimum={0} maximum={1} onChange={(metalness) => updateMaterial({ metalness })} />
             <NumberInput label={t("粗さ")} value={document.material.roughness} minimum={0} maximum={1} onChange={(roughness) => updateMaterial({ roughness })} />
@@ -180,8 +182,8 @@ export function GfxTextEditor({ entry, active }: { entry: GfxTextEditorEntry; ac
           </div>}
           <NumberInput label={t("不透明度")} value={document.material.opacity} minimum={0} maximum={1} onChange={(opacity) => updateMaterial({ opacity })} />
           <div className="gfxtext-check-grid">
-            <label><input type="checkbox" checked={document.material.wireframe} onChange={(event) => updateMaterial({ wireframe: event.target.checked })} />{t("ワイヤーフレーム")}</label>
-            {document.material.type !== "basic" && <label><input type="checkbox" checked={document.material.flatShading} onChange={(event) => updateMaterial({ flatShading: event.target.checked })} />{t("フラットシェーディング")}</label>}
+            <label><Checkbox checked={document.material.wireframe} onChange={(event) => updateMaterial({ wireframe: event.target.checked })} />{t("ワイヤーフレーム")}</label>
+            {document.material.type !== "basic" && <label><Checkbox checked={document.material.flatShading} onChange={(event) => updateMaterial({ flatShading: event.target.checked })} />{t("フラットシェーディング")}</label>}
           </div>
         </fieldset>
         <TextureSettings texture={document.texture} onChange={updateTexture} loadDroppedImage={controller.loadTextureImageFile} />
@@ -609,7 +611,7 @@ function TextureSettings({ texture, onChange, loadDroppedImage }: {
       <div>
         <strong title={texture?.name}>{texture?.name ?? t("メディア欄から画像をドロップ")}</strong>
         <small>{t(texture ? "別の画像をドロップして置換" : "PNG、JPEG、WebPに対応")}</small>
-        {texture && <button type="button" onClick={() => onChange(undefined)}>{t("削除")}</button>}
+        {texture && <Button variant="ghost" type="button" onClick={() => onChange(undefined)}>{t("削除")}</Button>}
       </div>
     </div>
     {texture && <>
@@ -623,11 +625,11 @@ function TextureSettings({ texture, onChange, loadDroppedImage }: {
       </div>
       <div className="gfxtext-field-grid">
         <NumberInput label={t("回転（度）")} value={texture.rotation} minimum={-360} maximum={360} step={1} onChange={(rotation) => update({ rotation })} />
-        <label><span>{t("ラップ")}</span><select value={texture.wrap} onChange={(event) => update({ wrap: event.target.value as GfxTextTextureSettings["wrap"] })}>
+        <label><span>{t("ラップ")}</span><Select value={texture.wrap} onChange={(event) => update({ wrap: event.target.value as GfxTextTextureSettings["wrap"] })}>
           <option value="repeat">Repeat</option>
           <option value="clamp">Clamp</option>
           <option value="mirror">Mirror</option>
-        </select></label>
+        </Select></label>
       </div>
     </>}
     {dropStatus === "loading" && <div className="gfxtext-texture-message">{t("テクスチャを適用中…")}</div>}
@@ -658,7 +660,7 @@ function readTextureDataUrl(file: File) {
 }
 
 function NumberInput({ label, value, minimum, maximum, step = 0.01, onChange }: { label: string; value: number; minimum: number; maximum?: number; step?: number; onChange: (value: number) => void }) {
-  return <label><span>{label}</span><input type="number" min={minimum} max={maximum} step={step} value={value} onChange={(event) => {
+  return <label><span>{label}</span><Input type="number" min={minimum} max={maximum} step={step} value={value} onChange={(event) => {
     const numeric = Number(event.target.value) || 0;
     onChange(Math.max(minimum, maximum === undefined ? numeric : Math.min(maximum, numeric)));
   }} /></label>;

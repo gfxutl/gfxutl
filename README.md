@@ -18,6 +18,9 @@ Viteが表示するlocalhostのURLをChromium系ブラウザで開いてくだ�
 # 型検査と本番ビルド
 npm run build
 
+# Node上のコア・UI回帰テスト（ブラウザー不要）
+npm test
+
 # 本番ビルドのプレビュー
 npm run preview
 
@@ -25,7 +28,9 @@ npm run preview
 
 File System Access API、Local Font Access API、WebGPU、WebCodecs、OffscreenCanvasを利用するため、Chromium系ブラウザのlocalhostまたはHTTPS環境を推奨します。利用できない機能は、可能な範囲でファイル入力、組み込みフォント、WebGL 2へフォールバックします。
 
-本番ビルドはmanifest、192／512 pxアイコン、Service Workerを含むインストール可能なPWAです。対応するデスクトップChromiumではWindow Controls Overlayを要求し、ネイティブ操作欄の実測高をペインタブ高へ同期します。Windows／Linux／ChromeOSでは右端、macOSでは左端の操作領域を避け、macOSのメディアタブは右揃えになります。通常のタブ表示やOverlay非対応環境では従来の29 pxレイアウトを維持します。
+本番ビルドはmanifest、192／512 pxアイコン、Service Workerを含むインストール可能なPWAです。対応するデスクトップChromiumではWindow Controls Overlayを要求し、ネイティブ操作欄の実測高をペインタブ高へ同期します。Windows／Linux／ChromeOSでは右端、macOSでは左端の操作領域を避け、macOSのメディアタブは右揃えになります。通常のタブ表示やOverlay非対応環境では32 pxのペインタブ高を使用します。
+
+UIはFluent UI React v9（`@fluentui/react-components`）を使用します。エディターは`webDarkTheme`、Aboutページは`webLightTheme`を`FluentProvider`から提供します。共通の入力・ボタン・スライダーは`components/ui/`に集約し、タブ、メニュー、ダイアログ、フォント選択、再生ツールバーもFluentの部品を使用します。タイムラインのクリップ操作とプレビュー描画は専用UIを維持しています。
 
 ## 主な機能
 
@@ -130,7 +135,7 @@ UIスレッドはグラフが要求したファイルを `File.stream()` のTran
 - `gfxutl/core/engine/media.worker.ts`: メディアI/O、Three.jsレンダー、RAMプレビュー、書き出しを担う専用Worker
 - `gfxutl/core/engine/`: Three.jsシーン、ジオメトリ、Renderer、128 MiBメディアバッファ、RAMプレビューキャッシュ
 - `gfxutl/core/persistence/`: プロジェクト文書とFileSystemHandle／IndexedDB永続化
-- `gfxutl/tests/`: Playwrightによる編集操作・描画・保存・書き出しのE2Eテスト
+- `gfxutl/tests/`: Nodeのテストランナーによるコア検証とHappy DOMによるUI回帰テスト
 
 `core/interface` と `core/engine` は互いをimportせず、`core/protocol` だけを共有します。これによりUI状態とRenderer実装の境界を保ちつつ、通信量を差分へ限定しています。
 

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Button as FluentButton } from "@fluentui/react-components";
 import { cn } from "../../lib/utils";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -8,7 +9,14 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = "default", size = "default", type = "button", ...props }, ref) => (
-    <button ref={ref} type={type} className={cn("ui-button", `ui-button--${variant}`, `ui-button--${size}`, className)} {...props} />
+    <FluentButton
+      ref={ref}
+      type={type}
+      appearance={variant === "default" || variant === "destructive" ? "primary" : variant === "ghost" ? "subtle" : "outline"}
+      size="small"
+      className={cn("ui-button", `ui-button--${variant}`, `ui-button--${size}`, className)}
+      {...props}
+    />
   ),
 );
 Button.displayName = "Button";

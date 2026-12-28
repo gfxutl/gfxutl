@@ -1,3 +1,6 @@
+import { Slider } from "./ui/slider";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/fields";
 import {
   ArrowReset20Regular as RotateCcw,
   Options16Regular as SlidersHorizontal,
@@ -119,11 +122,11 @@ export function AudioWaveformEditor({ clip, asset }: { clip: TimelineClip; asset
 
   return <div className="audio-waveform-editor" data-audio-clip-id={clip.id} data-playing={state.playing} data-playing-audio-objects={state.playingAudioObjects} data-current-time={state.currentTime} data-clip-start={clip.start} data-clip-duration={clip.duration} data-waveform-zoom={waveformZoom}>
     <header className="audio-editor-toolbar">
-      <button type="button" className="audio-play" aria-label={t(state.playing ? "音声を停止" : "音声を再生")} onClick={controller.togglePlayback}>{state.playing ? <Pause /> : <Play />}</button>
+      <Button variant="ghost" type="button" className="audio-play" aria-label={t(state.playing ? "音声を停止" : "音声を再生")} onClick={controller.togglePlayback}>{state.playing ? <Pause /> : <Play />}</Button>
       <div><strong>{clip.name}</strong><small>{asset?.codec ?? "AUDIO"} · {formatTime(clip.duration)}</small></div>
       <span className="audio-selection-readout">{t("選択 {start} – {end}", { start: formatTime(selectionStart), end: formatTime(selectionEnd) })}</span>
-      <label className="audio-bypass"><input type="checkbox" checked={!processing.enabled} onChange={(event) => updateProcessing({ enabled: !event.target.checked })} /> BYPASS</label>
-      <button type="button" className="audio-reset" onClick={() => { controller.updateClip(clip.id, { volume: 0, pan: 0 }); controller.updateAudioProcessing(clip.id, resolveAudioProcessing()); }}><RotateCcw />{t("リセット")}</button>
+      <label className="audio-bypass"><Checkbox checked={!processing.enabled} onChange={(event) => updateProcessing({ enabled: !event.target.checked })} /> BYPASS</label>
+      <Button variant="ghost" type="button" className="audio-reset" onClick={() => { controller.updateClip(clip.id, { volume: 0, pan: 0 }); controller.updateAudioProcessing(clip.id, resolveAudioProcessing()); }}><RotateCcw />{t("リセット")}</Button>
     </header>
 
     <div className="audio-waveform-surface">
@@ -146,9 +149,9 @@ export function AudioWaveformEditor({ clip, asset }: { clip: TimelineClip; asset
         </div>
       </div>
       <div className="audio-waveform-actions">
-        <button type="button" onClick={() => updateProcessing({ fadeIn: Math.max(0, selectionEnd - selectionStart) })}>{t("選択長でフェードイン")}</button>
-        <button type="button" onClick={() => updateProcessing({ fadeOut: Math.max(0, selectionEnd - selectionStart) })}>{t("選択長でフェードアウト")}</button>
-        <button type="button" onClick={() => controller.setTime(clip.start + selectionStart)}>{t("選択先頭へ")}</button>
+        <Button variant="ghost" type="button" onClick={() => updateProcessing({ fadeIn: Math.max(0, selectionEnd - selectionStart) })}>{t("選択長でフェードイン")}</Button>
+        <Button variant="ghost" type="button" onClick={() => updateProcessing({ fadeOut: Math.max(0, selectionEnd - selectionStart) })}>{t("選択長でフェードアウト")}</Button>
+        <Button variant="ghost" type="button" onClick={() => controller.setTime(clip.start + selectionStart)}>{t("選択先頭へ")}</Button>
         <output className="audio-waveform-zoom">{Math.round(waveformZoom * 100)}%</output>
       </div>
     </div>
@@ -191,7 +194,7 @@ function AudioModule({ title, badge, children }: { title: string; badge: string;
 
 function AudioKnob({ label, value, min, max, step, unit, onChange }: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange: (value: number) => void }) {
   const ratio = Math.max(0, Math.min(1, (value - min) / Math.max(0.0001, max - min)));
-  return <label className="audio-knob"><span className="audio-knob-dial" style={{ "--knob-angle": `${-135 + ratio * 270}deg` } as CSSProperties}><i /></span><span>{label}</span><input aria-label={label} type="range" value={value} min={min} max={max} step={step} onChange={(event) => onChange(Number(event.target.value))} /><output>{formatValue(value)}{unit}</output></label>;
+  return <label className="audio-knob"><span className="audio-knob-dial" style={{ "--knob-angle": `${-135 + ratio * 270}deg` } as CSSProperties}><i /></span><span>{label}</span><Slider aria-label={label} value={value} min={min} max={max} step={step} onChange={(event) => onChange(Number(event.target.value))} /><output>{formatValue(value)}{unit}</output></label>;
 }
 
 function formatTime(seconds: number) {

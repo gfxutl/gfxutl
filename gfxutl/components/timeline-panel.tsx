@@ -1,19 +1,11 @@
+import { TimelineTransport } from "./timeline-transport";
 import {
-  ArrowRepeatAll16Regular as Repeat2,
-  ChevronDoubleLeft16Regular as ChevronsLeft,
-  ChevronDoubleRight16Regular as ChevronsRight,
   Cube16Regular,
   Eye16Regular as Eye,
   EyeOff16Regular as EyeOff,
   Filter16Regular,
   FolderList16Regular,
-  FullScreenMaximize16Regular as Expand,
   MusicNote216Regular,
-  Next16Regular as SkipForward,
-  Open16Regular as ExternalLink,
-  Pause16Regular as Pause,
-  Play16Regular as Play,
-  Previous16Regular as SkipBack,
   SpeakerMute16Regular as SpeakerMute,
   TextT12Regular,
   VideoClip16Regular,
@@ -351,22 +343,11 @@ export function TimelinePanel() {
 
   return (
     <section className="timeline-panel panel" ref={panelRef}>
-      <div className="timeline-transport-pill" role="toolbar" aria-label={t("タイムライン再生コントロール")}>
+      <TimelineTransport duration={state.duration} durationLabel={formatClock(state.duration)} playing={state.playing} loopPlayback={state.loopPlayback}
+        onSeek={controller.setTime} onNudge={controller.nudge} onTogglePlayback={controller.togglePlayback}
+        onToggleLoop={controller.toggleLoopPlayback} onPreviewAction={requestPreviewAction}>
         <TimelineClock />
-        <div className="timeline-pill-expanded" onPointerUpCapture={(event) => (event.target as HTMLElement).closest<HTMLButtonElement>("button")?.blur()}>
-          <span className="timeline-pill-duration">/ {formatClock(state.duration)}</span>
-          <i className="timeline-pill-divider" />
-          <button type="button" title={t("先頭へ")} aria-label={t("先頭へ")} onClick={() => controller.setTime(0)}><SkipBack /></button>
-          <button type="button" title={t("1フレーム戻る")} aria-label={t("1フレーム戻る")} onClick={() => controller.nudge(-1)}><ChevronsLeft /></button>
-          <button type="button" className="play-button" title={t(state.playing ? "一時停止" : "再生")} aria-label={t(state.playing ? "一時停止" : "再生")} onClick={controller.togglePlayback}>{state.playing ? <Pause /> : <Play />}</button>
-          <button type="button" title={t("1フレーム進む")} aria-label={t("1フレーム進む")} onClick={() => controller.nudge(1)}><ChevronsRight /></button>
-          <button type="button" title={t("末尾へ")} aria-label={t("末尾へ")} onClick={() => controller.setTime(state.duration)}><SkipForward /></button>
-          <i className="timeline-pill-divider" />
-          <button type="button" className={state.loopPlayback ? "active" : ""} title={`${t("出力範囲をループ")} ${state.loopPlayback ? "ON" : "OFF"}`} aria-label={t("出力範囲をループ")} aria-pressed={state.loopPlayback} onClick={controller.toggleLoopPlayback}><Repeat2 /></button>
-          <button type="button" title={t("別ウィンドウで表示")} aria-label={t("プレビューを別ウィンドウで表示")} onClick={() => requestPreviewAction("popout")}><ExternalLink /></button>
-          <button type="button" title={t("フルスクリーン")} aria-label={t("プレビューをフルスクリーン表示")} onClick={() => requestPreviewAction("fullscreen")}><Expand /></button>
-        </div>
-      </div>
+      </TimelineTransport>
       <div className="timeline-scroll free-timeline-scroll" ref={scrollRef}>
         <div
           className={`timeline-workspace ${dropPoint ? "drop-active" : ""}`}

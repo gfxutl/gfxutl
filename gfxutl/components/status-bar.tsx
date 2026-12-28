@@ -1,3 +1,4 @@
+import { Tab, TabList } from "@fluentui/react-components";
 import { Database16Regular as Database, Delete16Regular as Trash2, Gauge16Regular as Gauge, Timeline20Regular as Timeline } from "@fluentui/react-icons";
 import { shallowEqual, useEditor } from "../core/interface";
 import { Button } from "./ui/button";
@@ -21,9 +22,9 @@ export function StatusBar() {
   const gpuContext = state.engine === "webgpu" ? "WebGPU" : state.engine === "webgl2" ? "WebGL" : state.engine === "unsupported" ? t("GPU利用不可") : t("GPU初期化中");
   return (
     <footer className="status-bar panel">
-      <nav className="bottom-pane-tabs" role="tablist" aria-label={t("下部ペイン")}>
-        <button className="bottom-pane-tab bottom-pane-tab-timeline active" role="tab" aria-selected="true"><Timeline /><span>{t("タイムライン")}</span></button>
-      </nav>
+      <TabList className="bottom-pane-tabs" size="small" selectedValue="timeline" aria-label={t("下部ペイン")}>
+        <Tab value="timeline" className="bottom-pane-tab bottom-pane-tab-timeline" icon={<Timeline />}>{t("タイムライン")}</Tab>
+      </TabList>
       <div className="status-center">
         <span className="gpu-context" data-gpu-context={state.engine}><i className={`engine-light ${state.engine}`} /><Gauge />{gpuContext}</span>
         <span className="renderer-stats" title={`Lines ${state.rendererStats.lines} / Points ${state.rendererStats.points} / Geometries ${state.rendererStats.geometries} / Textures ${state.rendererStats.textures}`}>

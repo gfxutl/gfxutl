@@ -1,4 +1,7 @@
-import { Checkmark16Regular as Check, ChevronDown16Regular as ChevronDown, Search16Regular as Search } from "@fluentui/react-icons";
+import { Slider } from "./ui/slider";
+import { Button } from "./ui/button";
+import { Input } from "./ui/fields";
+import { Combobox, Option } from "@fluentui/react-components";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { FontFaceInfo } from "../core/interface";
 import { useI18n } from "../core/i18n";
@@ -24,9 +27,7 @@ export function FontPicker({ fonts, value = "", onChange, onOpen, loadPreview, v
   const [selectedPreviewFamily, setSelectedPreviewFamily] = useState<string>();
   const [previewFamilies, setPreviewFamilies] = useState<Record<string, string>>({});
   const [variationAxes, setVariationAxes] = useState<FontVariationAxis[]>([]);
-  const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
   const selectedFont = fonts.find((font) => font.postscriptName === value);
   const variationSignature = fontVariationKey(variations);
   const normalizedQuery = query.trim().normalize("NFKC").toLocaleLowerCase();
@@ -57,12 +58,6 @@ export function FontPicker({ fonts, value = "", onChange, onOpen, loadPreview, v
   }, [loadVariationAxes, value]);
 
   useEffect(() => setPreviewFamilies({}), [fonts]);
-
-  useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    searchRef.current?.focus();
-  }, [open]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -97,22 +92,6 @@ export function FontPicker({ fonts, value = "", onChange, onOpen, loadPreview, v
     };
   }, [fontGroups, loadPreview, open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("pointerdown", closeOnOutsideClick, { capture: true });
-    window.addEventListener("keydown", closeOnEscape, { capture: true });
-    return () => {
-      window.removeEventListener("pointerdown", closeOnOutsideClick, { capture: true });
-      window.removeEventListener("keydown", closeOnEscape, { capture: true });
-    };
-  }, [open]);
-
   const choose = (fontId: string) => {
     setOpen(false);
     onChange(fontId);
@@ -120,60 +99,40 @@ export function FontPicker({ fonts, value = "", onChange, onOpen, loadPreview, v
 
   return <div className="select-field font-picker-field">
     <span>{t("フォント")}</span>
-    <div className="font-picker" ref={rootRef}>
-      <button
-        type="button"
-        role="combobox"
-        aria-label={t("フォント")}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls="font-picker-list"
+    <div className="font-picker">
+      <Combobox
+        size="small"
         className="font-picker-trigger"
-        onClick={() => {
-          if (!open) onOpen();
-          setOpen((current) => !current);
+        aria-label={t("フォント")}
+        placeholder={t("フォント名を検索")}
+        open={open}
+        value={open ? query : selectedFont ? `${selectedFont.family} ${selectedFont.style}` : t("Helvetiker（内蔵）")}
+        selectedOptions={[value]}
+        input={{ style: !open && selectedPreviewFamily ? { fontFamily: selectedPreviewFamily } : undefined }}
+        listbox={{ ref: listRef, className: "font-picker-options", "aria-label": t("フォント一覧") }}
+        onChange={(event) => setQuery(event.target.value)}
+        onOpenChange={(_, data) => {
+          if (data.open && !open) { setQuery(""); onOpen(); }
+          setOpen(data.open);
         }}
+        onOptionSelect={(_, data) => choose(data.optionValue ?? "")}
       >
-        <span style={selectedPreviewFamily ? { fontFamily: selectedPreviewFamily } : undefined}>
-          {selectedFont ? `${selectedFont.family} ${selectedFont.style}` : t("Helvetiker（内蔵）")}
-        </span>
-        <ChevronDown aria-hidden="true" />
-      </button>
-      {open && <div className="font-picker-list">
-        <label className="font-picker-search">
-          <Search aria-hidden="true" />
-          <input ref={searchRef} type="search" value={query} placeholder={t("フォント名を検索")} aria-label={t("フォント名を検索")} onChange={(event) => setQuery(event.target.value)} />
-        </label>
-        <div id="font-picker-list" ref={listRef} className="font-picker-options" role="listbox" aria-label={t("フォント一覧")}>
-          {showBuiltin && <button type="button" role="option" aria-selected={!value} className={!value ? "selected builtin" : "builtin"} onClick={() => choose("")}>
-            <Check aria-hidden="true" /><span>Helvetiker</span><small>{t("内蔵")}</small>
-          </button>}
-          {fontGroups.map((group, groupIndex) => <Fragment key={group[0].postscriptName}>
-            <span className="font-load-marker" data-font-group={groupIndex} aria-hidden="true" />
-            {group.map((font) => {
-              const previewFamily = previewFamilies[font.postscriptName];
-              const selected = value === font.postscriptName;
-              return <button
-                key={font.postscriptName}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                className={selected ? "selected" : undefined}
-                data-font-id={font.postscriptName}
-                data-font-loaded={previewFamily ? "true" : "false"}
-                onClick={() => choose(font.postscriptName)}
-              >
-                <Check aria-hidden="true" />
-                <span style={previewFamily ? { fontFamily: previewFamily } : undefined}>{font.family}</span>
-                <small>{font.source === "google" ? "Google Fonts" : font.style}</small>
-              </button>;
-            })}
-          </Fragment>)}
-          {!showBuiltin && filteredFonts.length === 0 && <div className="font-picker-empty">{t("該当するフォントがありません")}</div>}
-        </div>
-      </div>}
+        {showBuiltin && <Option value="" text={t("Helvetiker（内蔵）")}>Helvetiker <small>{t("内蔵")}</small></Option>}
+        {fontGroups.map((group, groupIndex) => <Fragment key={group[0].postscriptName}>
+          <span className="font-load-marker" data-font-group={groupIndex} aria-hidden="true" />
+          {group.map((font) => {
+            const previewFamily = previewFamilies[font.postscriptName];
+            return <Option key={font.postscriptName} value={font.postscriptName} text={`${font.family} ${font.style}`}
+              data-font-id={font.postscriptName} data-font-loaded={previewFamily ? "true" : "false"}>
+              <span style={previewFamily ? { fontFamily: previewFamily } : undefined}>{font.family}</span>
+              <small>{font.source === "google" ? "Google Fonts" : font.style}</small>
+            </Option>;
+          })}
+        </Fragment>)}
+        {!showBuiltin && filteredFonts.length === 0 && <div className="font-picker-empty">{t("該当するフォントがありません")}</div>}
+      </Combobox>
       {variationAxes.length > 0 && onVariationsChange && <div className="font-variation-controls">
-        <div className="font-variation-heading"><span>{t("Variable Font")}</span><button type="button" onClick={() => onVariationsChange(defaultFontVariations(variationAxes))}>{t("リセット")}</button></div>
+        <div className="font-variation-heading"><span>{t("Variable Font")}</span><Button variant="ghost" type="button" onClick={() => onVariationsChange(defaultFontVariations(variationAxes))}>{t("リセット")}</Button></div>
         {variationAxes.map((axis) => {
           const values = clampFontVariations(variations, variationAxes);
           const coordinate = values[axis.tag];
@@ -181,8 +140,8 @@ export function FontPicker({ fonts, value = "", onChange, onOpen, loadPreview, v
           const change = (next: number) => onVariationsChange({ ...values, [axis.tag]: Math.max(axis.minValue, Math.min(axis.maxValue, next)) });
           return <label className="font-variation-axis" key={axis.tag} title={axis.name}>
             <span>{axis.tag}</span>
-            <input className="ui-slider" type="range" min={axis.minValue} max={axis.maxValue} step={step} value={coordinate} onChange={(event) => change(Number(event.target.value))} />
-            <input type="number" min={axis.minValue} max={axis.maxValue} step={step} value={coordinate} onChange={(event) => change(Number(event.target.value))} />
+            <Slider className="ui-slider" min={axis.minValue} max={axis.maxValue} step={step} value={coordinate} onChange={(event) => change(Number(event.target.value))} />
+            <Input type="number" min={axis.minValue} max={axis.maxValue} step={step} value={coordinate} onChange={(event) => change(Number(event.target.value))} />
           </label>;
         })}
       </div>}

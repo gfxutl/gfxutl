@@ -1,3 +1,4 @@
+import { Button } from "./ui/button";
 import { Mic16Regular as Mic, Play16Filled as Play, Record16Filled as Record, Save16Regular as Save, Stop16Filled as Stop } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
 import { BufferTarget, canEncodeAudio, MediaStreamAudioTrackSource, Output, WebMOutputFormat } from "mediabunny";
@@ -159,11 +160,11 @@ export function AudioRecordingPanel({ active, onRecordingChange }: { active: boo
       <div className="audio-input-meter" aria-label={t("入力レベル")}><i style={{ width: `${Math.min(100, level * 180)}%` }} /></div>
       <div className="audio-recording-actions">
         {status === "recording"
-          ? <button type="button" className="audio-record-stop" onClick={() => void finishRecording()}><Stop />{t("録音を停止")}</button>
-          : <button type="button" className="audio-record-start" disabled={status === "requesting" || status === "finishing" || status === "saving"} onClick={() => void beginRecording()}><Record />{status === "requesting" ? t("マイクを準備中…") : status === "finishing" ? t("エンコードを完了中…") : t("録音を開始")}</button>}
+          ? <Button variant="ghost" type="button" className="audio-record-stop" onClick={() => void finishRecording()}><Stop />{t("録音を停止")}</Button>
+          : <Button variant="ghost" type="button" className="audio-record-start" disabled={status === "requesting" || status === "finishing" || status === "saving"} onClick={() => void beginRecording()}><Record />{status === "requesting" ? t("マイクを準備中…") : status === "finishing" ? t("エンコードを完了中…") : t("録音を開始")}</Button>}
         {recordingBlob && objectUrlRef.current && <>
           <audio controls src={objectUrlRef.current}>{t("音声プレビュー")}</audio>
-          <button type="button" className="audio-record-save" disabled={status === "saving"} onClick={() => void saveRecording()}><Save />{status === "saving" ? t("保存中…") : t("メディアフォルダへ保存")}</button>
+          <Button variant="ghost" type="button" className="audio-record-save" disabled={status === "saving"} onClick={() => void saveRecording()}><Save />{status === "saving" ? t("保存中…") : t("メディアフォルダへ保存")}</Button>
         </>}
       </div>
       {recordingBlob && <div className="audio-recording-ready"><Play />{savedName ? t("{name} を保存しました", { name: savedName }) : t("録音を確認して保存できます")}</div>}

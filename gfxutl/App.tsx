@@ -12,6 +12,8 @@ import { useI18n } from "./core/i18n";
 import { Button } from "./components/ui/button";
 import { resolvePreviewTabShortcut } from "./core/interface/preview-tab-shortcut";
 import { shouldHandleEditorHistoryShortcut } from "./core/interface/editor-history-shortcut";
+import { Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, MessageBar, MessageBarBody } from "@fluentui/react-components";
+import { Input } from "./components/ui/fields";
 
 export function App() {
   const { state, controller } = useEditor((value) => ({
@@ -45,6 +47,7 @@ export function App() {
   }, [state.projectDirty, state.projectName]);
   useEffect(() => {
     const controlKeyboard = (event: KeyboardEvent) => {
+      if (controller.getSnapshot().dialog || (event.target as HTMLElement | null)?.closest("[role='dialog'], [role='alertdialog'], [role='menu']")) return;
       if (event.ctrlKey && event.metaKey && !event.altKey && !event.shiftKey && /^[1-9]$/.test(event.key)) {
         const snapshot = controller.getSnapshot();
         const previewTabShortcut = resolvePreviewTabShortcut(
@@ -62,6 +65,9 @@ export function App() {
         }
       }
       const target = event.target as HTMLElement | null;
+      if (!event.ctrlKey && !event.metaKey && !event.altKey
+        && target?.closest("button, [role='tablist'], [role='toolbar'], [role='switch'], [role='checkbox'], [role='radio']")
+        && [" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
       const editingText = Boolean(target?.closest(
         "input, textarea, select, [role='textbox'], [role='combobox'], [role='listbox'], [contenteditable]:not([contenteditable='false'])",
       ));
@@ -142,25 +148,25 @@ export function App() {
       <StatusBar />
       <PanelResizers />
       <EditorContextMenu />
-      {(state.notice || dialog) && <div className="notification-region">
-        {state.notice && <div className="toast" role="status"><span />{t(state.notice)}</div>}
-        {dialog && <form
-          className="app-dialog"
-          role="dialog"
-          aria-modal="false"
-          aria-label={dialogMessage}
-          onSubmit={(event) => { event.preventDefault(); controller.confirmDialog(); }}
-        >
-          <label>
-            <span>{dialogMessage}</span>
-            {dialog.kind === "rename-marker" && <input autoFocus aria-label={t("マーカー名")} value={dialog.value} onChange={(event) => controller.updateDialogValue(event.target.value)} />}
-          </label>
-          <div className="app-dialog-actions">
-            <Button size="sm" variant="ghost" onClick={controller.dismissDialog}>{t("キャンセル")}</Button>
-            <Button size="sm" type="submit">{confirmLabel}</Button>
-          </div>
-        </form>}
+      {state.notice && <div className="notification-region">
+        <MessageBar intent="info" role="status"><MessageBarBody>{t(state.notice)}</MessageBarBody></MessageBar>
       </div>}
+      <Dialog open={Boolean(dialog)} onOpenChange={(_, data) => { if (!data.open) controller.dismissDialog(); }}>
+        <DialogSurface>
+          <form onSubmit={(event) => { event.preventDefault(); controller.confirmDialog(); }}>
+            <DialogBody>
+              <DialogTitle>{dialogMessage}</DialogTitle>
+              {dialog?.kind === "rename-marker" && <DialogContent>
+                <Input autoFocus aria-label={t("マーカー名")} value={dialog.value} onChange={(event) => controller.updateDialogValue(event.target.value)} />
+              </DialogContent>}
+              <DialogActions>
+                <Button size="sm" variant="ghost" onClick={controller.dismissDialog}>{t("キャンセル")}</Button>
+                <Button size="sm" type="submit">{confirmLabel}</Button>
+              </DialogActions>
+            </DialogBody>
+          </form>
+        </DialogSurface>
+      </Dialog>
     </>
   );
 }

@@ -1,3 +1,5 @@
+import { Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, TabList } from "@fluentui/react-components";
+import { Checkbox, Input } from "./ui/fields";
 import {
   ArrowLeft16Regular as ArrowLeft,
   ArrowReset20Regular as RotateCcw,
@@ -25,7 +27,6 @@ import {
   VideoClip16Regular as FileVideo,
 } from "@fluentui/react-icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import type { Output, VideoSampleSource } from "mediabunny";
 import { shallowEqual, useEditor } from "../core/interface";
 import type { MediaAsset } from "../core/interface";
@@ -243,9 +244,6 @@ export function MediaPanel() {
   const [recordMenuOpen, setRecordMenuOpen] = useState(false);
   const [screenStarting, setScreenStarting] = useState(false);
   const [screenRecording, setScreenRecording] = useState(false);
-  const directoryMenuRef = useRef<HTMLSpanElement>(null);
-  const createMenuRef = useRef<HTMLSpanElement>(null);
-  const recordMenuRef = useRef<HTMLDivElement>(null);
   const stopScreenRecordingRef = useRef<(() => Promise<void>) | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const importingPaths = useRef(new Set<string>());
@@ -551,48 +549,6 @@ export function MediaPanel() {
   };
 
   useEffect(() => {
-    if (!directoryMenuOpen) return;
-    const close = (event: PointerEvent) => {
-      if (!directoryMenuRef.current?.contains(event.target as Node)) setDirectoryMenuOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setDirectoryMenuOpen(false); };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [directoryMenuOpen]);
-
-  useEffect(() => {
-    if (!createMenuOpen) return;
-    const close = (event: PointerEvent) => {
-      if (!createMenuRef.current?.contains(event.target as Node)) setCreateMenuOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setCreateMenuOpen(false); };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [createMenuOpen]);
-
-  useEffect(() => {
-    if (!recordMenuOpen) return;
-    const close = (event: PointerEvent) => {
-      if (!recordMenuRef.current?.contains(event.target as Node)) setRecordMenuOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setRecordMenuOpen(false); };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [recordMenuOpen]);
-
-  useEffect(() => {
     const save = (event: Event) => {
       const { blob, suggestedName, resolve, reject } = (event as CustomEvent<SaveAudioRecordingDetail>).detail;
       void (async () => {
@@ -625,42 +581,50 @@ export function MediaPanel() {
     if (assetId) controller.selectAsset(assetId);
     controller.openContextMenu({ x: event.clientX, y: event.clientY, scope: "media", time: controller.getSnapshot().currentTime, timelineY: 32, positionX: 0, positionY: 0 });
   }}>
-    <div className="panel-tabs">
-      <button className={state.leftPanelTab === "media" ? "active" : ""} onClick={() => controller.setLeftPanelTab("media")}>{t("メディア")}</button>
-      <button className={state.leftPanelTab === "plugins" ? "active" : ""} onClick={() => controller.setLeftPanelTab("plugins")}>{t("プラグイン")}</button>
-      <button className={state.leftPanelTab === "export" ? "active" : ""} onClick={() => controller.setLeftPanelTab("export")}>{t("書き出し")}</button>
-      <button className={state.leftPanelTab === "settings" ? "active" : ""} onClick={() => controller.setLeftPanelTab("settings")}>{t("設定")}</button>
-    </div>
+    <TabList className="panel-tabs" size="small" selectedValue={state.leftPanelTab} aria-label={t("メディア")} onTabSelect={(_, data) => controller.setLeftPanelTab(data.value as typeof state.leftPanelTab)}>
+      <Tab value="media">{t("メディア")}</Tab>
+      <Tab value="plugins">{t("プラグイン")}</Tab>
+      <Tab value="export">{t("書き出し")}</Tab>
+      <Tab value="settings">{t("設定")}</Tab>
+    </TabList>
     {state.leftPanelTab === "plugins" ? <Suspense fallback={null}><PluginPanel /></Suspense> : state.leftPanelTab === "export" ? <Suspense fallback={null}><ExportPanel /></Suspense> : state.leftPanelTab === "settings" ? <Suspense fallback={null}><SettingsPanel /></Suspense> : <div className="media-explorer">
       <div className="media-toolbar">
-        <span className="directory-menu-wrap" ref={directoryMenuRef}>
-          <Button size="icon" onClick={() => { setCreateMenuOpen(false); setRecordMenuOpen(false); setDirectoryMenuOpen((open) => !open); }} aria-label={t("ディレクトリの参照元を選択")} title={t("メディアフォルダを開く")} aria-haspopup="menu" aria-expanded={directoryMenuOpen}><FolderOpen /></Button>
-          {directoryMenuOpen && <div className="directory-menu" role="menu" aria-label={t("ディレクトリの参照元") }>
-            <button type="button" role="menuitem" onClick={() => { setDirectoryMenuOpen(false); void openLocalDirectory(); }}><HardDrive /><span><strong>{t("ローカルを参照")}</strong><small>{t("端末上のフォルダを開く")}</small></span></button>
-            <button type="button" role="menuitem" onClick={() => { setDirectoryMenuOpen(false); setS3DialogOpen(true); }}><Cloud /><span><strong>{t("S3互換ストレージを参照")}</strong><small>{t("署名付きS3 APIで接続")}</small></span></button>
-          </div>}
-        </span>
-        <span className={`ui-tooltip create-menu-wrap ${createMenuOpen ? "open" : ""}`} data-tooltip={t("ファイルを作成")} ref={createMenuRef}>
-          <Button size="icon" variant="ghost" onClick={() => { setDirectoryMenuOpen(false); setRecordMenuOpen(false); setCreateMenuOpen((open) => !open); }} aria-label={t("ファイルを作成")} aria-haspopup="menu" aria-expanded={createMenuOpen}><FileAdd /></Button>
-          {createMenuOpen && <div className="create-menu" role="menu" aria-label={t("作成するファイル")}>
-            <button type="button" role="menuitem" onClick={() => void createTextDocument()}><TextFont /><span><strong>{t("テキストを作成")}</strong><small>.gfxtext.json · 3D Text</small></span></button>
-          </div>}
-        </span>
-        <div className="record-menu-wrap" ref={recordMenuRef}>
-          <Tooltip label={t(screenRecording ? "画面録画を停止" : "収録")}><Button size="icon" variant="ghost" className={`record-button ${screenRecording ? "recording" : ""}`} disabled={screenStarting} onClick={() => { setDirectoryMenuOpen(false); setCreateMenuOpen(false); if (screenRecording) stopScreenRecording(); else setRecordMenuOpen((open) => !open); }} aria-label={t(screenRecording ? "画面録画を停止" : "収録")} aria-haspopup={screenRecording ? undefined : "menu"} aria-expanded={screenRecording ? undefined : recordMenuOpen}>{screenRecording ? <Stop /> : <span className="record-dot" />}</Button></Tooltip>
-          {recordMenuOpen && !screenRecording && <div className="record-menu" role="menu" aria-label={t("収録方法")}>
-            <button type="button" role="menuitem" onClick={() => void startScreenRecording()}><Desktop /><span><strong>{t("画面録画する")}</strong><small>{t("画面またはウィンドウをWebMで収録")}</small></span></button>
-            <button type="button" role="menuitem" onClick={openAudioRecording}><Mic /><span><strong>{t("録音する")}</strong><small>{t("プレビューでマイク音声を収録")}</small></span></button>
-          </div>}
-        </div>
+        <Menu open={directoryMenuOpen} onOpenChange={(_, data) => setDirectoryMenuOpen(data.open)}>
+          <MenuTrigger disableButtonEnhancement>
+            <Button size="icon" aria-label={t("ディレクトリの参照元を選択")} title={t("メディアフォルダを開く")}><FolderOpen /></Button>
+          </MenuTrigger>
+          <MenuPopover><MenuList aria-label={t("ディレクトリの参照元")}>
+            <MenuItem icon={<HardDrive />} onClick={() => { setDirectoryMenuOpen(false); void openLocalDirectory(); }}>{t("ローカルを参照")}</MenuItem>
+            <MenuItem icon={<Cloud />} onClick={() => { setDirectoryMenuOpen(false); setS3DialogOpen(true); }}>{t("S3互換ストレージを参照")}</MenuItem>
+          </MenuList></MenuPopover>
+        </Menu>
+        <Menu open={createMenuOpen} onOpenChange={(_, data) => setCreateMenuOpen(data.open)}>
+          <MenuTrigger disableButtonEnhancement>
+            <Button size="icon" variant="ghost" aria-label={t("ファイルを作成")} title={t("ファイルを作成")}><FileAdd /></Button>
+          </MenuTrigger>
+          <MenuPopover><MenuList aria-label={t("作成するファイル")}>
+            <MenuItem icon={<TextFont />} secondaryContent=".gfxtext.json" onClick={() => void createTextDocument()}>{t("テキストを作成")}</MenuItem>
+          </MenuList></MenuPopover>
+        </Menu>
+        {screenRecording
+          ? <Tooltip label={t("画面録画を停止")}><Button size="icon" variant="ghost" className="record-button recording" onClick={stopScreenRecording} aria-label={t("画面録画を停止")}><Stop /></Button></Tooltip>
+          : <Menu open={recordMenuOpen} onOpenChange={(_, data) => setRecordMenuOpen(data.open)}>
+            <MenuTrigger disableButtonEnhancement>
+              <Button size="icon" variant="ghost" className="record-button" disabled={screenStarting} aria-label={t("収録")} title={t("収録")}><span className="record-dot" /></Button>
+            </MenuTrigger>
+            <MenuPopover><MenuList aria-label={t("収録方法")}>
+              <MenuItem icon={<Desktop />} onClick={() => void startScreenRecording()}>{t("画面録画する")}</MenuItem>
+              <MenuItem icon={<Mic />} onClick={openAudioRecording}>{t("録音する")}</MenuItem>
+            </MenuList></MenuPopover>
+          </Menu>}
         <span className="spacer" />
         <Tooltip label={t(view === "tree" ? "グリッド表示へ切り替え" : "階層表示へ切り替え")}><Button size="icon" variant="ghost" className="media-view-toggle active-soft" onClick={() => changeView(view === "tree" ? "grid" : "tree")} aria-label={t(view === "tree" ? "グリッド表示" : "階層表示")} role="switch" aria-checked={view === "grid"}><ListTree /><i /><Grid2X2 /></Button></Tooltip>
         {root && <><Tooltip label={t("フォルダを更新")}><Button size="icon" variant="ghost" onClick={() => void refreshDirectory()} aria-label={t("フォルダを更新")}><RotateCcw /></Button></Tooltip><Tooltip label={t("フォルダーを閉じる")}><Button size="icon" variant="ghost" onClick={() => void closeDirectory()} aria-label={t("フォルダーを閉じる")}><X /></Button></Tooltip></>}
       </div>
-      <label className="search-box"><Search /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("フォルダ内を検索")} /></label>
+      <Input className="search-box" contentBefore={<Search />} aria-label={t("フォルダ内を検索")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("フォルダ内を検索")} />
       {view === "tree" ? <div className="explorer-location">{root?.path.startsWith("s3://") ? <Cloud /> : <HardDrive />}<span>{root?.name ?? t("メディアフォルダ未選択")}</span><small>{state.assets.length}</small></div> : <div className="explorer-location explorer-breadcrumbs">
-        <button aria-label={t("上のフォルダへ")} disabled={directoryTrail.length <= 1} onClick={() => setCurrentDirectoryId(directoryTrail.at(-2)?.id ?? root?.id ?? null)}><ArrowLeft /></button>
-        {root?.path.startsWith("s3://") ? <Cloud /> : <HardDrive />}{directoryTrail.map((node, index) => <button key={node.id} className={index === directoryTrail.length - 1 ? "current" : ""} onClick={() => setCurrentDirectoryId(node.id)}>{node.name}</button>)}
+        <Button variant="ghost" aria-label={t("上のフォルダへ")} disabled={directoryTrail.length <= 1} onClick={() => setCurrentDirectoryId(directoryTrail.at(-2)?.id ?? root?.id ?? null)}><ArrowLeft /></Button>
+        {root?.path.startsWith("s3://") ? <Cloud /> : <HardDrive />}{directoryTrail.map((node, index) => <Button variant="ghost" key={node.id} className={index === directoryTrail.length - 1 ? "current" : ""} onClick={() => setCurrentDirectoryId(node.id)}>{node.name}</Button>)}
         <small>{gridChildren.length}</small>
       </div>}
       {view === "tree" ? <div className="media-tree" role="tree" aria-label={t("メディアエクスプローラー")}>
@@ -675,7 +639,7 @@ export function MediaPanel() {
         {directoryError && <div className="explorer-error">{directoryError}</div>}
       </div>}
     </div>}
-    {s3DialogOpen && createPortal(<S3ConnectionDialog onCancel={() => setS3DialogOpen(false)} onConnect={openS3Directory} />, document.body)}
+    {s3DialogOpen && <S3ConnectionDialog onCancel={() => setS3DialogOpen(false)} onConnect={openS3Directory} />}
   </section>;
 }
 
@@ -692,12 +656,6 @@ function S3ConnectionDialog({ onCancel, onConnect }: { onCancel: () => void; onC
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape" && !connecting) onCancel(); };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [connecting, onCancel]);
-
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setConnecting(true);
@@ -712,24 +670,30 @@ function S3ConnectionDialog({ onCancel, onConnect }: { onCancel: () => void; onC
     }
   };
 
-  return <div className="s3-dialog-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget && !connecting) onCancel(); }}>
-    <form className="s3-connection-dialog" role="dialog" aria-modal="true" aria-labelledby="s3-dialog-title" onSubmit={(event) => void submit(event)}>
-      <div className="s3-dialog-heading"><Cloud /><div><strong id="s3-dialog-title">{t("S3互換ストレージへ接続")}</strong><small>AWS Signature Version 4 · aws4fetch</small></div></div>
-      <label><span>{t("エンドポイントURL")}</span><input autoFocus required type="url" inputMode="url" placeholder="https://s3.example.com" value={endpoint} onChange={(event) => setEndpoint(event.target.value)} /></label>
+  return <Dialog open onOpenChange={(_, data) => { if (!data.open && !connecting) onCancel(); }}>
+    <DialogSurface className="s3-connection-dialog">
+    <form onSubmit={(event) => void submit(event)}>
+      <DialogBody>
+      <DialogTitle>{t("S3互換ストレージへ接続")}</DialogTitle>
+      <DialogContent className="s3-connection-fields">
+      <label><span>{t("エンドポイントURL")}</span><Input autoFocus required type="url" inputMode="url" placeholder="https://s3.example.com" value={endpoint} onChange={(event) => setEndpoint(event.target.value)} /></label>
       <div className="s3-field-grid">
-        <label><span>{t("リージョン")}</span><input required value={region} placeholder="us-east-1" onChange={(event) => setRegion(event.target.value)} /></label>
-        <label><span>{t("バケット")}</span><input required value={bucket} placeholder="media" onChange={(event) => setBucket(event.target.value)} /></label>
+        <label><span>{t("リージョン")}</span><Input required value={region} placeholder="us-east-1" onChange={(event) => setRegion(event.target.value)} /></label>
+        <label><span>{t("バケット")}</span><Input required value={bucket} placeholder="media" onChange={(event) => setBucket(event.target.value)} /></label>
       </div>
-      <label><span>{t("プレフィックス（任意）")}</span><input value={prefix} placeholder="videos/project-a/" onChange={(event) => setPrefix(event.target.value)} /></label>
-      <label><span>Access Key ID</span><input required autoComplete="off" value={accessKeyId} onChange={(event) => setAccessKeyId(event.target.value)} /></label>
-      <label><span>Secret Access Key</span><input required type="password" autoComplete="new-password" value={secretAccessKey} onChange={(event) => setSecretAccessKey(event.target.value)} /></label>
-      <label><span>{t("Session Token（任意）")}</span><input type="password" autoComplete="off" value={sessionToken} onChange={(event) => setSessionToken(event.target.value)} /></label>
-      <label className="s3-checkbox"><input type="checkbox" checked={pathStyle} onChange={(event) => setPathStyle(event.target.checked)} /><span>{t("パス形式URLを使用")}</span></label>
+      <label><span>{t("プレフィックス（任意）")}</span><Input value={prefix} placeholder="videos/project-a/" onChange={(event) => setPrefix(event.target.value)} /></label>
+      <label><span>Access Key ID</span><Input required autoComplete="off" value={accessKeyId} onChange={(event) => setAccessKeyId(event.target.value)} /></label>
+      <label><span>Secret Access Key</span><Input required type="password" autoComplete="new-password" value={secretAccessKey} onChange={(event) => setSecretAccessKey(event.target.value)} /></label>
+      <label><span>{t("Session Token（任意）")}</span><Input type="password" autoComplete="off" value={sessionToken} onChange={(event) => setSessionToken(event.target.value)} /></label>
+      <label className="s3-checkbox"><Checkbox checked={pathStyle} onChange={(event) => setPathStyle(event.target.checked)} /><span>{t("パス形式URLを使用")}</span></label>
       <p className="s3-security-note">{t("認証情報はこのセッションのメモリ内だけで使用し、プロジェクトには保存しません。接続先でCORSの許可が必要です。")}</p>
       {error && <div className="s3-dialog-error" role="alert">{error}</div>}
-      <div className="s3-dialog-actions"><Button size="sm" variant="ghost" disabled={connecting} onClick={onCancel}>{t("キャンセル")}</Button><Button size="sm" type="submit" disabled={connecting}>{connecting ? t("接続中") : t("接続")}</Button></div>
+      </DialogContent>
+      <DialogActions><Button size="sm" variant="ghost" disabled={connecting} onClick={onCancel}>{t("キャンセル")}</Button><Button size="sm" type="submit" disabled={connecting}>{connecting ? t("接続中") : t("接続")}</Button></DialogActions>
+      </DialogBody>
     </form>
-  </div>;
+    </DialogSurface>
+  </Dialog>;
 }
 
 function ExplorerGridCard({ node, asset, selectedAssetId, playing, onOpenDirectory, onImport, onOpenGfxText, onStage, onSelect }: {
@@ -741,11 +705,11 @@ function ExplorerGridCard({ node, asset, selectedAssetId, playing, onOpenDirecto
   const { t } = useI18n();
   if (node.kind === "directory") {
     return <div className="explorer-grid-item" role="listitem" data-explorer-path={node.path}>
-      <button className={`explorer-grid-card directory-card ${node.accessRequired ? "access-required" : ""}`} aria-label={`${t("フォルダーを開く")}: ${node.name}`} onClick={() => void onOpenDirectory(node)}>
+      <Button variant="ghost" className={`explorer-grid-card directory-card ${node.accessRequired ? "access-required" : ""}`} aria-label={`${t("フォルダーを開く")}: ${node.name}`} onClick={() => void onOpenDirectory(node)}>
         <span className="grid-card-visual">{node.loading ? <RefreshCw className="spin" /> : <FolderOpen />}</span>
         <span className="grid-card-name">{node.name}</span>
         <small>{t(node.accessRequired ? "アクセス許可" : "フォルダ")}</small>
-      </button>
+      </Button>
     </div>;
   }
   const supported = isSupported(node.name);
@@ -753,7 +717,7 @@ function ExplorerGridCard({ node, asset, selectedAssetId, playing, onOpenDirecto
   const unavailable = asset?.fileStatus === "permission-required" || asset?.fileStatus === "missing";
   const status = gfxText ? "3D TEXT" : asset?.fileStatus === "loading" ? t("読込中") : unavailable ? t("再接続") : asset?.width ? `${asset.width} × ${asset.height}` : extensionLabel(node.name);
   return <div className="explorer-grid-item" role="listitem" data-explorer-path={node.path}>
-      <button data-asset-id={asset?.id} className={`explorer-grid-card media-card ${asset?.id === selectedAssetId ? "selected" : ""} ${supported || gfxText ? "" : "unsupported"}`} draggable={supported} disabled={!supported && !gfxText} aria-label={node.name} title={gfxText ? t("ダブルクリックで3D Textを編集") : supported ? node.path : t("未対応のファイル形式")} onClick={() => { if (!gfxText && asset?.fileStatus === "ready") onSelect(asset.id); else if (!gfxText) void onImport(node); }} onDoubleClick={() => { if (gfxText) void onOpenGfxText(node); }} onKeyDown={(event) => { if (gfxText && event.key === "Enter") void onOpenGfxText(node); }} onDragStart={(event) => {
+      <Button variant="ghost" data-asset-id={asset?.id} className={`explorer-grid-card media-card ${asset?.id === selectedAssetId ? "selected" : ""} ${supported || gfxText ? "" : "unsupported"}`} draggable={supported} disabled={!supported && !gfxText} aria-label={node.name} title={gfxText ? t("ダブルクリックで3D Textを編集") : supported ? node.path : t("未対応のファイル形式")} onClick={() => { if (!gfxText && asset?.fileStatus === "ready") onSelect(asset.id); else if (!gfxText) void onImport(node); }} onDoubleClick={() => { if (gfxText) void onOpenGfxText(node); }} onKeyDown={(event) => { if (gfxText && event.key === "Enter") void onOpenGfxText(node); }} onDragStart={(event) => {
       if (asset?.fileStatus === "ready") { setAssetDragData(event.dataTransfer, asset.id); return; }
       const handle = node.handle?.kind === "file" ? node.handle : undefined;
       onStage(node.path, node.file, handle, node.loadFile);
@@ -768,7 +732,7 @@ function ExplorerGridCard({ node, asset, selectedAssetId, playing, onOpenDirecto
             : <FileKindIcon name={node.name} />}</span>
       <span className="grid-card-name">{node.name}</span>
       <small className={asset?.fileStatus && asset.fileStatus !== "ready" ? "media-file-status" : ""}>{status}</small>
-    </button>
+    </Button>
   </div>;
 }
 
@@ -779,11 +743,11 @@ function GridAssetCard({ asset, selected, playing, onSelect, onRestore }: {
   const unavailable = asset.fileStatus === "permission-required" || asset.fileStatus === "missing";
   const status = asset.fileStatus === "loading" ? t("読込中") : unavailable ? t("再接続") : asset.width ? `${asset.width} × ${asset.height}` : extensionLabel(asset.name);
   return <div className="explorer-grid-item" role="listitem">
-    <button data-asset-id={asset.id} className={`explorer-grid-card media-card ${selected ? "selected" : ""} ${unavailable ? "media-unavailable" : ""}`} draggable={asset.fileStatus === "ready" || !asset.handle} aria-label={asset.name} onClick={() => { onSelect(asset.id); if (unavailable) void onRestore(asset.id); }} onDragStart={(event) => setAssetDragData(event.dataTransfer, asset.id)}>
+    <Button variant="ghost" data-asset-id={asset.id} className={`explorer-grid-card media-card ${selected ? "selected" : ""} ${unavailable ? "media-unavailable" : ""}`} draggable={asset.fileStatus === "ready" || !asset.handle} aria-label={asset.name} onClick={() => { onSelect(asset.id); if (unavailable) void onRestore(asset.id); }} onDragStart={(event) => setAssetDragData(event.dataTransfer, asset.id)}>
       <span className="grid-card-visual"><MediaThumbnail asset={asset} playing={playing} /></span>
       <span className="grid-card-name">{asset.name}</span>
       <small className={asset.fileStatus && asset.fileStatus !== "ready" ? "media-file-status" : ""}>{status}</small>
-    </button>
+    </Button>
   </div>;
 }
 
@@ -797,11 +761,11 @@ function ExplorerRow({ node, depth, forceExpanded, assetsByPath, selectedAssetId
   if (node.kind === "directory") {
     const expanded = forceExpanded || node.expanded;
     return <div className="media-tree-branch">
-      <button data-explorer-path={node.path} role="treeitem" aria-expanded={expanded} className={`media-tree-row folder-row ${node.accessRequired ? "access-required" : ""}`} style={{ paddingLeft: 7 + depth * 15 }} aria-label={`${node.name} ${t("フォルダ")}`} onClick={() => void onToggle(node)}>
+      <Button variant="ghost" data-explorer-path={node.path} role="treeitem" aria-expanded={expanded} className={`media-tree-row folder-row ${node.accessRequired ? "access-required" : ""}`} style={{ paddingLeft: 7 + depth * 15 }} aria-label={`${node.name} ${t("フォルダ")}`} onClick={() => void onToggle(node)}>
         {node.loading ? <RefreshCw className="spin" /> : expanded ? <ChevronDown /> : <ChevronRight />}
         {expanded ? <FolderOpen className="folder-icon" /> : <Folder className="folder-icon" />}<span>{node.name}</span>
         {node.accessRequired && <small>{t("アクセス許可")}</small>}
-      </button>
+      </Button>
       {expanded && <div role="group">{node.children?.map((child) => <ExplorerRow key={child.id} node={child} depth={depth + 1} forceExpanded={forceExpanded} assetsByPath={assetsByPath} selectedAssetId={selectedAssetId} onToggle={onToggle} onImport={onImport} onOpenGfxText={onOpenGfxText} onStage={onStage} onSelect={onSelect} />)}
       {node.children?.length === 0 && <div className="empty-directory" style={{ paddingLeft: 31 + depth * 15 }}>{t("空のフォルダ")}</div>}</div>}
     </div>;
@@ -809,22 +773,22 @@ function ExplorerRow({ node, depth, forceExpanded, assetsByPath, selectedAssetId
   const asset = assetsByPath.get(node.path);
   const supported = isSupported(node.name);
   const gfxText = isGfxText(node.name);
-  return <button data-explorer-path={node.path} data-asset-id={asset?.id} role="treeitem" className={`media-tree-row file-row media-card ${asset?.id === selectedAssetId ? "selected" : ""} ${supported || gfxText ? "" : "unsupported"}`} style={{ paddingLeft: 25 + depth * 15 }} draggable={supported} aria-label={node.name} title={gfxText ? t("ダブルクリックで3D Textを編集") : supported ? node.path : t("未対応のファイル形式")} onClick={() => { if (!gfxText && asset?.fileStatus === "ready") onSelect(asset.id); else if (!gfxText) void onImport(node); }} onDoubleClick={() => { if (gfxText) void onOpenGfxText(node); }} onKeyDown={(event) => { if (gfxText && event.key === "Enter") void onOpenGfxText(node); }} onDragStart={(event) => {
+  return <Button variant="ghost" data-explorer-path={node.path} data-asset-id={asset?.id} role="treeitem" className={`media-tree-row file-row media-card ${asset?.id === selectedAssetId ? "selected" : ""} ${supported || gfxText ? "" : "unsupported"}`} style={{ paddingLeft: 25 + depth * 15 }} draggable={supported} aria-label={node.name} title={gfxText ? t("ダブルクリックで3D Textを編集") : supported ? node.path : t("未対応のファイル形式")} onClick={() => { if (!gfxText && asset?.fileStatus === "ready") onSelect(asset.id); else if (!gfxText) void onImport(node); }} onDoubleClick={() => { if (gfxText) void onOpenGfxText(node); }} onKeyDown={(event) => { if (gfxText && event.key === "Enter") void onOpenGfxText(node); }} onDragStart={(event) => {
     if (asset?.fileStatus === "ready") { setAssetDragData(event.dataTransfer, asset.id); return; }
     const handle = node.handle?.kind === "file" ? node.handle : undefined;
     onStage(node.path, node.file, handle, node.loadFile);
     setExplorerDragData(event.dataTransfer, node.path);
   }}>
     <FileKindIcon name={node.name} asset={asset} /><span>{node.name}</span><small className={asset?.fileStatus && asset.fileStatus !== "ready" ? "media-file-status" : ""}>{gfxText ? "3D TEXT" : asset?.fileStatus === "loading" ? t("読込中") : asset?.fileStatus === "permission-required" || asset?.fileStatus === "missing" ? t("再接続") : asset?.width ? `${asset.width} × ${asset.height}` : extensionLabel(node.name)}</small>
-  </button>;
+  </Button>;
 }
 
 function AssetRow({ asset, depth, selected, onSelect, onRestore }: { asset: MediaAsset; depth: number; selected: boolean; onSelect: (id: string | null) => void; onRestore: (id?: string) => Promise<void> }) {
   const { t } = useI18n();
   const unavailable = asset.fileStatus === "permission-required" || asset.fileStatus === "missing";
-  return <button data-asset-id={asset.id} className={`media-tree-row file-row media-card ${selected ? "selected" : ""}`} style={{ paddingLeft: 25 + depth * 15 }} draggable={asset.fileStatus === "ready" || !asset.handle} onClick={() => { onSelect(asset.id); if (unavailable) void onRestore(asset.id); }} onDragStart={(event) => setAssetDragData(event.dataTransfer, asset.id)}>
+  return <Button variant="ghost" data-asset-id={asset.id} className={`media-tree-row file-row media-card ${selected ? "selected" : ""}`} style={{ paddingLeft: 25 + depth * 15 }} draggable={asset.fileStatus === "ready" || !asset.handle} onClick={() => { onSelect(asset.id); if (unavailable) void onRestore(asset.id); }} onDragStart={(event) => setAssetDragData(event.dataTransfer, asset.id)}>
     <KindIcon kind={asset.kind} /><span>{asset.name}</span><small className={asset.fileStatus && asset.fileStatus !== "ready" ? "media-file-status" : ""}>{asset.fileStatus === "loading" ? t("読込中") : unavailable ? t("再接続") : asset.width ? `${asset.width} × ${asset.height}` : extensionLabel(asset.name)}</small>
-  </button>;
+  </Button>;
 }
 
 function FileKindIcon({ name, asset }: { name: string; asset?: MediaAsset }) {

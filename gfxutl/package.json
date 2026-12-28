@@ -11,6 +11,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@fluentui/react-components": "^9.75.3",
     "@fluentui/react-icons": "^2.0.344",
     "@rolldown/browser": "^1.2.12",
     "@vitejs/plugin-react": "latest",
@@ -31,6 +32,7 @@
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "@types/three": "0.186.0",
+    "happy-dom": "^21.0.4",
     "typescript": "latest",
     "vite": "latest"
   }

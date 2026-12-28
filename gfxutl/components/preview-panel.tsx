@@ -1,3 +1,5 @@
+import { Tab, TabList } from "@fluentui/react-components";
+import { Button } from "./ui/button";
 import { Camera16Regular as Camera, Crop16Regular as Crop, Dismiss16Regular as X, Eye16Regular as Inspector, MicRecord16Regular as MicRecord, Open16Regular as ExternalLink, TextFont16Regular as TextFont } from "@fluentui/react-icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { shallowEqual, textLetterSpacingDistance, useEditor } from "../core/interface";
@@ -647,13 +649,30 @@ export function PreviewPanel() {
 
   return (
     <section className="preview-panel panel" ref={panelRef}>
-      <div className="preview-tabs" role="tablist" aria-label={t("プレビュータブ")}>
-        <button className={`preview-tab preview-tab-composite ${inspectorView ? "active" : ""}`} role="tab" aria-selected={inspectorView} aria-label={t("インスペクター視点")} aria-keyshortcuts="Control+Meta+1" title={`${t("カメラを含むシーン全体を俯瞰")} (Ctrl+Meta+1)`} onClick={() => { setRecordingTabActive(false); setActiveGfxTextId(null); controller.setPreviewView("inspector"); }}><Inspector /><span>{t("Inspector")}</span></button>
-        <button type="button" className={`preview-tab preview-tab-object preview-tab-camera ${!recordingTabActive && !activeGfxTextId && state.activePreviewClipId === null && state.activePreviewView === "camera" ? "active" : ""}`} role="tab" aria-selected={!recordingTabActive && !activeGfxTextId && state.activePreviewClipId === null && state.activePreviewView === "camera"} aria-keyshortcuts="Control+Meta+2" title={`${t("{name}の視点をプレビュー", { name: cameraName })} (Ctrl+Meta+2)`} onClick={() => { setRecordingTabActive(false); setActiveGfxTextId(null); controller.setPreviewView("camera"); }}><Camera /><span>{t("Camera")}</span></button>
-        {recordingTabOpen && <div className={`preview-tab preview-tab-object preview-tab-recording ${recordingTabActive ? "active" : ""}`} role="tab" tabIndex={0} aria-selected={recordingTabActive} onClick={() => { setActiveGfxTextId(null); setRecordingTabActive(true); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActiveGfxTextId(null); setRecordingTabActive(true); } }}><MicRecord /><span>{t("収録")}</span><button type="button" disabled={audioRecording} title={audioRecording ? t("録音を停止してから閉じてください") : undefined} aria-label={t("収録タブを閉じる")} onClick={(event) => { event.stopPropagation(); if (!audioRecording) { setRecordingTabOpen(false); setRecordingTabActive(false); } }}><X /></button></div>}
-        {gfxTextTabs.map((entry) => <div key={entry.id} className={`preview-tab preview-tab-object preview-tab-gfxtext ${activeGfxTextId === entry.id ? "active" : ""}`} role="tab" tabIndex={0} aria-selected={activeGfxTextId === entry.id} title={entry.path} onClick={() => { setRecordingTabActive(false); setActiveGfxTextId(entry.id); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setRecordingTabActive(false); setActiveGfxTextId(entry.id); } }}><TextFont /><span>{entry.name}</span><button type="button" aria-label={t("{name}の編集を閉じる", { name: entry.name })} onClick={(event) => { event.stopPropagation(); setGfxTextTabs((current) => current.filter((item) => item.id !== entry.id)); if (activeGfxTextId === entry.id) setActiveGfxTextId(null); }}><X /></button></div>)}
-        {previewTabs.map((clip, index) => <div key={clip.id} className={`preview-tab preview-tab-object ${!recordingTabActive && !activeGfxTextId && state.activePreviewClipId === clip.id ? "active" : ""}`} role="tab" tabIndex={0} aria-selected={!recordingTabActive && !activeGfxTextId && state.activePreviewClipId === clip.id} aria-keyshortcuts={index < 7 ? `Control+Meta+${index + 3}` : undefined} title={`${t("{name}のみをプレビュー", { name: clip.name })}${index < 7 ? ` (Ctrl+Meta+${index + 3})` : ""}`} onClick={() => { setRecordingTabActive(false); setActiveGfxTextId(null); controller.setPreviewTab(clip.id); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setRecordingTabActive(false); setActiveGfxTextId(null); controller.setPreviewTab(clip.id); } }}><span>{clip.name}</span><button type="button" aria-label={t("{name}のプレビューを閉じる", { name: clip.name })} onClick={(event) => { event.stopPropagation(); controller.closePreviewTab(clip.id); }}><X /></button></div>)}
-      </div>
+      <TabList className="preview-tabs" size="small" aria-label={t("プレビュータブ")}
+        selectedValue={recordingTabActive ? "recording" : activeGfxTextId ? `gfxtext:${activeGfxTextId}` : state.activePreviewClipId ? `clip:${state.activePreviewClipId}` : state.activePreviewView}
+        onTabSelect={(_, data) => {
+          const value = String(data.value);
+          setRecordingTabActive(value === "recording");
+          setActiveGfxTextId(value.startsWith("gfxtext:") ? value.slice(8) : null);
+          if (value === "inspector" || value === "camera") controller.setPreviewView(value);
+          else if (value.startsWith("clip:")) controller.setPreviewTab(value.slice(5));
+        }}>
+        <Tab value="inspector" className="preview-tab preview-tab-composite" icon={<Inspector />} aria-label={t("インスペクター視点")} aria-keyshortcuts="Control+Meta+1" title={`${t("カメラを含むシーン全体を俯瞰")} (Ctrl+Meta+1)`}>{t("Inspector")}</Tab>
+        <Tab value="camera" className="preview-tab preview-tab-camera" icon={<Camera />} aria-keyshortcuts="Control+Meta+2" title={`${t("{name}の視点をプレビュー", { name: cameraName })} (Ctrl+Meta+2)`}>{t("Camera")}</Tab>
+        {recordingTabOpen && <div className="preview-tab-object preview-tab-recording">
+          <Tab value="recording" className="preview-tab" icon={<MicRecord />}>{t("収録")}</Tab>
+          <Button variant="ghost" size="icon" disabled={audioRecording} title={audioRecording ? t("録音を停止してから閉じてください") : undefined} aria-label={t("収録タブを閉じる")} onClick={() => { if (!audioRecording) { setRecordingTabOpen(false); setRecordingTabActive(false); } }}><X /></Button>
+        </div>}
+        {gfxTextTabs.map((entry) => <div key={entry.id} className="preview-tab-object preview-tab-gfxtext">
+          <Tab value={`gfxtext:${entry.id}`} className="preview-tab" icon={<TextFont />} title={entry.path}>{entry.name}</Tab>
+          <Button variant="ghost" size="icon" aria-label={t("{name}の編集を閉じる", { name: entry.name })} onClick={() => { setGfxTextTabs((current) => current.filter((item) => item.id !== entry.id)); if (activeGfxTextId === entry.id) setActiveGfxTextId(null); }}><X /></Button>
+        </div>)}
+        {previewTabs.map((clip, index) => <div key={clip.id} className="preview-tab-object">
+          <Tab value={`clip:${clip.id}`} className="preview-tab" aria-keyshortcuts={index < 7 ? `Control+Meta+${index + 3}` : undefined} title={`${t("{name}のみをプレビュー", { name: clip.name })}${index < 7 ? ` (Ctrl+Meta+${index + 3})` : ""}`}>{clip.name}</Tab>
+          <Button variant="ghost" size="icon" aria-label={t("{name}のプレビューを閉じる", { name: clip.name })} onClick={() => controller.closePreviewTab(clip.id)}><X /></Button>
+        </div>)}
+      </TabList>
       {activeAudioClip && !recordingTabActive && !activeGfxTextId && <AudioWaveformEditor clip={activeAudioClip} asset={state.assets.find((asset) => asset.id === activeAudioClip.assetId)} />}
       <Suspense fallback={<div className="preview-editor-loading" />}>
         {recordingTabOpen && <AudioRecordingPanel active={recordingTabActive} onRecordingChange={setAudioRecording} />}
@@ -674,12 +693,12 @@ export function PreviewPanel() {
           });
         });
       }}>
-        {!poppedOut ? <canvas key={surfaceKey} ref={canvasRef} data-preview-tab={state.activePreviewClipId ?? state.activePreviewView} data-camera-projection={state.cameraProjection} data-video-frames={state.videoFramesRendered} data-geometry-objects={state.geometryObjectsReady} data-active-scene-objects={state.activeSceneObjects} data-active-image-objects={state.activeImageObjects} data-playing-audio-objects={state.playingAudioObjects} data-preview-source={state.previewSource} data-cache-frames={state.cachedFramesDisplayed} data-preview-frames={state.previewFramesRendered} /> : <div className="preview-popout-placeholder"><ExternalLink /><span>{t("プレビューは別ウィンドウで表示中です")}</span><button type="button" onClick={(event) => { event.stopPropagation(); popoutRef.current?.close(); }}>{t("この画面に戻す")}</button></div>}
+        {!poppedOut ? <canvas key={surfaceKey} ref={canvasRef} data-preview-tab={state.activePreviewClipId ?? state.activePreviewView} data-camera-projection={state.cameraProjection} data-video-frames={state.videoFramesRendered} data-geometry-objects={state.geometryObjectsReady} data-active-scene-objects={state.activeSceneObjects} data-active-image-objects={state.activeImageObjects} data-playing-audio-objects={state.playingAudioObjects} data-preview-source={state.previewSource} data-cache-frames={state.cachedFramesDisplayed} data-preview-frames={state.previewFramesRendered} /> : <div className="preview-popout-placeholder"><ExternalLink /><span>{t("プレビューは別ウィンドウで表示中です")}</span><Button variant="ghost" type="button" onClick={(event) => { event.stopPropagation(); popoutRef.current?.close(); }}>{t("この画面に戻す")}</Button></div>}
         {cropEditingObject && cropEditingAsset?.width && cropEditingAsset.height && cropEditingInsets && !state.playing && !poppedOut && <>
           <div className="preview-crop-toolbar" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
             <Crop /><span>{t("サイズをトリミング")}</span><small>{Math.max(1, Math.round(cropEditingAsset.width - cropEditingInsets.left - cropEditingInsets.right))} × {Math.max(1, Math.round(cropEditingAsset.height - cropEditingInsets.top - cropEditingInsets.bottom))}</small>
-            <button type="button" onClick={() => controller.resetPreviewCrop(cropEditingObject.clip.id)}>{t("リセット")}</button>
-            <button type="button" onClick={controller.finishPreviewCrop}>{t("完了")}</button>
+            <Button variant="ghost" type="button" onClick={() => controller.resetPreviewCrop(cropEditingObject.clip.id)}>{t("リセット")}</Button>
+            <Button variant="ghost" type="button" onClick={controller.finishPreviewCrop}>{t("完了")}</Button>
           </div>
           <div className="preview-crop-overlay" role="group" aria-label={t("トリミング範囲")} title={t("ドラッグして表示範囲を調整")} style={filterOverlayStyle(cropEditingObject, previewWorldWidth, previewWorldHeight)} onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onClick={(event) => event.stopPropagation()} onDoubleClick={controller.finishPreviewCrop}>
             {(["nw", "n", "ne", "e", "se", "s", "sw", "w"] as CropHandle[]).map((handle) => <i className={`preview-crop-handle preview-crop-${handle}`} data-crop-handle={handle} key={handle} onPointerDown={(event) => beginCrop(event, cropEditingObject, cropEditingAsset, handle)} />)}

@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { App } from "./App";
 import { AboutPage } from "./components/about-page";
 import { I18nProvider } from "./core/i18n";
+import { UIProvider } from "./components/ui/provider";
 import "./styles.css";
 import "./about-page.css";
 
@@ -16,7 +17,7 @@ if (aboutRoute) {
 
 ReactDOM.createRoot(document.getElementById("main")!).render(
   <React.StrictMode>
-    <I18nProvider>{aboutRoute ? <AboutPage /> : <App />}</I18nProvider>
+    <I18nProvider><UIProvider light={aboutRoute}>{aboutRoute ? <AboutPage /> : <App />}</UIProvider></I18nProvider>
   </React.StrictMode>,
 );
 
