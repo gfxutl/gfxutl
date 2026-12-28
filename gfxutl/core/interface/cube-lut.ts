@@ -1,4 +1,11 @@
-import type { ColorLutSpec } from "./types";
+export interface ColorLutSpec {
+  name: string;
+  size: number;
+  domainMin: [number, number, number];
+  domainMax: [number, number, number];
+  data: number[];
+  intensity: number;
+}
 
 export function parseCubeLut(text: string, fallbackName = "Imported LUT"): ColorLutSpec {
   let name = fallbackName;
