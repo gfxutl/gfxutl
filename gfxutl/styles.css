@@ -433,8 +433,10 @@ svg { width: 16px; height: 16px; }
 .engine-light { display: inline-block; flex: none; width: 5px; height: 5px; border-radius: 50%; background: #fff; }
 .engine-light.webgpu, .engine-light.webgl2 { background: #6fa18d; box-shadow: 0 0 5px #5e947e88; }
 .engine-light.unsupported { background: #a65c4e; }
-.preview-stage { position: relative; min-width: 0; min-height: 0; margin: 13px auto; width: min(calc(100% - 32px), calc((100vh - var(--title-h) - var(--status-h) - var(--timeline-h) - 26px) * var(--preview-aspect-ratio, 1.7778))); aspect-ratio: var(--preview-aspect, 16/9); align-self: center; overflow: hidden; background: #fff; box-shadow: 0 10px 35px #0008; touch-action: none; }
-.preview-stage.audio-preview-hidden, .preview-stage.preview-content-hidden { display: none; }
+/* Size the canvas against the space below the tabs, including panel resizes. */
+.preview-viewport { container-type: size; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 13px 16px; overflow: hidden; }
+.preview-viewport.preview-content-hidden { display: none; }
+.preview-stage { position: relative; min-width: 0; min-height: 0; width: min(100cqw, calc(100cqh * var(--preview-aspect-ratio, 1.7778))); aspect-ratio: var(--preview-aspect, 16/9); overflow: hidden; background: #fff; box-shadow: 0 10px 35px #0008; touch-action: none; }
 .preview-stage canvas { position: absolute; width: 100%; height: 100%; inset: 0; }
 .safe-area { position: absolute; inset: 6%; border: 1px solid #fff0; pointer-events: none; }
 .preview-stage:hover .safe-area { border-color: #ffffff12; }
@@ -727,7 +729,7 @@ svg { width: 16px; height: 16px; }
 
 /* Timeline */
 .timeline-panel { z-index: 11; left: var(--rail-w); right: 0; bottom: var(--status-h); height: var(--timeline-h); border-width: 1px 0 0; background: #0e1012; overflow: hidden; }
-.timeline-transport-pill { position: absolute; z-index: 25000; top: 7px; left: 50%; height: 30px; display: flex; align-items: center; padding: 0 11px; border: 1px solid #3a3e42; border-radius: 999px; background: #181b1eea; color: #d9dbdc; box-shadow: 0 5px 16px #0009, inset 0 1px #ffffff0a; backdrop-filter: blur(10px); transform: translateX(-50%); transform-origin: center top; transition: height .2s cubic-bezier(.2,.8,.2,1), border-radius .2s cubic-bezier(.2,.8,.2,1), border-color .16s ease, background .16s ease, box-shadow .16s ease; }
+.fui-Toolbar.timeline-transport-pill { position: absolute; z-index: 25000; top: 7px; left: 50%; height: 30px; display: flex; align-items: center; padding: 0 11px; border: 1px solid #3a3e42; border-radius: 999px; background: #181b1eea; color: #d9dbdc; box-shadow: 0 5px 16px #0009, inset 0 1px #ffffff0a; backdrop-filter: blur(10px); transform: translateX(-50%); transform-origin: center top; transition: height .2s cubic-bezier(.2,.8,.2,1), border-radius .2s cubic-bezier(.2,.8,.2,1), border-color .16s ease, background .16s ease, box-shadow .16s ease; }
 .timeline-transport-pill:hover, .timeline-transport-pill:focus-within { height: 38px; border-radius: 7px; border-color: #62676b; background: #1d2023f5; box-shadow: 0 10px 27px #000b, inset 0 1px #ffffff12; }
 .timeline-pill-clock { flex: none; color: #f0f1f1; font: 10px "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .timeline-pill-clock-precise { display: none; }
@@ -903,7 +905,7 @@ svg { width: 16px; height: 16px; }
 
 @media (max-height: 760px) {
   :root { --timeline-h: 260px; }
-  .preview-stage { margin-block: 8px; }
+  .preview-viewport { padding-block: 8px; }
 }
 
 /* Fluent slots inside the editor's compact layout. */

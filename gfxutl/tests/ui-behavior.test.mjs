@@ -168,6 +168,9 @@ test("the transport exposes all eight actions without a fixed-width clipping reg
     onPreviewAction: (value) => calls.push(["preview", value]),
   };
   await render(React.createElement(TimelineTransport, props, React.createElement("time", null, "00:00:00")));
+  const pillStyle = window.getComputedStyle(window.document.querySelector('.timeline-transport-pill'));
+  assert.equal(pillStyle.paddingLeft, "11px");
+  assert.equal(pillStyle.paddingRight, "11px");
   const buttons = [...window.document.querySelectorAll('.timeline-transport-pill button')];
   assert.equal(buttons.length, 8);
   assert.ok(buttons.every((button) => button.getAttribute("aria-label") && button.querySelector("svg")));
@@ -223,8 +226,10 @@ test("preview tabs keep fixed positions, equal label metrics, and a separate clo
     const icon = React.createElement("svg", { viewBox: "0 0 16 16" });
     return React.createElement("section", { className: "preview-panel" },
       React.createElement(TabList, { className: "preview-tabs", size: "small", selectedValue: selected, onTabSelect: (_, data) => setSelected(data.value) },
-        React.createElement(Tab, { value: "inspector", icon, className: "preview-tab preview-tab-composite" }, "Inspector"),
-        React.createElement(Tab, { value: "camera", icon, className: "preview-tab preview-tab-camera" }, "Camera"),
+        React.createElement("div", { className: "preview-tab-object preview-tab-composite" },
+          React.createElement(Tab, { value: "inspector", icon, className: "preview-tab" }, "Inspector")),
+        React.createElement("div", { className: "preview-tab-object preview-tab-camera" },
+          React.createElement(Tab, { value: "camera", icon, className: "preview-tab" }, "Camera")),
         React.createElement("div", { className: "preview-tab-object" },
           React.createElement(Tab, { value: "clip", className: "preview-tab" }, "A long clip name.jpg"),
           React.createElement(Button, { size: "icon", variant: "ghost", "aria-label": "Close clip", onClick: () => closed++ }, "×")),
@@ -233,11 +238,13 @@ test("preview tabs keep fixed positions, equal label metrics, and a separate clo
   await render(React.createElement(PreviewTabs));
   const inspector = window.document.querySelector('.preview-tabs [value="inspector"]');
   const camera = window.document.querySelector('.preview-tabs [value="camera"]');
+  const tabList = window.document.querySelector('.preview-tabs');
+  assert.ok([...tabList.children].every((child) => child.matches('div.preview-tab-object')));
   const metrics = () => {
-    assert.equal(window.getComputedStyle(inspector).position, "sticky");
-    assert.equal(window.getComputedStyle(inspector).width, "108px");
-    assert.equal(window.getComputedStyle(camera).position, "sticky");
-    assert.equal(window.getComputedStyle(camera).left, "108px");
+    assert.equal(window.getComputedStyle(inspector.parentElement).position, "sticky");
+    assert.equal(window.getComputedStyle(inspector.parentElement).width, "108px");
+    assert.equal(window.getComputedStyle(camera.parentElement).position, "sticky");
+    assert.equal(window.getComputedStyle(camera.parentElement).left, "108px");
     for (const tab of window.document.querySelectorAll('.preview-tab[aria-selected="false"]')) {
       const label = tab.querySelector(".fui-Tab__content");
       const reserved = tab.querySelector(".fui-Tab__content--reserved-space");

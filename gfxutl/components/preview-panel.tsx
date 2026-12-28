@@ -658,8 +658,12 @@ export function PreviewPanel() {
           if (value === "inspector" || value === "camera") controller.setPreviewView(value);
           else if (value.startsWith("clip:")) controller.setPreviewTab(value.slice(5));
         }}>
-        <Tab value="inspector" className="preview-tab preview-tab-composite" icon={<Inspector />} aria-label={t("インスペクター視点")} aria-keyshortcuts="Control+Meta+1" title={`${t("カメラを含むシーン全体を俯瞰")} (Ctrl+Meta+1)`}>{t("Inspector")}</Tab>
-        <Tab value="camera" className="preview-tab preview-tab-camera" icon={<Camera />} aria-keyshortcuts="Control+Meta+2" title={`${t("{name}の視点をプレビュー", { name: cameraName })} (Ctrl+Meta+2)`}>{t("Camera")}</Tab>
+        <div className="preview-tab-object preview-tab-composite">
+          <Tab value="inspector" className="preview-tab" icon={<Inspector />} aria-label={t("インスペクター視点")} aria-keyshortcuts="Control+Meta+1" title={`${t("カメラを含むシーン全体を俯瞰")} (Ctrl+Meta+1)`}>{t("Inspector")}</Tab>
+        </div>
+        <div className="preview-tab-object preview-tab-camera">
+          <Tab value="camera" className="preview-tab" icon={<Camera />} aria-keyshortcuts="Control+Meta+2" title={`${t("{name}の視点をプレビュー", { name: cameraName })} (Ctrl+Meta+2)`}>{t("Camera")}</Tab>
+        </div>
         {recordingTabOpen && <div className="preview-tab-object preview-tab-recording">
           <Tab value="recording" className="preview-tab" icon={<MicRecord />}>{t("収録")}</Tab>
           <Button variant="ghost" size="icon" disabled={audioRecording} title={audioRecording ? t("録音を停止してから閉じてください") : undefined} aria-label={t("収録タブを閉じる")} onClick={() => { if (!audioRecording) { setRecordingTabOpen(false); setRecordingTabActive(false); } }}><X /></Button>
@@ -678,60 +682,62 @@ export function PreviewPanel() {
         {recordingTabOpen && <AudioRecordingPanel active={recordingTabActive} onRecordingChange={setAudioRecording} />}
         {gfxTextTabs.map((entry) => <GfxTextEditor key={entry.id} entry={entry} active={activeGfxTextId === entry.id} />)}
       </Suspense>
-      <div className={`preview-stage ${inspectorView ? "inspector-view" : ""} ${inspectorNavigation ? `inspector-${inspectorNavigation}` : ""} ${hoveredCameraHandle ? "camera-handle-hover" : ""} ${draggingCameraHandle ? "camera-handle-dragging" : ""} ${activeAudioClip || recordingTabActive || activeGfxTextId ? "preview-content-hidden" : ""} ${poppedOut ? "preview-popped-out" : ""} ${draggingClipId ? "object-dragging" : ""} ${state.previewCropClipId ? "preview-cropping" : ""} ${previewCursorClass(hoveredHandle, hoveredObject)}`} ref={stageRef} style={previewStyle} title={inspectorView ? t("ギズモ: 軸操作 / ドラッグ: 周回 / Ctrl+ドラッグ: 上下左右 / Shift+ドラッグ: 前後左右 / ホイール: カメラズーム") : undefined} onPointerDownCapture={(event) => { if (event.button === 0) previewClickStartRef.current = { x: event.clientX, y: event.clientY }; }} onPointerUpCapture={() => { window.setTimeout(() => { previewClickStartRef.current = null; }, 0); }} onPointerCancelCapture={() => { previewClickStartRef.current = null; }} onPointerDown={beginStageInteraction} onWheel={zoomInspectorCamera} onMouseMove={hoverObject} onMouseLeave={() => { pickSequenceRef.current += 1; setHoveredCamera(false); hoveredCameraHandleRef.current = null; setHoveredCameraHandle(null); if (!draggingClipId) { setHoveredClipId(null); setHoveredHandle(null); } }} onClick={selectObjectAtPointer} onContextMenu={(event) => {
-        event.preventDefault();
-        const element = event.currentTarget;
-        const rect = element.getBoundingClientRect();
-        const x = event.clientX;
-        const y = event.clientY;
-        void pickPoint(element, x, y).then((clipId) => {
-          if (clipId) controller.selectClip(clipId);
-          controller.openContextMenu({
-            x, y, clipId, scope: "preview", time: controller.getSnapshot().currentTime, timelineY: 32,
-            positionX: ((x - rect.left) / rect.width - 0.5) * previewWorldWidth * 100,
-            positionY: ((y - rect.top) / rect.height - 0.5) * previewWorldHeight * 100,
+      <div className={`preview-viewport ${activeAudioClip || recordingTabActive || activeGfxTextId ? "preview-content-hidden" : ""}`}>
+        <div className={`preview-stage ${inspectorView ? "inspector-view" : ""} ${inspectorNavigation ? `inspector-${inspectorNavigation}` : ""} ${hoveredCameraHandle ? "camera-handle-hover" : ""} ${draggingCameraHandle ? "camera-handle-dragging" : ""} ${poppedOut ? "preview-popped-out" : ""} ${draggingClipId ? "object-dragging" : ""} ${state.previewCropClipId ? "preview-cropping" : ""} ${previewCursorClass(hoveredHandle, hoveredObject)}`} ref={stageRef} style={previewStyle} title={inspectorView ? t("ギズモ: 軸操作 / ドラッグ: 周回 / Ctrl+ドラッグ: 上下左右 / Shift+ドラッグ: 前後左右 / ホイール: カメラズーム") : undefined} onPointerDownCapture={(event) => { if (event.button === 0) previewClickStartRef.current = { x: event.clientX, y: event.clientY }; }} onPointerUpCapture={() => { window.setTimeout(() => { previewClickStartRef.current = null; }, 0); }} onPointerCancelCapture={() => { previewClickStartRef.current = null; }} onPointerDown={beginStageInteraction} onWheel={zoomInspectorCamera} onMouseMove={hoverObject} onMouseLeave={() => { pickSequenceRef.current += 1; setHoveredCamera(false); hoveredCameraHandleRef.current = null; setHoveredCameraHandle(null); if (!draggingClipId) { setHoveredClipId(null); setHoveredHandle(null); } }} onClick={selectObjectAtPointer} onContextMenu={(event) => {
+          event.preventDefault();
+          const element = event.currentTarget;
+          const rect = element.getBoundingClientRect();
+          const x = event.clientX;
+          const y = event.clientY;
+          void pickPoint(element, x, y).then((clipId) => {
+            if (clipId) controller.selectClip(clipId);
+            controller.openContextMenu({
+              x, y, clipId, scope: "preview", time: controller.getSnapshot().currentTime, timelineY: 32,
+              positionX: ((x - rect.left) / rect.width - 0.5) * previewWorldWidth * 100,
+              positionY: ((y - rect.top) / rect.height - 0.5) * previewWorldHeight * 100,
+            });
           });
-        });
-      }}>
-        {!poppedOut ? <canvas key={surfaceKey} ref={canvasRef} data-preview-tab={state.activePreviewClipId ?? state.activePreviewView} data-camera-projection={state.cameraProjection} data-video-frames={state.videoFramesRendered} data-geometry-objects={state.geometryObjectsReady} data-active-scene-objects={state.activeSceneObjects} data-active-image-objects={state.activeImageObjects} data-playing-audio-objects={state.playingAudioObjects} data-preview-source={state.previewSource} data-cache-frames={state.cachedFramesDisplayed} data-preview-frames={state.previewFramesRendered} /> : <div className="preview-popout-placeholder"><ExternalLink /><span>{t("プレビューは別ウィンドウで表示中です")}</span><Button variant="ghost" type="button" onClick={(event) => { event.stopPropagation(); popoutRef.current?.close(); }}>{t("この画面に戻す")}</Button></div>}
-        {cropEditingObject && cropEditingAsset?.width && cropEditingAsset.height && cropEditingInsets && !state.playing && !poppedOut && <>
-          <div className="preview-crop-toolbar" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-            <Crop /><span>{t("サイズをトリミング")}</span><small>{Math.max(1, Math.round(cropEditingAsset.width - cropEditingInsets.left - cropEditingInsets.right))} × {Math.max(1, Math.round(cropEditingAsset.height - cropEditingInsets.top - cropEditingInsets.bottom))}</small>
-            <Button variant="ghost" type="button" onClick={() => controller.resetPreviewCrop(cropEditingObject.clip.id)}>{t("リセット")}</Button>
-            <Button variant="ghost" type="button" onClick={controller.finishPreviewCrop}>{t("完了")}</Button>
-          </div>
-          <div className="preview-crop-overlay" role="group" aria-label={t("トリミング範囲")} title={t("ドラッグして表示範囲を調整")} style={filterOverlayStyle(cropEditingObject, previewWorldWidth, previewWorldHeight)} onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onClick={(event) => event.stopPropagation()} onDoubleClick={controller.finishPreviewCrop}>
-            {(["nw", "n", "ne", "e", "se", "s", "sw", "w"] as CropHandle[]).map((handle) => <i className={`preview-crop-handle preview-crop-${handle}`} data-crop-handle={handle} key={handle} onPointerDown={(event) => beginCrop(event, cropEditingObject, cropEditingAsset, handle)} />)}
-          </div>
-        </>}
-        {selectedFilterObject && !state.playing && !poppedOut && <div
-          className="filter-transform-overlay"
-          style={filterOverlayStyle(selectedFilterObject, previewWorldWidth, previewWorldHeight)}
-          title={t("フィルター作用領域")}
-          onPointerDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            beginMove(event, selectedFilterObject);
-          }}
-        >
-          {(["nw", "n", "ne", "e", "se", "s", "sw", "w"] as TransformHandleKind[]).map((handle) => <i
-            className={`filter-resize-handle filter-resize-${handle}`}
-            data-handle={handle}
-            key={handle}
+        }}>
+          {!poppedOut ? <canvas key={surfaceKey} ref={canvasRef} data-preview-tab={state.activePreviewClipId ?? state.activePreviewView} data-camera-projection={state.cameraProjection} data-video-frames={state.videoFramesRendered} data-geometry-objects={state.geometryObjectsReady} data-active-scene-objects={state.activeSceneObjects} data-active-image-objects={state.activeImageObjects} data-playing-audio-objects={state.playingAudioObjects} data-preview-source={state.previewSource} data-cache-frames={state.cachedFramesDisplayed} data-preview-frames={state.previewFramesRendered} /> : <div className="preview-popout-placeholder"><ExternalLink /><span>{t("プレビューは別ウィンドウで表示中です")}</span><Button variant="ghost" type="button" onClick={(event) => { event.stopPropagation(); popoutRef.current?.close(); }}>{t("この画面に戻す")}</Button></div>}
+          {cropEditingObject && cropEditingAsset?.width && cropEditingAsset.height && cropEditingInsets && !state.playing && !poppedOut && <>
+            <div className="preview-crop-toolbar" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+              <Crop /><span>{t("サイズをトリミング")}</span><small>{Math.max(1, Math.round(cropEditingAsset.width - cropEditingInsets.left - cropEditingInsets.right))} × {Math.max(1, Math.round(cropEditingAsset.height - cropEditingInsets.top - cropEditingInsets.bottom))}</small>
+              <Button variant="ghost" type="button" onClick={() => controller.resetPreviewCrop(cropEditingObject.clip.id)}>{t("リセット")}</Button>
+              <Button variant="ghost" type="button" onClick={controller.finishPreviewCrop}>{t("完了")}</Button>
+            </div>
+            <div className="preview-crop-overlay" role="group" aria-label={t("トリミング範囲")} title={t("ドラッグして表示範囲を調整")} style={filterOverlayStyle(cropEditingObject, previewWorldWidth, previewWorldHeight)} onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onClick={(event) => event.stopPropagation()} onDoubleClick={controller.finishPreviewCrop}>
+              {(["nw", "n", "ne", "e", "se", "s", "sw", "w"] as CropHandle[]).map((handle) => <i className={`preview-crop-handle preview-crop-${handle}`} data-crop-handle={handle} key={handle} onPointerDown={(event) => beginCrop(event, cropEditingObject, cropEditingAsset, handle)} />)}
+            </div>
+          </>}
+          {selectedFilterObject && !state.playing && !poppedOut && <div
+            className="filter-transform-overlay"
+            style={filterOverlayStyle(selectedFilterObject, previewWorldWidth, previewWorldHeight)}
+            title={t("フィルター作用領域")}
             onPointerDown={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              beginResize(event, selectedFilterObject, handle);
+              beginMove(event, selectedFilterObject);
             }}
-          />)}
-          <i className="filter-rotation-handle" data-handle="rotation" onPointerDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            beginRotate(event, selectedFilterObject);
-          }} />
-          <span>{selectedFilterObject.clip.name}</span>
-        </div>}
-        {!inspectorView && <div className="safe-area" />}
+          >
+            {(["nw", "n", "ne", "e", "se", "s", "sw", "w"] as TransformHandleKind[]).map((handle) => <i
+              className={`filter-resize-handle filter-resize-${handle}`}
+              data-handle={handle}
+              key={handle}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                beginResize(event, selectedFilterObject, handle);
+              }}
+            />)}
+            <i className="filter-rotation-handle" data-handle="rotation" onPointerDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              beginRotate(event, selectedFilterObject);
+            }} />
+            <span>{selectedFilterObject.clip.name}</span>
+          </div>}
+          {!inspectorView && <div className="safe-area" />}
+        </div>
       </div>
     </section>
   );
