@@ -20,10 +20,10 @@ const originalGlobals = new Map();
 before(async () => {
   window = new Window({ url: "http://localhost/" });
   const globals = {
-    window, document: window.document, navigator: window.navigator,
+    window, document: window.document, navigator: window.navigator, CSS: window.CSS,
     IS_REACT_ACT_ENVIRONMENT: true,
   };
-  for (const key of ["HTMLElement", "Element", "Node", "NodeFilter", "Document", "DOMRect", "HTMLInputElement", "HTMLButtonElement", "MutationObserver", "ResizeObserver", "IntersectionObserver", "KeyboardEvent", "MouseEvent", "Event", "CustomEvent", "InputEvent", "FocusEvent"]) globals[key] = window[key];
+  for (const key of ["HTMLElement", "Element", "Node", "NodeFilter", "Document", "DOMRect", "HTMLInputElement", "HTMLButtonElement", "HTMLTextAreaElement", "HTMLSelectElement", "HTMLAnchorElement", "SVGElement", "ShadowRoot", "MutationObserver", "ResizeObserver", "IntersectionObserver", "KeyboardEvent", "MouseEvent", "Event", "CustomEvent", "InputEvent", "FocusEvent"]) globals[key] = window[key];
   for (const key of ["requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle"]) globals[key] = window[key].bind(window);
   for (const [key, value] of Object.entries(globals)) {
     originalGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -40,6 +40,7 @@ before(async () => {
     cacheDir,
     server: { middlewareMode: true, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
+    ssr: { noExternal: ["@adobe/react-spectrum", /^@spectrum-icons\//] },
     appType: "custom",
     logLevel: "error",
   });
@@ -142,6 +143,93 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
     await timelineServer.close();
     delete globalThis.__gfxutlTimelineTestController;
   }
+});
+
+test("Spectrum v3 color pickers show an opaque editor and publish only the latest color per frame", async () => {
+  const { ColorPickerField } = await server.ssrLoadModule("/components/ui/color-picker-field.tsx");
+  const changes = [];
+  let setExternalValue;
+  function ControlledColor() {
+    const [value, setValue] = React.useState("#ff0000");
+    setExternalValue = setValue;
+    return React.createElement(ColorPickerField, { label: "背景色", value, showValue: true, onChange: (next) => { changes.push(next); setValue(next); } });
+  }
+  await render(React.createElement(ControlledColor));
+  const button = window.document.querySelector(".color-picker-provider button");
+  assert.ok(button);
+  assert.equal(window.document.querySelector('input[type="color"]'), null);
+  await React.act(async () => button.click());
+  const dialog = window.document.querySelector('[role="dialog"]');
+  assert.ok(dialog);
+  const sliders = [...dialog.querySelectorAll('input[type="range"]')];
+  assert.equal(sliders.length, 3);
+  const hue = sliders.find((slider) => Number(slider.max) === 360);
+  assert.ok(hue, sliders.map((slider) => slider.outerHTML).join("\n"));
+  const scheduled = new Map();
+  const requestFrame = window.requestAnimationFrame;
+  const cancelFrame = window.cancelAnimationFrame;
+  let nextFrame = 0;
+  window.requestAnimationFrame = (callback) => { const id = ++nextFrame; scheduled.set(id, callback); return id; };
+  window.cancelAnimationFrame = (id) => { scheduled.delete(id); };
+  try {
+    for (let index = 0; index < 3; index++) {
+      await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+    }
+    assert.equal(changes.length, 0);
+    const draft = window.document.querySelector(".color-field code").textContent;
+    assert.notEqual(draft, "#ff0000");
+    await React.act(async () => {
+      for (const callback of scheduled.values()) callback(0);
+      scheduled.clear();
+    });
+    assert.deepEqual(changes, [draft]);
+    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+    const final = window.document.querySelector(".color-field code").textContent;
+    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true })));
+    assert.equal(changes.at(-1), final);
+    assert.notEqual(final, draft);
+    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+    const beforeExternalChange = changes.length;
+    await React.act(async () => setExternalValue("#00ff00"));
+    assert.equal(window.document.querySelector(".color-field code").textContent, "#00ff00");
+    await React.act(async () => {
+      for (const callback of scheduled.values()) callback(0);
+      scheduled.clear();
+    });
+    assert.equal(changes.length, beforeExternalChange);
+    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+    const beforeUnmount = window.document.querySelector(".color-field code").textContent;
+    await render(null);
+    assert.equal(changes.at(-1), beforeUnmount);
+  } finally {
+    await render(null);
+    window.requestAnimationFrame = requestFrame;
+    window.cancelAnimationFrame = cancelFrame;
+  }
+});
+
+test("3D text color updates reuse materials without recompiling shaders", async () => {
+  const { createGfxTextDocument } = await server.ssrLoadModule("/core/interface/gfxtext-document.ts");
+  const { createGfxTextPreviewMaterial, updateGfxTextPreviewMaterial } = await server.ssrLoadModule("/core/engine/gfxtext-preview-material.ts");
+  const document = createGfxTextDocument();
+  const material = createGfxTextPreviewMaterial(document);
+  const version = material.version;
+  let disposals = 0;
+  material.addEventListener("dispose", () => disposals++);
+  for (const textColor of ["#ff0000", "#00ff00", "#0000ff"]) {
+    document.textColor = textColor;
+    document.material.emissive = textColor;
+    assert.equal(updateGfxTextPreviewMaterial(material, document), material);
+    assert.equal(material.color.getHexString(), textColor.slice(1));
+    assert.equal(material.emissive.getHexString(), textColor.slice(1));
+    assert.equal(material.version, version);
+    assert.equal(disposals, 0);
+  }
+  document.material.type = "physical";
+  const replacement = updateGfxTextPreviewMaterial(material, document);
+  assert.equal(replacement.type, "MeshPhysicalMaterial");
+  assert.equal(disposals, 1);
+  replacement.dispose();
 });
 
 test("Space toggles playback after focusing other panels without activating their controls", async () => {

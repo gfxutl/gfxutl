@@ -31,5 +31,11 @@ export function createAnimationFrameBatch<T>(
       }
       run();
     },
+    cancel() {
+      if (frame !== null) cancelFrame(frame);
+      frame = null;
+      pending = undefined;
+      hasPending = false;
+    },
   };
 }

@@ -560,6 +560,11 @@ test("live panel resizing coalesces layout and defers expensive viewport work", 
   batch.flush();
   assert.deepEqual(cancelled, [2]);
   assert.deepEqual(applied, [320, 360]);
+  batch.schedule(400);
+  batch.cancel();
+  batch.flush();
+  assert.deepEqual(cancelled, [2, 3]);
+  assert.deepEqual(applied, [320, 360]);
 
   const resizers = await readFile(new URL("../components/panel-resizers.tsx", import.meta.url), "utf8");
   assert.match(resizers, /const move[\s\S]*?layoutUpdates\.schedule\(finalValue\)/);

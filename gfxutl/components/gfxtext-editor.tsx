@@ -19,6 +19,8 @@ import type {
 import { serializeGfxTextDocument } from "../core/interface/gfxtext-document";
 import { useI18n } from "../core/i18n";
 import { FontPicker } from "./font-picker";
+import { ColorPickerField } from "./ui/color-picker-field";
+import { createGfxTextPreviewMaterial, updateGfxTextPreviewMaterial, type GfxTextPreviewMaterial } from "../core/engine/gfxtext-preview-material";
 
 const previewFont = new FontLoader().parse(helvetikerData);
 const AUTO_SAVE_DELAY = 450;
@@ -155,8 +157,8 @@ export function GfxTextEditor({ entry, active }: { entry: GfxTextEditorEntry; ac
           <NumberInput label={t("奥行き")} value={document.textDepth} minimum={0} onChange={(textDepth) => update({ textDepth })} />
         </div>
         <div className="gfxtext-field-grid">
-          <ColorInput label={t("色")} value={document.textColor} onChange={(textColor) => update({ textColor })} />
-          <ColorInput label={t("枠線色")} value={document.textOutlineColor} onChange={(textOutlineColor) => update({ textOutlineColor })} />
+          <ColorPickerField className="gfxtext-color" showValue label={t("色")} value={document.textColor} onChange={(textColor) => update({ textColor })} />
+          <ColorPickerField className="gfxtext-color" showValue label={t("枠線色")} value={document.textOutlineColor} onChange={(textOutlineColor) => update({ textOutlineColor })} />
         </div>
         <NumberInput label={t("枠線の太さ")} value={document.textOutlineWidth} minimum={0} onChange={(textOutlineWidth) => update({ textOutlineWidth })} />
         <fieldset className="gfxtext-settings">
@@ -177,7 +179,7 @@ export function GfxTextEditor({ entry, active }: { entry: GfxTextEditorEntry; ac
             <NumberInput label={t("クリアコートの粗さ")} value={document.material.clearcoatRoughness} minimum={0} maximum={1} onChange={(clearcoatRoughness) => updateMaterial({ clearcoatRoughness })} />
           </div>}
           {document.material.type !== "basic" && <div className="gfxtext-field-grid">
-            <ColorInput label={t("発光")} value={document.material.emissive} onChange={(emissive) => updateMaterial({ emissive })} />
+            <ColorPickerField className="gfxtext-color" showValue label={t("発光")} value={document.material.emissive} onChange={(emissive) => updateMaterial({ emissive })} />
             <NumberInput label={t("発光強度")} value={document.material.emissiveIntensity} minimum={0} maximum={20} onChange={(emissiveIntensity) => updateMaterial({ emissiveIntensity })} />
           </div>}
           <NumberInput label={t("不透明度")} value={document.material.opacity} minimum={0} maximum={1} onChange={(opacity) => updateMaterial({ opacity })} />
@@ -219,6 +221,8 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<PreviewSceneState | undefined>(undefined);
+  const textMeshRef = useRef<THREE.Mesh<THREE.BufferGeometry, GfxTextPreviewMaterial> | undefined>(undefined);
+  const outlineMaterialRef = useRef<THREE.MeshBasicMaterial | undefined>(undefined);
   const [rendererError, setRendererError] = useState(false);
   const [geometryError, setGeometryError] = useState(false);
   const [fontStatus, setFontStatus] = useState<"idle" | "loading" | "error">("idle");
@@ -390,7 +394,7 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
     const textCenter = geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
     geometry.center();
     geometry.computeBoundingSphere();
-    const material = createTextMaterial(document, textureMap);
+    const material = createGfxTextPreviewMaterial(document, textureMap);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = TEXT_RENDER_ORDER;
     mesh.userData.zIndex = TEXT_RENDER_ORDER;
@@ -463,6 +467,8 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
       }
     }
 
+    textMeshRef.current = mesh;
+    outlineMaterialRef.current = outlineMaterial;
     const radius = Math.max(geometry.boundingSphere?.radius ?? 1, 0.1);
     preview.camera.near = Math.max(0.001, radius / 100);
     preview.camera.far = Math.max(100, radius * 100);
@@ -477,10 +483,20 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
       outlineMeshes.forEach((outlineMesh) => preview.group.remove(outlineMesh));
       geometry.dispose();
       outlineGeometries.forEach((outlineGeometry) => outlineGeometry.dispose());
-      material.dispose();
+      mesh.material.dispose();
       outlineMaterial?.dispose();
+      textMeshRef.current = undefined;
+      outlineMaterialRef.current = undefined;
     };
-  }, [document.fontSize, document.material, document.text, document.textColor, document.textDepth, document.textOutlineColor, document.textOutlineWidth, geometryFont, textureMap]);
+  }, [document.fontSize, document.text, document.textDepth, document.textOutlineWidth, geometryFont]);
+
+  useEffect(() => {
+    const mesh = textMeshRef.current;
+    if (!mesh) return;
+    mesh.material = updateGfxTextPreviewMaterial(mesh.material, document, textureMap);
+    outlineMaterialRef.current?.color.set(document.textOutlineColor);
+    sceneRef.current?.render();
+  }, [document.material, document.textColor, document.textOutlineColor, textureMap]);
 
   useEffect(() => {
     if (!active) return;
@@ -498,53 +514,6 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
     {fontStatus === "error" && <div className="gfxtext-preview-error">{t("フォントを変換できませんでした")}</div>}
     {(rendererError || geometryError) && <div className="gfxtext-preview-error">{t("3Dプレビューを表示できません")}</div>}
   </div>;
-}
-
-function createTextMaterial(document: GfxTextDocument, texture: THREE.Texture | undefined): THREE.Material {
-  const common = {
-    color: document.textColor,
-    map: texture,
-    opacity: document.material.opacity,
-    transparent: document.material.opacity < 1,
-    wireframe: document.material.wireframe,
-    depthTest: true,
-    depthWrite: true,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  };
-  switch (document.material.type) {
-    case "basic":
-      return new THREE.MeshBasicMaterial(common);
-    case "phong":
-      return new THREE.MeshPhongMaterial({
-        ...common,
-        emissive: document.material.emissive,
-        emissiveIntensity: document.material.emissiveIntensity,
-        flatShading: document.material.flatShading,
-        shininess: document.material.shininess,
-      });
-    case "physical":
-      return new THREE.MeshPhysicalMaterial({
-        ...common,
-        clearcoat: document.material.clearcoat,
-        clearcoatRoughness: document.material.clearcoatRoughness,
-        emissive: document.material.emissive,
-        emissiveIntensity: document.material.emissiveIntensity,
-        flatShading: document.material.flatShading,
-        metalness: document.material.metalness,
-        roughness: document.material.roughness,
-      });
-    default:
-      return new THREE.MeshStandardMaterial({
-        ...common,
-        emissive: document.material.emissive,
-        emissiveIntensity: document.material.emissiveIntensity,
-        flatShading: document.material.flatShading,
-        metalness: document.material.metalness,
-        roughness: document.material.roughness,
-      });
-  }
 }
 
 function TextureSettings({ texture, onChange, loadDroppedImage }: {
@@ -664,8 +633,4 @@ function NumberInput({ label, value, minimum, maximum, step = 0.01, onChange }: 
     const numeric = Number(event.target.value) || 0;
     onChange(Math.max(minimum, maximum === undefined ? numeric : Math.min(maximum, numeric)));
   }} /></label>;
-}
-
-function ColorInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return <label className="gfxtext-color"><span>{label}</span><input type="color" value={value} onChange={(event) => onChange(event.target.value)} /><code>{value}</code></label>;
 }

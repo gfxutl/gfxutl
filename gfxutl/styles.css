@@ -354,8 +354,7 @@ svg { width: 16px; height: 16px; }
 .gfxtext-form .ui-textarea { min-height: 92px; }
 .gfxtext-form .select-field { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 8px; }
 .gfxtext-field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-.gfxtext-color { display: grid !important; grid-template-columns: 1fr auto; align-items: center; }
-.gfxtext-color input { width: 28px; height: 22px; padding: 0; border: 0; background: transparent; }
+.gfxtext-color { display: grid !important; grid-template-columns: 1fr auto; align-items: center; gap: 5px; color: #777d81; font-size: 8px; }
 .gfxtext-color code { grid-column: 1 / 3; color: #999fa3; font: 8px "IBM Plex Mono", monospace; }
 .gfxtext-settings { min-width: 0; margin: 2px 0 0; padding: 12px; border: 1px solid #2d3235; border-radius: 5px; display: flex; flex-direction: column; gap: 10px; }
 .gfxtext-settings legend { padding: 0 5px; color: #b4b9bc; font-size: 8px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
@@ -651,8 +650,6 @@ svg { width: 16px; height: 16px; }
 .effect-card-header strong { flex: 1; font-size: 9px; font-weight: 500; }
 .effect-order { color: #5e6368; font: 7px "IBM Plex Mono", monospace; }
 .effect-params { padding: 8px 7px 4px; border-top: 1px solid var(--line); }
-.effect-color-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 5px; }
-.effect-color-grid .number-field { grid-template-columns: 12px 1fr; }
 .text-inspector .section-title small { color: #fff; font: 7px "IBM Plex Mono", monospace; }
 .text-editor-field, .select-field, .color-field { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 7px; align-items: center; color: #74787d; font-size: 9px; margin-bottom: 8px; }
 .checkbox-field { min-height: 25px; display: flex; align-items: center; gap: 6px; color: #858a8f; font-size: 9px; }
@@ -669,13 +666,13 @@ svg { width: 16px; height: 16px; }
 .font-variation-heading button:hover, .font-variation-heading button:focus-visible { color: #fff; outline: 0; }
 .font-variation-axis { min-width: 0; display: grid; grid-template-columns: 34px minmax(0, 1fr) 52px; align-items: center; gap: 5px; color: #777d81; font: 7px "IBM Plex Mono", monospace; }
 .font-variation-axis > span { text-transform: uppercase; }
-.color-field input { width: 100%; height: 26px; padding: 2px; border: 1px solid #2a2d31; border-radius: 3px; background: #0d0f10; }
+.color-picker-provider { min-width: 0; background: transparent; }
+.color-picker-provider > button { width: 100%; justify-content: flex-end; }
 .text-decoration-title { margin: 10px 0 7px; padding-top: 8px; border-top: 1px solid var(--line); color: #9c9fa3; font-size: 9px; font-weight: 600; }
 .camera-object-heading { display: flex; min-height: 29px; align-items: center; justify-content: space-between; gap: 7px; }
 .camera-object-heading .ui-button { height: 23px; padding-inline: 7px; font-size: 8px; }
 .camera-object-heading .ui-button svg { width: 11px; height: 11px; }
 .compact-color-field { height: 25px; display: grid; grid-template-columns: 28px 1fr; align-items: center; gap: 5px; color: #6f7378; font-size: 9px; }
-.compact-color-field input { width: 100%; height: 25px; padding: 2px; border: 1px solid #2a2d31; border-radius: 3px; background: #0d0f10; }
 .light-editor { margin: 0 0 7px; padding: 7px; border: 1px solid #292d31; border-radius: 4px; background: #0d0f11; }
 .light-editor .field-grid:last-child { margin-bottom: 0; }
 .scene-keyframes { margin-top: 10px; border: 1px solid #292d31; border-radius: 4px; background: #0d0f11; }

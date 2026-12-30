@@ -11,6 +11,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@adobe/react-spectrum": "^3.47.8",
     "@fluentui/react-components": "^9.75.3",
     "@fluentui/react-icons": "^2.0.344",
     "@rolldown/browser": "^1.2.12",
