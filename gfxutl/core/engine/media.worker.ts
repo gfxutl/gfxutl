@@ -664,13 +664,14 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
   const activeEffects = clip.effects.filter(isShaderEffect);
   const effectColors = new EffectColorBindings();
   const activeMasks = clip.masks.filter((mask) => mask.enabled);
+  const alphaMasked = texture.userData.gfxSourceAlpha === true || activeMasks.length > 0 || activeEffects.some(clipEffectChangesAlpha);
   const hasFragmentEffects = activeEffects.some((effect) => effect.kind !== "transform" && effect.kind !== "meshDeform" && (effect.kind !== "opacity" || Boolean(effect.filterRegion)));
   if (isNeutralColorGrading(clip.colorGrading) && !activeMasks.length && !hasFragmentEffects) {
-    const material = new THREE.MeshBasicNodeMaterial({ map: texture, transparent: clip.opacity < 100, depthTest: true, depthWrite: clip.opacity >= 100, toneMapped: false });
+    const material = new THREE.MeshBasicNodeMaterial({ map: texture, transparent: alphaMasked || clip.opacity < 100, depthTest: true, depthWrite: !alphaMasked && clip.opacity >= 100, toneMapped: false });
     const opacityNode = uniform(resolveVisualOpacity(clip.opacity, clip.effects));
     material.opacityNode = opacityNode;
     material.userData.gfxOpacityNode = opacityNode;
-    material.userData.gfxAlphaMasked = false;
+    material.userData.gfxAlphaMasked = alphaMasked;
     material.userData.gfxEffectColors = effectColors;
     material.positionNode = meshDeformedPosition(activeEffects, filterMasks);
     return material;
@@ -683,7 +684,6 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
     return node;
   };
   const sampled: any = sampleTexture(uv());
-  const alphaMasked = activeMasks.length > 0 || activeEffects.some(clipEffectChangesAlpha);
   let outputColor: any = vec4(sampled.rgb, sampled.a);
   const applyEffects = () => {
     const sourceSize: any = textureSize(textureNode(texture));
@@ -975,6 +975,9 @@ function ensureImageSurface(clip: RenderClip, runtime: ImageRuntime) {
     const assetId = clip.assetId!;
     surface = mediaBuffer.instantiateSync<ImageSurface>(assetId, `three-image-surface:${clip.id}`, () => {
       const texture = new THREE.Texture(runtime.bitmap);
+      // Raster images may contain per-pixel alpha even at full clip opacity.
+      // Keep this on the texture so material rebuilds preserve source blending.
+      texture.userData.gfxSourceAlpha = true;
       texture.flipY = runtime.bitmapFlipY;
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.generateMipmaps = false;
