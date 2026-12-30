@@ -184,7 +184,7 @@ svg { width: 16px; height: 16px; }
 .explorer-breadcrumbs small { flex: none; }
 .media-tree { flex: 1; min-height: 92px; overflow: auto; padding: 5px 0 9px; background: var(--panel-low); }
 .media-tree-branch, .media-tree-branch > [role="group"] { display: contents; }
-.media-tree-row { width: 100%; height: 27px; min-width: 0; display: grid; grid-template-columns: 13px 15px minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 0 9px; border: 0; border-radius: 0; background: transparent; color: #a8acaf; text-align: left; cursor: default; }
+.fui-Button.media-tree-row { width: 100%; height: 27px; min-width: 0; display: grid; grid-template-columns: 13px 15px minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 0 9px; border: 0; border-radius: 0; background: transparent; color: #a8acaf; text-align: left; cursor: default; }
 .media-tree-row:hover { background: var(--line-soft); color: #e1e3e4; }
 .media-tree-row svg { width: 12px; height: 12px; color: #6e7378; }
 .media-tree-row .folder-icon { color: #9b8268; }
