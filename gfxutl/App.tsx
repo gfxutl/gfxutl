@@ -65,12 +65,19 @@ export function App() {
         }
       }
       const target = event.target as HTMLElement | null;
-      if (!event.ctrlKey && !event.metaKey && !event.altKey
-        && target?.closest("button, [role='tablist'], [role='toolbar'], [role='switch'], [role='checkbox'], [role='radio']")
-        && [" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
       const editingText = Boolean(target?.closest(
         "input, textarea, select, [role='textbox'], [role='combobox'], [role='listbox'], [contenteditable]:not([contenteditable='false'])",
       ));
+      // Playback stays global when clicks leave focus on panel buttons or tabs.
+      if (!editingText && event.code === "Space") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) controller.togglePlayback();
+        return;
+      }
+      if (!event.ctrlKey && !event.metaKey && !event.altKey
+        && target?.closest("button, [role='tablist'], [role='toolbar'], [role='switch'], [role='checkbox'], [role='radio']")
+        && [" ", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
       const historyShortcut = shouldHandleEditorHistoryShortcut(target ? {
         tagName: target.tagName,
         inputType: target instanceof HTMLInputElement ? target.type : undefined,
@@ -112,12 +119,6 @@ export function App() {
       if (!editingText && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "m") {
         event.preventDefault();
         controller.addMarker();
-        return;
-      }
-      if (!editingText && event.code === "Space") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat) controller.togglePlayback();
         return;
       }
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

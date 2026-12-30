@@ -104,6 +104,82 @@ async function previewController() {
   return { controller, clip, messages, renders };
 }
 
+test("Space toggles playback after focusing other panels without activating their controls", async () => {
+  const { controller } = await previewController();
+  let toggles = 0;
+  let activations = 0;
+  controller.togglePlayback = () => { toggles++; };
+  globalThis.__gfxutlKeyboardTestController = controller;
+  const { createServer } = await import("vite");
+  const panels = new Map([
+    ["media-panel", "MediaPanel"], ["preview-panel", "PreviewPanel"],
+    ["inspector-panel", "InspectorPanel"], ["timeline-panel", "TimelinePanel"],
+    ["status-bar", "StatusBar"], ["panel-resizers", "PanelResizers"],
+    ["editor-context-menu", "EditorContextMenu"],
+  ]);
+  const keyboardServer = await createServer({
+    configFile: false, cacheDir: join(cacheDir, "keyboard"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
+    plugins: [{ name: "keyboard-test-runtime", enforce: "pre", load(id) {
+      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlKeyboardTestController;";
+      for (const [file, name] of panels) {
+        if (id.endsWith(`/components/${file}.tsx`)) return `export function ${name}() { return null; }`;
+      }
+    } }],
+  });
+  try {
+    const { App } = await keyboardServer.ssrLoadModule("/App.tsx");
+    const { Tab, TabList, Toolbar, ToolbarButton } = await import("@fluentui/react-components");
+    await render(React.createElement(React.Fragment, null,
+      React.createElement(App),
+      React.createElement(Button, { id: "media-action", onClick: () => activations++ }, "Media"),
+      React.createElement(TabList, { onTabSelect: () => activations++ }, React.createElement(Tab, { value: "camera" }, "Camera")),
+      React.createElement(Toolbar, null, React.createElement(ToolbarButton, { onClick: () => activations++ }, "Inspector")),
+      React.createElement("textarea"),
+      React.createElement("input"),
+      React.createElement("select", null, React.createElement("option", null, "Value")),
+      React.createElement("div", { contentEditable: true, tabIndex: 0 }),
+      ...["textbox", "combobox", "listbox", "dialog", "alertdialog", "menu"].map((role) =>
+        React.createElement("div", { key: role, role, tabIndex: 0 })),
+    ));
+    const press = async (target, options = {}) => {
+      const event = new window.KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true, ...options });
+      await React.act(async () => {
+        target.focus();
+        assert.equal(window.document.activeElement, target);
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+    assert.equal((await press(window.document.body)).defaultPrevented, true);
+    assert.equal(toggles, 1);
+    for (const control of window.document.querySelectorAll("#media-action, [role='tab'], [role='toolbar'] button")) {
+      await React.act(async () => { control.focus(); control.click(); });
+      const clicksBeforeSpace = activations;
+      const before = toggles;
+      assert.equal((await press(control)).defaultPrevented, true);
+      assert.equal(toggles, before + 1);
+      assert.equal((await press(control, { repeat: true })).defaultPrevented, true);
+      assert.equal(toggles, before + 1);
+      assert.equal(activations, clicksBeforeSpace);
+      assert.equal((await press(control, { key: "Enter", code: "Enter" })).defaultPrevented, false);
+    }
+    const before = toggles;
+    for (const control of window.document.querySelectorAll("#main textarea, #main input, #main select, #main [contenteditable], #main [role='textbox'], #main [role='combobox'], #main [role='listbox'], #main [role='dialog'], #main [role='alertdialog'], #main [role='menu']")) {
+      assert.equal((await press(control)).defaultPrevented, false);
+      assert.equal(toggles, before);
+    }
+    controller.state = { ...controller.getSnapshot(), dialog: { kind: "new-project" } };
+    assert.equal((await press(window.document.querySelector("#media-action"))).defaultPrevented, false);
+    assert.equal(toggles, before);
+  } finally {
+    await render(null);
+    await keyboardServer.close();
+    delete globalThis.__gfxutlKeyboardTestController;
+  }
+});
+
 test("transparent preview text input streams multiline and IME input without intercepting text editing", async () => {
   const { PreviewTextEditor } = await server.ssrLoadModule("/components/preview-text-editor.tsx");
   const clip = { id: "text-1", text: "Original", name: "Original" };
