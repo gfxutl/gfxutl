@@ -1,4 +1,11 @@
-export type RendererPluginStatus = "bundling" | "active" | "error";
+export type RendererPluginStatus = "loading" | "bundling" | "active" | "error";
+
+export interface GitHubPluginSource {
+  kind: "github";
+  repository: string;
+  ref: string;
+  path: string;
+}
 
 export interface RendererPluginFile {
   path: string;
@@ -11,6 +18,7 @@ export interface RendererPluginPackage {
   version?: string;
   entry: string;
   files: RendererPluginFile[];
+  source?: GitHubPluginSource;
 }
 
 export interface RendererPluginBundle {
@@ -20,6 +28,7 @@ export interface RendererPluginBundle {
   entry: string;
   moduleCount: number;
   code: string;
+  source?: GitHubPluginSource;
 }
 
 export interface RendererPluginInfo {
@@ -31,6 +40,7 @@ export interface RendererPluginInfo {
   moduleCount: number;
   bundleBytes?: number;
   error?: string;
+  source?: GitHubPluginSource;
 }
 
 export interface RendererPluginFrame {

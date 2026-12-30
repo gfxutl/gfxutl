@@ -13,6 +13,8 @@ import { DEFAULT_COMPOSITION_SIZE, normalizeBackgroundSize, normalizeComposition
 import { alignExportRangeToSequence, DEFAULT_SEQUENCE_DURATION, sequenceEnd } from "./sequence-duration";
 import { readRendererPluginPackage } from "../plugins/plugin-package";
 import { bundleRendererPlugin } from "../plugins/plugin-bundler";
+import { githubPluginId, readGitHubRendererPluginPackage, resolveGitHubPluginSource } from "../plugins/plugin-cdn";
+import type { RendererPluginPackage } from "../plugins/plugin-types";
 import { translateCurrent as t } from "../i18n";
 import { clipTransitionGain } from "./sequencer-state";
 import { convertLocalFontWithFacetype, facetypeCharacterSet, readFontVariationAxes } from "../fonts/facetype";
@@ -232,6 +234,7 @@ export class EditorController {
   private previewTextCaretClipId?: string;
   private projectFileHandle?: FileSystemFileHandle;
   private pluginDirectories = new Map<string, FileSystemDirectoryHandle>();
+  private pluginLoads = new Map<string, AbortController>();
   private cameraHandleDragQueue: Promise<void> = Promise.resolve();
   private cameraHandleDragGeneration = 0;
   private cameraHandleDragTime = 0;
@@ -435,7 +438,7 @@ export class EditorController {
         settings: project?.settings ?? this.state.settings,
         exportSettings: project?.exportSettings ?? this.state.exportSettings,
         fonts: combineFontCatalog(project?.fonts ?? [], this.state.fonts),
-        plugins: (project?.plugins ?? []).map((plugin) => ({ ...plugin, status: "error" as const, error: t("再利用するにはプラグインのディレクトリを選択してください") })),
+        plugins: (project?.plugins ?? []).map((plugin) => ({ ...plugin, status: "error" as const, error: t(plugin.source ? "再読込でGitHubから復元できます" : "再利用するにはプラグインのディレクトリを選択してください") })),
         projectDirty: false,
       });
       this.historySuspended = false;
@@ -452,6 +455,7 @@ export class EditorController {
         this.schedulePersistence();
       });
       void Promise.allSettled((project?.plugins ?? []).map(async (plugin) => {
+        if (plugin.source) { await this.reloadRendererPlugin(plugin.id); return; }
         const directory = await loadPluginDirectory(plugin.id);
         if (!directory || await queryDirectoryReadPermission(directory) !== "granted") return;
         this.pluginDirectories.set(plugin.id, directory);
@@ -534,7 +538,7 @@ export class EditorController {
         settings: project.settings,
         exportSettings: project.exportSettings,
         fonts: combineFontCatalog(project.fonts, this.state.fonts),
-        plugins: project.plugins.map((plugin) => ({ ...plugin, status: "error" as const, error: t("再利用するにはプラグインのディレクトリを選択してください") })),
+        plugins: project.plugins.map((plugin) => ({ ...plugin, status: "error" as const, error: t(plugin.source ? "再読込でGitHubから復元できます" : "再利用するにはプラグインのディレクトリを選択してください") })),
         selectedClipId: null,
         selectedClipIds: [],
         selectedCameraKeyframeIds: [],
@@ -936,6 +940,7 @@ export class EditorController {
       if (message.rendererStats) this.update({ rendererStats: message.rendererStats });
       if (message.previewSource) this.recordPreviewMetric(message.previewSource);
     } else if (message.type === "plugin-state") {
+      if (!this.state.plugins.some((plugin) => plugin.id === message.plugin.id)) return;
       this.update({ plugins: upsertPlugin(this.state.plugins, message.plugin) });
     } else if (message.type === "error") {
       this.toast(message.message);
@@ -2415,6 +2420,55 @@ export class EditorController {
     return pending;
   };
 
+  private async activateRendererPluginPackage(plugin: RendererPluginPackage, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (signal && !this.state.plugins.some((item) => item.id === plugin.id)) throw new DOMException("Plugin load canceled", "AbortError");
+    this.update({ plugins: upsertPlugin(this.state.plugins, {
+      id: plugin.id, name: plugin.name, version: plugin.version, entry: plugin.entry,
+      source: plugin.source, status: "bundling", moduleCount: plugin.files.length,
+    }) });
+    const bundle = await bundleRendererPlugin(plugin, signal);
+    signal?.throwIfAborted();
+    const loaded = await this.engine.loadRendererPlugin(bundle);
+    signal?.throwIfAborted();
+    this.update({ plugins: upsertPlugin(this.state.plugins, loaded) });
+    this.schedulePersistence();
+    return loaded;
+  }
+
+  loadGitHubRendererPlugin = async (repository: string, ref = "", path = "") => {
+    let id: string | undefined;
+    let operation: AbortController | undefined;
+    try {
+      const source = resolveGitHubPluginSource(repository, ref, path);
+      id = githubPluginId(source);
+      this.pluginLoads.get(id)?.abort();
+      operation = new AbortController();
+      this.pluginLoads.set(id, operation);
+      const previous = this.state.plugins.find((plugin) => plugin.id === id);
+      this.update({ plugins: upsertPlugin(this.state.plugins, {
+        id, name: previous?.name ?? source.repository, version: previous?.version,
+        entry: previous?.entry ?? "package.json", source, status: "loading", moduleCount: 0,
+      }) });
+      const plugin = await readGitHubRendererPluginPackage(source, { signal: operation.signal });
+      const loaded = await this.activateRendererPluginPackage(plugin, operation.signal);
+      if (loaded.status === "active") this.toast(t("{name} を読み込みました", { name: loaded.name }));
+      return loaded.status === "active";
+    } catch (error) {
+      if (operation?.signal.aborted || (error as DOMException).name === "AbortError") return false;
+      const message = error instanceof Error ? error.message : t("プラグインを読み込めませんでした");
+      const current = this.state.plugins.find((plugin) => plugin.id === id);
+      if (current) {
+        this.update({ plugins: upsertPlugin(this.state.plugins, { ...current, status: "error", error: message }) });
+        this.schedulePersistence();
+      }
+      this.toast(message);
+      return false;
+    } finally {
+      if (id && this.pluginLoads.get(id) === operation) this.pluginLoads.delete(id);
+    }
+  };
+
   loadRendererPlugin = async () => {
     const pickDirectory = window.showDirectoryPicker;
     if (!pickDirectory) {
@@ -2427,12 +2481,7 @@ export class EditorController {
       const plugin = pendingPlugin = await readRendererPluginPackage(directory);
       this.pluginDirectories.set(plugin.id, directory);
       await savePluginDirectory(plugin.id, directory).catch(() => { /* The plugin remains active for this session. */ });
-      this.update({ plugins: upsertPlugin(this.state.plugins, {
-        id: plugin.id, name: plugin.name, version: plugin.version, entry: plugin.entry,
-        status: "bundling", moduleCount: plugin.files.length,
-      }) });
-      const loaded = await this.engine.loadRendererPlugin(await bundleRendererPlugin(plugin));
-      this.update({ plugins: upsertPlugin(this.state.plugins, loaded) });
+      const loaded = await this.activateRendererPluginPackage(plugin);
       if (loaded.status === "active") this.toast(t("{name} を読み込みました", { name: loaded.name }));
       else this.toast(`${loaded.name}: ${loaded.error ?? t("プラグインを読み込めませんでした")}`);
     } catch (error) {
@@ -2446,6 +2495,8 @@ export class EditorController {
   };
 
   reloadRendererPlugin = async (pluginId: string) => {
+    const source = this.state.plugins.find((plugin) => plugin.id === pluginId)?.source;
+    if (source) return this.loadGitHubRendererPlugin(source.repository, source.ref, source.path);
     const directory = this.pluginDirectories.get(pluginId);
     if (!directory) {
       this.toast(t("このプラグインのディレクトリをもう一度選択してください"));
@@ -2453,12 +2504,7 @@ export class EditorController {
     }
     try {
       const plugin = await readRendererPluginPackage(directory);
-      this.update({ plugins: upsertPlugin(this.state.plugins, {
-        id: pluginId, name: plugin.name, version: plugin.version, entry: plugin.entry,
-        status: "bundling", moduleCount: plugin.files.length,
-      }) });
-      const loaded = await this.engine.loadRendererPlugin(await bundleRendererPlugin({ ...plugin, id: pluginId }));
-      this.update({ plugins: upsertPlugin(this.state.plugins, loaded) });
+      const loaded = await this.activateRendererPluginPackage({ ...plugin, id: pluginId });
       if (loaded.status === "active") this.toast(t("{name} を再読み込みしました", { name: loaded.name }));
     } catch (error) {
       const current = this.state.plugins.find((plugin) => plugin.id === pluginId);
@@ -2468,10 +2514,13 @@ export class EditorController {
   };
 
   removeRendererPlugin = (pluginId: string) => {
+    this.pluginLoads.get(pluginId)?.abort();
+    this.pluginLoads.delete(pluginId);
     this.engine.unloadRendererPlugin(pluginId);
     this.pluginDirectories.delete(pluginId);
     void removePluginDirectory(pluginId).catch(() => undefined);
     this.update({ plugins: this.state.plugins.filter((plugin) => plugin.id !== pluginId) });
+    this.schedulePersistence();
   };
 
   copySelection = async () => {

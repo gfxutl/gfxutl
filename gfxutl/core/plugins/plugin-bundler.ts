@@ -1,16 +1,26 @@
 import type { OutputChunk, Plugin as RolldownPlugin } from "@rolldown/browser";
 import { normalizePluginPath, resolveRendererPluginEntry, resolveVirtualModule } from "./plugin-package";
 import type { RendererPluginBundle, RendererPluginPackage } from "./plugin-types";
+import { JsDelivrPluginResolver } from "./plugin-cdn";
 
 const ENTRY_ID = "\0gfxutl-renderer-plugin-entry";
 
-export async function bundleRendererPlugin(source: RendererPluginPackage): Promise<RendererPluginBundle> {
+export async function bundleRendererPlugin(source: RendererPluginPackage, signal?: AbortSignal): Promise<RendererPluginBundle> {
+  const remote = source.source ? new JsDelivrPluginResolver(source.source, { signal }, source.files) : undefined;
   const { rolldown } = await import("@rolldown/browser");
   const bundle = await rolldown({
     input: ENTRY_ID,
     platform: "browser",
     treeshake: true,
-    plugins: [virtualPackagePlugin(source)],
+    plugins: [remote ? {
+      name: "gfxutl-jsdelivr-plugin-files",
+      resolveId(specifier, importer) {
+        if (specifier === ENTRY_ID) return remote.resolve(source.entry);
+        if (specifier.startsWith("\0")) return null;
+        return remote.resolve(specifier, importer);
+      },
+      load: (id) => remote.load(id),
+    } : virtualPackagePlugin(source)],
   });
   try {
     const generated = await bundle.generate({
@@ -27,8 +37,9 @@ export async function bundleRendererPlugin(source: RendererPluginPackage): Promi
       name: source.name,
       version: source.version,
       entry: source.entry,
-      moduleCount: source.files.length,
+      moduleCount: remote?.moduleCount ?? source.files.length,
       code: chunk.code,
+      source: source.source,
     };
   } finally {
     await bundle.close();

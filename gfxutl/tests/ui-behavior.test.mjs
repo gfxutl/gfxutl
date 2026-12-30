@@ -80,8 +80,8 @@ async function inputValue(element, value) {
   });
 }
 
-async function previewController() {
-  const { EditorController } = await server.ssrLoadModule("/core/interface/editor-controller.ts");
+async function previewController(moduleServer = server) {
+  const { EditorController } = await moduleServer.ssrLoadModule("/core/interface/editor-controller.ts");
   const startup = ["restoreLocalFonts", "restoreGoogleFonts", "restoreHandleProjects"];
   const originals = startup.map((name) => EditorController.prototype[name]);
   let controller;
@@ -104,6 +104,207 @@ async function previewController() {
   controller.state = { ...controller.getSnapshot(), clips: [clip], assets: [], activePreviewClipId: clip.id, selectedClipId: clip.id, selectedClipIds: [clip.id], previewClipTabs: [clip.id], projectDirty: false };
   return { controller, clip, messages, renders };
 }
+
+test("GitHub plugin sources normalize repository, revision and package directory inputs", async () => {
+  const { resolveGitHubPluginSource, githubPluginBaseUrl } = await server.ssrLoadModule("/core/plugins/plugin-cdn.ts");
+  const expected = { kind: "github", repository: "owner/plugin", ref: "v1.2.3", path: "packages/example" };
+  assert.deepEqual(resolveGitHubPluginSource("owner/plugin@v1.2.3", "", "packages/example"), expected);
+  assert.deepEqual(resolveGitHubPluginSource("https://github.com/owner/plugin/tree/v1.2.3/packages/example"), expected);
+  assert.deepEqual(resolveGitHubPluginSource("https://cdn.jsdelivr.net/gh/owner/plugin@v1.2.3/packages/example/package.json"), expected);
+  assert.deepEqual(resolveGitHubPluginSource("https://github.com/owner/plugin.git", "v1.2.3", "packages/example"), expected);
+  assert.equal(resolveGitHubPluginSource("owner/plugin").ref, "latest");
+  const branch = resolveGitHubPluginSource("https://github.com/owner/plugin/tree/feature/color/packages/example", "feature/color");
+  assert.equal(branch.path, "packages/example");
+  assert.equal(githubPluginBaseUrl(branch), "https://cdn.jsdelivr.net/gh/owner/plugin@feature%2Fcolor/packages/example/");
+  for (const invalid of ["owner", "https://example.com/owner/plugin", "http://github.com/owner/plugin", "owner/..", "javascript:alert(1)"]) assert.throws(() => resolveGitHubPluginSource(invalid));
+  assert.throws(() => resolveGitHubPluginSource("owner/plugin", "main", "../outside"));
+});
+
+test("jsDelivr resolves relative modules, JSON and versioned npm dependencies on demand", async () => {
+  const { JsDelivrPluginResolver, resolveGitHubPluginSource } = await server.ssrLoadModule("/core/plugins/plugin-cdn.ts");
+  const base = "https://cdn.jsdelivr.net/gh/owner/plugin@v1/packages/example/";
+  const files = new Map([
+    [`${base}package.json`, JSON.stringify({ name: "test-plugin", version: "1.0.0", gfxutl: { renderer: "./src/main.ts" }, dependencies: { "tiny-helper": "^1.0.0", "@scope/peer": "~2" } })],
+    [`${base}src/main.ts`, "import {value} from './lib/value'; export default () => value;"],
+    [`${base}src/lib/value.ts`, "export const value = 42;"],
+    [`${base}src/settings.json`, '{"size":2}'],
+    ["https://cdn.jsdelivr.net/npm/tiny-helper@%5E1.0.0/package.json", JSON.stringify({ name: "tiny-helper", version: "1.2.0", exports: { "./browser": { browser: "./dist/browser.js" } } })],
+    ["https://cdn.jsdelivr.net/npm/tiny-helper@1.2.0/dist/browser.js", "export default 7;"],
+    ["https://cdn.jsdelivr.net/npm/@scope/peer@~2/package.json", JSON.stringify({ name: "@scope/peer", version: "2.3.0", exports: { "./*": "./*.mjs" } })],
+    ["https://cdn.jsdelivr.net/npm/@scope/peer@2.3.0/tools.mjs", "export const tools = true;"],
+  ]);
+  const calls = [];
+  const fetcher = async (url, options) => {
+    calls.push(url);
+    assert.equal(options.credentials, "omit");
+    return new Response(files.get(url) ?? "Missing", { status: files.has(url) ? 200 : 404 });
+  };
+  const resolver = new JsDelivrPluginResolver(resolveGitHubPluginSource("owner/plugin", "v1", "packages/example"), { fetch: fetcher });
+  const plugin = await resolver.readPackage();
+  assert.equal(plugin.entry, "src/main.ts");
+  assert.equal(plugin.name, "test-plugin");
+  const entry = await resolver.resolve(plugin.entry);
+  const module = await resolver.resolve("./lib/value", entry);
+  assert.equal(await resolver.load(module), "export const value = 42;");
+  await resolver.resolve("./lib/value", entry);
+  assert.equal(calls.filter((url) => url === module).length, 1);
+  const json = await resolver.resolve("./settings.json", entry);
+  assert.deepEqual(await resolver.load(json), { code: 'export default {"size":2};', moduleType: "js" });
+  const dependency = await resolver.resolve("tiny-helper/browser", entry);
+  assert.equal(dependency, "https://cdn.jsdelivr.net/npm/tiny-helper@1.2.0/dist/browser.js");
+  assert.equal(await resolver.load(dependency), "export default 7;");
+  assert.equal(await resolver.resolve("@scope/peer/tools", entry), "https://cdn.jsdelivr.net/npm/@scope/peer@2.3.0/tools.mjs");
+  await assert.rejects(resolver.resolve("undeclared", entry), /package.json/);
+  await assert.rejects(resolver.resolve("../../outside.js", entry), /パッケージ外/);
+  assert.equal(await resolver.load("https://example.com/unknown.js"), null);
+  assert.ok(calls.every((url) => url.startsWith("https://cdn.jsdelivr.net/")));
+});
+
+test("jsDelivr plugin loading reports missing, oversized and canceled downloads", async () => {
+  const { readGitHubRendererPluginPackage, resolveGitHubPluginSource } = await server.ssrLoadModule("/core/plugins/plugin-cdn.ts");
+  const source = resolveGitHubPluginSource("owner/plugin", "main");
+  await assert.rejects(readGitHubRendererPluginPackage(source, { fetch: async () => new Response("Missing", { status: 404 }) }), /package.json/);
+  await assert.rejects(readGitHubRendererPluginPackage(source, { fetch: async () => new Response("Failure", { status: 503 }) }), /HTTP 503/);
+  await assert.rejects(readGitHubRendererPluginPackage(source, { fetch: async () => new Response("x".repeat(4 * 1024 * 1024 + 1)) }), /4 MiB/);
+  const abort = new AbortController();
+  abort.abort();
+  let fetched = false;
+  await assert.rejects(readGitHubRendererPluginPackage(source, { signal: abort.signal, fetch: async () => { fetched = true; return new Response("{}"); } }), { name: "AbortError" });
+  assert.equal(fetched, false);
+});
+
+test("GitHub plugins bundle through jsDelivr, reload after project restore and cancel on removal", async () => {
+  const { controller } = await previewController();
+  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule("/core/project/project-document.ts");
+  const originalFetch = globalThis.fetch;
+  const base = "https://cdn.jsdelivr.net/gh/owner/plugin@v1/";
+  const files = new Map([
+    [`${base}package.json`, JSON.stringify({ name: "remote-example", version: "1.0.0", gfxutl: { renderer: "index.ts" }, dependencies: { "math-helper": "^1" } })],
+    [`${base}index.ts`, "import {add} from 'math-helper'; import settings from './settings.json'; export default () => add(settings.value, 2);"],
+    [`${base}settings.json`, '{"value":40}'],
+    ["https://cdn.jsdelivr.net/npm/math-helper@%5E1/package.json", JSON.stringify({ name: "math-helper", version: "1.2.3", module: "index.js" })],
+    ["https://cdn.jsdelivr.net/npm/math-helper@1.2.3/index.js", "export const add = (a, b) => a + b;"],
+  ]);
+  const requests = [];
+  const fetcher = async (url) => {
+    requests.push(url);
+    return new Response(files.get(url) ?? "Missing", { status: files.has(url) ? 200 : 404 });
+  };
+  const bundles = [];
+  controller.engine.loadRendererPlugin = async (bundle) => {
+    bundles.push(bundle);
+    return { id: bundle.id, name: bundle.name, version: bundle.version, entry: bundle.entry, source: bundle.source, moduleCount: bundle.moduleCount, bundleBytes: bundle.code.length, status: "active" };
+  };
+  controller.engine.unloadRendererPlugin = () => {};
+  try {
+    globalThis.fetch = fetcher;
+    assert.equal(await controller.loadGitHubRendererPlugin("owner/plugin", "v1"), true);
+    const plugin = controller.getSnapshot().plugins[0];
+    assert.equal(plugin.status, "active");
+    assert.equal(plugin.source.repository, "owner/plugin");
+    assert.ok(plugin.moduleCount >= 5);
+    assert.equal(new Function(`${bundles[0].code};return __gfxutlPluginExports.default();`)(), 42);
+    const source = controller.getSnapshot();
+    const restored = parseProjectDocument(JSON.stringify(createProjectDocument({ ...source, name: source.projectName })));
+    controller.state = { ...source, plugins: restored.plugins.map((item) => ({ ...item, status: "error" })) };
+    await controller.reloadRendererPlugin(plugin.id);
+    assert.equal(controller.getSnapshot().plugins[0].status, "active");
+    assert.equal(bundles.length, 2);
+    assert.equal(requests.filter((url) => url === `${base}package.json`).length, 2);
+    globalThis.fetch = async () => new Response("Unavailable", { status: 503 });
+    assert.equal(await controller.reloadRendererPlugin(plugin.id), false);
+    assert.equal(controller.getSnapshot().plugins[0].status, "error");
+    assert.match(controller.getSnapshot().plugins[0].error, /HTTP 503/);
+    globalThis.fetch = (_url, options) => new Promise((_resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }));
+    const pending = controller.reloadRendererPlugin(plugin.id);
+    assert.equal(controller.getSnapshot().plugins[0].status, "loading");
+    controller.removeRendererPlugin(plugin.id);
+    assert.equal(await pending, false);
+    controller.engine.receive({ data: { type: "plugin-state", plugin } });
+    assert.equal(controller.getSnapshot().plugins.length, 0);
+    assert.equal(bundles.length, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("the plugin tab loads GitHub sources without directory-picker support and exposes reload", async () => {
+  const { controller } = await previewController();
+  controller.state = { ...controller.getSnapshot(), fileSystemAccess: false, plugins: [] };
+  const calls = [];
+  let finish;
+  controller.loadGitHubRendererPlugin = (...args) => { calls.push(args); return new Promise((resolve) => { finish = resolve; }); };
+  controller.reloadRendererPlugin = async (id) => { calls.push(["reload", id]); };
+  controller.removeRendererPlugin = (id) => { calls.push(["remove", id]); controller.updateRuntime({ plugins: [] }); };
+  globalThis.__gfxutlPluginPanelTestController = controller;
+  const { createServer } = await import("vite");
+  const pluginServer = await createServer({
+    configFile: false, cacheDir: join(cacheDir, "plugin-panel"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
+    plugins: [{ name: "plugin-panel-test-runtime", enforce: "pre", load(id) {
+      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlPluginPanelTestController;";
+    } }],
+  });
+  try {
+    const { PluginPanel } = await pluginServer.ssrLoadModule("/components/plugin-panel.tsx");
+    await render(React.createElement(PluginPanel));
+    const inputs = [...window.document.querySelectorAll(".plugin-github-form input")];
+    const localButton = [...window.document.querySelectorAll(".plugin-panel-intro button")].find((button) => button.textContent.includes("ディレクトリを選択"));
+    assert.equal(localButton.disabled, true);
+    assert.match(window.document.getElementById(localButton.getAttribute("aria-describedby")).textContent, /対応していません/);
+    assert.ok(window.document.querySelector(".plugin-empty"));
+    const options = window.document.querySelector(".plugin-options");
+    assert.equal(options.open, false);
+    await React.act(async () => options.querySelector("summary").click());
+    assert.equal(options.open, true);
+    await inputValue(inputs[0], "owner/plugin");
+    await inputValue(inputs[1], "v1");
+    await inputValue(inputs[2], "packages/example");
+    const form = window.document.querySelector(".plugin-github-form");
+    assert.equal(form.querySelector(".plugin-url-preview a").href, "https://cdn.jsdelivr.net/gh/owner/plugin@v1/packages/example/package.json");
+    let parentContextMenu = false;
+    const onContextMenu = () => { parentContextMenu = true; };
+    window.document.addEventListener("contextmenu", onContextMenu);
+    const contextMenu = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    inputs[0].dispatchEvent(contextMenu);
+    window.document.removeEventListener("contextmenu", onContextMenu);
+    assert.equal(contextMenu.defaultPrevented, false);
+    assert.equal(parentContextMenu, false);
+    await React.act(async () => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+    assert.deepEqual(calls, [["owner/plugin", "v1", "packages/example"]]);
+    assert.equal(form.querySelector('button[type="submit"]').disabled, true);
+    assert.equal(form.getAttribute("aria-busy"), "true");
+    await React.act(async () => finish(true));
+    assert.equal(form.querySelector('button[type="submit"]').disabled, false);
+    assert.match(form.querySelector('[role="status"]').textContent, /追加しました/);
+    await inputValue(inputs[0], "https://example.com/owner/plugin");
+    await React.act(async () => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+    assert.ok(form.querySelector('[role="alert"]'));
+    assert.equal(calls.length, 1);
+    await inputValue(inputs[0], "owner/plugin");
+    assert.equal(form.querySelector('[role="alert"]'), null);
+    const plugin = { id: "github:owner/plugin@v1/packages/example", name: "Remote", entry: "index.js", status: "active", moduleCount: 2, bundleBytes: 2 * 1024 * 1024, source: { kind: "github", repository: "owner/plugin", ref: "v1", path: "packages/example" } };
+    await React.act(async () => controller.updateRuntime({ plugins: [plugin] }));
+    assert.equal(window.document.querySelector(".plugin-empty"), null);
+    assert.equal(window.document.querySelector(".plugin-source").textContent, "owner/plugin@v1/packages/example");
+    assert.match(window.document.querySelector(".plugin-card-meta").textContent, /2 モジュール2.0 MiB/);
+    await React.act(async () => window.document.querySelector(".plugin-card-actions button").click());
+    assert.deepEqual(calls.at(-1), ["reload", plugin.id]);
+    await React.act(async () => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+    await React.act(async () => { controller.updateRuntime({ plugins: [{ ...plugin, status: "error", error: "HTTP 503" }] }); finish(false); });
+    assert.match(form.querySelector('[role="alert"]').textContent, /HTTP 503/);
+    assert.match(window.document.querySelector(".plugin-card-actions button").textContent, /再試行/);
+    await React.act(async () => controller.updateRuntime({ plugins: [{ ...plugin, status: "loading" }] }));
+    assert.equal(window.document.querySelector(".plugin-card").getAttribute("aria-busy"), "true");
+    assert.equal(window.document.querySelector(".plugin-card-actions button").disabled, true);
+    assert.match(window.document.querySelector(".plugin-status").textContent, /取得中/);
+    await React.act(async () => window.document.querySelector('.plugin-card-actions button[aria-label$="キャンセル"]').click());
+    assert.deepEqual(calls.at(-1), ["remove", plugin.id]);
+    assert.ok(window.document.querySelector(".plugin-empty"));
+  } finally {
+    await render(null);
+    await pluginServer.close();
+    delete globalThis.__gfxutlPluginPanelTestController;
+  }
+});
 
 test("timeline bars keep the same height at every zoom and group ranges stay resizable", async () => {
   const { controller } = await previewController();

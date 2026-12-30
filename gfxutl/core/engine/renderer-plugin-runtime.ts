@@ -54,6 +54,7 @@ export class RendererPluginRuntime {
       entry: source.entry,
       status: "bundling",
       moduleCount: source.moduleCount,
+      source: source.source,
     };
     this.host.state(baseInfo);
     try {

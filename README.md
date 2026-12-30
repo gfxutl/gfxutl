@@ -118,6 +118,31 @@ RAMプレビューは既定で有効、初期容量は128 MiBです。設定画�
 
 UIスレッドはグラフが要求したファイルを `File.stream()` のTransferable `ReadableStream` として渡し、Renderer WorkerはRAMプレビューとは独立した固定128 MiBの「メディアバッファ」へファイル単位で格納します。メディアバッファは圧縮バイト列だけでなく、MediaBunnyの入力／sink、画像テクスチャ、glTFシーン、タイムライン用のThree.jsメッシュまで生成して同じアセットエントリで所有します。レンダー中にディスクを細かな範囲で再読込せず、容量超過時はグラフ上の優先度とLRUに従ってデータと対応するGPU・デコーダー資源を一緒に破棄し、再び必要になった時だけ新しいストリームで再ロードします。
 
+## レンダラープラグイン
+
+メディアペインの「プラグイン」タブでは、公開GitHubリポジトリからjsDelivr経由でプラグインを追加できます。`owner/repository` またはGitHub URLを入力し、必要に応じてブランチ・タグ・コミットと、`package.json` のあるサブディレクトリを指定してください。リビジョン省略時は最新リリース、リリースがなければ既定ブランチを使います。タグやコミットを指定すると読み込む版を固定できます。
+
+パッケージは既存のレンダラープラグイン形式に対応し、`package.json` の `gfxutl.renderer`、`exports`、`browser`、`module`、`main` からエントリーポイントを決定します。相対import、JavaScript／TypeScript／JSON、および宣言されたnpm依存パッケージを必要に応じて取得し、実行前に1つのバンドルにまとめます。描画Workerからの外部通信制限は維持します。
+
+```json
+{
+  "name": "my-gfxutl-plugin",
+  "version": "1.0.0",
+  "type": "module",
+  "gfxutl": { "renderer": "./index.js" }
+}
+```
+
+```js
+export default {
+  activate(api) {
+    api.log("Plugin loaded");
+  }
+};
+```
+
+追加したGitHubプラグインは読み込み元をプロジェクトへ保存し、「再読込」で同じ指定から取得できます。ローカルディレクトリからの追加も引き続き利用できます。読み込み上限は1ファイル4 MiB、合計64 MiB、4096ファイルです。
+
 ## プロジェクト保存
 
 - 編集状態は `.gfxutl` プロジェクトとして保存・読み込み可能
