@@ -35,6 +35,9 @@ export class SequentialSampleCursor<T extends SequentialTimedSample<T>> {
       while (this.lookahead && this.lookahead.timestamp - timestamp <= TIMESTAMP_EPSILON) {
         this.current?.close();
         this.current = this.lookahead;
+        // Transfer ownership before awaiting: if decoding rejects, close()
+        // must not release the same sample as both current and lookahead.
+        this.lookahead = null;
         this.lookahead = await this.readNext();
       }
       return this.current?.clone() ?? null;

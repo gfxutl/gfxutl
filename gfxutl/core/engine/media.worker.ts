@@ -6,7 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BufferTarget, CanvasSource, CmafOutputFormat, Input, MovOutputFormat, Mp4OutputFormat, Output, type VideoSample, VideoSampleSink, WebMOutputFormat } from "mediabunny";
+import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BufferTarget, CanvasSource, CmafOutputFormat, Input, MovOutputFormat, Mp4OutputFormat, Output, Quality, type VideoSample, VideoSampleSink, WebMOutputFormat } from "mediabunny";
 import type { AudioProcessingSpec, CameraHandleKind, ClipEffect, ClipKeyframe, EngineRequest, EngineResponse, FilterRegion, MediaFileSource, PreviewPickResult, PreviewView, RenderClip, RenderFilter, SceneKeyframe, SceneObjectSpec, SceneSettings, SvgAssetSpec, TimelinePatch, TimelineSnapshot, TransformHandleKind } from "../protocol/engine-protocol";
 import { RamPreviewCache } from "./ram-preview-cache";
 import { createRenderPipeline, renderPipelineSettingsSignature, shadowTypeFrom, ThreeRendererCore, toneMappingFrom } from "./three-renderer-core";
@@ -871,7 +871,14 @@ async function decodeVideoSurfaceSample(surface: VideoSurface, runtime: MediaRun
   return surface.playbackCursor.sampleAt(requestedTime);
 }
 
-async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, sequentialPlayback = false) {
+function closeVideoSampleCursors() {
+  for (const surface of videoSurfaces.values()) {
+    surface.playbackCursor?.close();
+    surface.playbackCursor = undefined;
+  }
+}
+
+async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, mode: "seek" | "playback" | "export" = "seek") {
   const retiredFrames: VideoFrame[] = [];
   const samplesToClose: Array<Awaited<ReturnType<VideoSampleSink["getSample"]>>> = [];
   const readyClipIds: Array<{ clipId: string; timestamp: number }> = [];
@@ -893,18 +900,25 @@ async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, sequen
       : Math.max(0, clip.offset);
     if (surface.frame && Math.abs(surface.requestedTime - requestedTime) <= 0.000001) continue;
     const requests = requestsByAsset.get(clip.assetId) ?? [];
-    requests.push({ clip, runtime, surface, requestedTime, sequential: sequentialPlayback && activeIds.has(clip.id) });
+    requests.push({ clip, runtime, surface, requestedTime, sequential: mode !== "seek" && activeIds.has(clip.id) });
     requestsByAsset.set(clip.assetId, requests);
   }
-  const decoded = (await Promise.all([...requestsByAsset.values()].map(async (requests) => {
+  const decoded: Array<{ clip: RenderClip; requestedTime: number; sample: Awaited<ReturnType<VideoSampleSink["getSample"]>> }> = [];
+  const results = await Promise.allSettled([...requestsByAsset.values()].map(async (requests) => {
     requests.sort((left, right) => Number(activeIds.has(right.clip.id)) - Number(activeIds.has(left.clip.id)));
-    const results: Array<{ clip: RenderClip; requestedTime: number; sample: Awaited<ReturnType<VideoSampleSink["getSample"]>> }> = [];
     for (const request of requests) {
-      const sample = await decodeVideoSurfaceSample(request.surface, request.runtime, request.requestedTime, request.sequential).catch(() => null);
-      results.push({ clip: request.clip, requestedTime: request.requestedTime, sample });
+      const sample = await decodeVideoSurfaceSample(request.surface, request.runtime, request.requestedTime, request.sequential).catch((error) => {
+        if (mode === "export") throw error;
+        return null;
+      });
+      decoded.push({ clip: request.clip, requestedTime: request.requestedTime, sample });
     }
-    return results;
-  }))).flat();
+  }));
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure?.status === "rejected") {
+    for (const { sample } of decoded) sample?.close();
+    throw failure.reason;
+  }
   for (const { clip, requestedTime, sample } of decoded) {
     if (!sample) continue;
     samplesToClose.push(sample);
@@ -2002,7 +2016,7 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
   updateImageSurfaces(frame);
   updateModelSurfaces(time, frame);
   updateParticleSurfaces(time, frame);
-  const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(time, frame, playbackActive);
+  const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(time, frame, playbackActive ? "playback" : "seek");
   applyTimelineHierarchy(frame.activeClips);
   reportActiveSceneObjectCount();
   transformHandles?.sync(
@@ -2911,26 +2925,34 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
   const output = new Output({ format, target, ...(initTarget ? { initTarget } : {}) });
   const source = new CanvasSource(exportCanvas, {
     codec: message.settings.videoCodec,
-    bitrate: Math.max(250_000, Math.min(100_000_000, message.settings.bitrate)),
+    quality: new Quality({ bitrate: Math.max(250_000, Math.min(100_000_000, message.settings.bitrate)) }),
     keyFrameInterval: 2,
     hardwareAcceleration: "no-preference",
+    latencyMode: "quality",
   });
-  output.addVideoTrack(source, { maximumPacketCount: totalFrames });
+  output.addVideoTrack(source, { frameRate: fps, maximumPacketCount: totalFrames });
   const audioSource = message.settings.audioCodec === "none" || !exportHasAudio(message, duration) ? null : new AudioSampleSource({
     codec: message.settings.audioCodec,
-    bitrate: Math.max(32_000, Math.min(512_000, message.settings.audioBitrate)),
+    quality: new Quality({ bitrate: Math.max(32_000, Math.min(512_000, message.settings.audioBitrate)) }),
     transform: { numberOfChannels: message.audioChannels === "mono" ? 1 : 2, sampleRate: 48_000 },
   });
   if (audioSource) output.addAudioTrack(audioSource);
 
   let audioPromise: Promise<void> | null = null;
   try {
+    // Export must start its own sequential decode session, independent of the
+    // preview playhead. Re-seeking from a key frame for every output frame also
+    // repeatedly creates and tears down decoders for the same GOP.
+    closeVideoSampleCursors();
     await output.start();
     audioPromise = audioSource ? encodeExportAudio(audioSource, message, duration) : null;
+    // Observe failures immediately while video is being encoded. The original
+    // promise is still awaited below so an audio failure fails the export.
+    void audioPromise?.catch(() => undefined);
     const frameDuration = 1 / fps;
     for (let frame = 0; frame < totalFrames; frame++) {
       if (canceledExports.has(message.requestId)) throw new DOMException("Export canceled", "AbortError");
-      const time = frame * frameDuration;
+      const time = frame / fps;
       const timelineTime = message.settings.startTime + time;
       const frameSettings = evaluateSceneSettingsAtTime(message.sceneSettings, timelineTime);
       graphics.applySettings(frameSettings);
@@ -2950,20 +2972,25 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
       updateImageSurfaces(frameIndex);
       updateModelSurfaces(timelineTime, frameIndex);
       updateParticleSurfaces(timelineTime, frameIndex, exportRenderer);
-      const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(timelineTime, frameIndex);
-      applyTimelineHierarchy(frameIndex.activeClips);
-      await pluginRuntime.runFrame({ time: timelineTime, fps, mode: "export" }, { renderer: exportRenderer, scene: graphics.scene, camera: exportCamera });
-      graphics.renderCamera(exportRenderer, exportCamera, () => {
-        if (exportPipeline) exportPipeline.render();
-        else exportRenderer.render(graphics!.scene, exportCamera);
-      });
-      retiredFrames.forEach((retired) => retired.close());
-      samplesToClose.forEach((sample) => sample?.close());
+      const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(timelineTime, frameIndex, "export");
+      try {
+        applyTimelineHierarchy(frameIndex.activeClips);
+        await pluginRuntime.runFrame({ time: timelineTime, fps, mode: "export" }, { renderer: exportRenderer, scene: graphics.scene, camera: exportCamera });
+        graphics.renderCamera(exportRenderer, exportCamera, () => {
+          if (exportPipeline) exportPipeline.render();
+          else exportRenderer.render(graphics!.scene, exportCamera);
+        });
+        // Keep decoded resources alive until the canvas has been captured and
+        // accepted by the encoder, including while it applies backpressure.
+        await source.add(time, frameDuration, { keyFrame: frame % Math.max(1, Math.round(fps * 2)) === 0 });
+      } finally {
+        retiredFrames.forEach((retired) => retired.close());
+        samplesToClose.forEach((sample) => sample?.close());
+      }
       for (const ready of readyClipIds) {
         reportedVideoClips.add(ready.clipId);
         send({ type: "video-frame-ready", ...ready });
       }
-      await source.add(time, frameDuration, { keyFrame: frame % Math.max(1, Math.round(fps * 2)) === 0 });
       if (frame % Math.max(1, Math.round(fps / 4)) === 0 || frame === totalFrames - 1) {
         send({ type: "export-progress", requestId: message.requestId, progress: (frame + 1) / totalFrames });
       }
@@ -2978,8 +3005,9 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
     const initBuffer = initTarget?.buffer ?? undefined;
     send({ type: "export-complete", requestId: message.requestId, buffer, mimeType, ...(initBuffer ? { initBuffer } : {}) }, initBuffer ? [buffer, initBuffer] : [buffer]);
   } catch (error) {
-    await audioPromise?.catch(() => undefined);
+    // Cancel first to release any backpressure blocking the other track.
     if (output.state === "started") await output.cancel();
+    await audioPromise?.catch(() => undefined);
     if ((error as DOMException).name === "AbortError" || canceledExports.has(message.requestId)) {
       send({ type: "export-canceled", requestId: message.requestId });
       return;
@@ -2987,6 +3015,7 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
     throw error;
   } finally {
     canceledExports.delete(message.requestId);
+    closeVideoSampleCursors();
     exportPipeline?.dispose();
     await exportRenderer.dispose();
     graphics.applySettings(sceneSettings);
