@@ -11,7 +11,7 @@ import {
   VideoClip16Regular,
 } from "@fluentui/react-icons";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { AUDIO_WAVEFORM_VERSION, clampTimelineVerticalZoom, clampTimelineZoom, clipWaveformPeaks, findTimelinePlayheadAlignment, MIN_GROUP_HEIGHT, shallowEqual, timelineClipHeight, timelineGroupDescendants, useEditor } from "../core/interface";
+import { AUDIO_WAVEFORM_VERSION, clampTimelineVerticalZoom, clampTimelineZoom, clipWaveformPeaks, findTimelinePlayheadAlignment, MIN_GROUP_HEIGHT, shallowEqual, timelineClipHeight, timelineGroupHeight, timelineGroupDescendants, useEditor } from "../core/interface";
 import type { MediaAsset, SceneKeyframe, TimelineClip } from "../core/interface";
 import { useI18n } from "../core/i18n";
 import { constrainTimelineDrag, resolveTimelineDragAxis, type TimelineDragAxis } from "../core/interface/timeline-drag";
@@ -118,7 +118,7 @@ export function TimelinePanel() {
       void controller.getMediaThumbnail(asset.id).catch(() => undefined);
     }
   }, [controller, state.assets, state.clips]);
-  const logicalWorkspaceHeight = useMemo(() => Math.max(...state.clips.map((clip) => clip.y + timelineClipHeight(clip) + 48), MIN_WORKSPACE_HEIGHT), [state.clips]);
+  const logicalWorkspaceHeight = useMemo(() => Math.max(...state.clips.map((clip) => clip.y + (clip.kind === "group" ? timelineGroupHeight(clip) : timelineClipHeight(clip)) + 48), MIN_WORKSPACE_HEIGHT), [state.clips]);
   const workspaceHeight = Math.max(MIN_WORKSPACE_HEIGHT, logicalWorkspaceHeight * state.timelineVerticalZoom);
   const nestingDepths = useMemo(() => timelineNestingDepths(state.clips), [state.clips]);
   const orderedClips = useMemo(() => [...state.clips].sort((a, b) => {
@@ -780,7 +780,7 @@ const Clip = memo(function Clip({ clip, asset, waveformPeaks, pxPerSecond, verti
     const originalStart = clip.start;
     const originalEnd = clip.start + clip.duration;
     const originalTop = clip.y;
-    const originalBottom = clip.y + timelineClipHeight(clip);
+    const originalBottom = clip.y + timelineGroupHeight(clip);
     const minimumDuration = 1 / fps;
     setResizing(true);
     const move = (pointer: PointerEvent) => {
@@ -902,7 +902,9 @@ const Clip = memo(function Clip({ clip, asset, waveformPeaks, pxPerSecond, verti
       {clip.kind === "audio" && <div className="waveform" data-waveform-source={waveformPeaks?.length ? "media" : "pending"}>{displayedWaveformPeaks.map((peak, i) => <i key={i} style={{ height: `${Math.max(4, Math.min(100, peak * 100))}%` }} />)}</div>}
       {verticallyVisible && clip.kind === "video" && asset && (asset.kind === "video" || asset.kind === "image") && <TimelineMediaStrip asset={asset} clip={clip} width={clipWidth} height={clipHeight} pxPerSecond={pxPerSecond} fps={fps} viewport={timelineViewport} controller={controller} />}
       {selected && !clip.locked && durationResizable && clip.kind !== "group" && <><i className="clip-trim-handle trim-start" title={t("左端をドラッグして長さを変更")} onPointerDown={(event) => beginResize("start", event)} /><i className="clip-trim-handle trim-end" title={t("右端をドラッグして長さを変更")} onPointerDown={(event) => beginResize("end", event)} /></>}
-      {selected && !clip.locked && clip.kind === "group" && (["n", "s", "e", "w", "ne", "nw", "se", "sw"] as GroupResizeEdge[]).map((edge) => <i key={edge} className={`group-resize-handle group-resize-${edge}`} data-resize-edge={edge} title={t("グループ境界を伸縮")} onPointerDown={(event) => beginGroupResize(edge, event)} />)}
+      {selected && clip.kind === "group" && <span className="timeline-group-bounds" style={{ height: timelineGroupHeight(clip) * verticalZoom }}>
+        {!clip.locked && (["n", "s", "e", "w", "ne", "nw", "se", "sw"] as GroupResizeEdge[]).map((edge) => <i key={edge} className={`group-resize-handle group-resize-${edge}`} data-resize-edge={edge} title={t("グループ境界を伸縮")} onPointerDown={(event) => beginGroupResize(edge, event)} />)}
+      </span>}
     </button>
   );
 }, (previous, next) => previous.clip === next.clip

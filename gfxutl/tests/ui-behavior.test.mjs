@@ -104,6 +104,46 @@ async function previewController() {
   return { controller, clip, messages, renders };
 }
 
+test("timeline bars keep the same height at every zoom and group ranges stay resizable", async () => {
+  const { controller } = await previewController();
+  const clips = ["group", "video", "audio", "title", "title", "object", "filter"].map((kind, index) => ({
+    id: `uniform-${index}`, kind, name: kind, start: kind === "group" ? 0 : 1, duration: kind === "group" ? 20 : 2,
+    offset: 0, y: 20 + index * 40, color: "#8899aa", groupHeight: kind === "group" ? 300 : undefined,
+    textMode: kind === "title" ? index === 3 ? "2d" : "3d" : undefined, groupId: index ? "uniform-0" : undefined,
+  }));
+  controller.state = { ...controller.getSnapshot(), clips, selectedClipId: clips[0].id, selectedClipIds: [clips[0].id], timelineVerticalZoom: 1 };
+  globalThis.__gfxutlTimelineTestController = controller;
+  const { createServer } = await import("vite");
+  const timelineServer = await createServer({
+    configFile: false, cacheDir: join(cacheDir, "uniform-timeline"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
+    plugins: [{ name: "timeline-test-runtime", enforce: "pre", load(id) {
+      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlTimelineTestController;";
+    } }],
+  });
+  try {
+    const { TimelinePanel } = await timelineServer.ssrLoadModule("/components/timeline-panel.tsx");
+    await render(React.createElement(TimelinePanel));
+    for (const zoom of [1, 0.5, 2]) {
+      await React.act(async () => controller.setTimelineVerticalZoom(zoom));
+      const bars = [...window.document.querySelectorAll(".timeline-clip")];
+      assert.equal(bars.length, clips.length);
+      assert.ok(bars.every((bar) => bar.dataset.height === "32" && bar.style.height === `${32 * zoom}px`));
+      const bounds = window.document.querySelector(".timeline-group-bounds");
+      assert.equal(bounds.style.height, `${300 * zoom}px`);
+      assert.equal(bounds.querySelectorAll(".group-resize-handle").length, 8);
+    }
+    await React.act(async () => controller.resizeTimelineGroup(clips[0].id, 0, 20, 20, 400));
+    assert.equal(window.document.querySelector(".timeline-group-bounds").style.height, "800px");
+    assert.equal(window.document.querySelector(".clip-group").style.height, "64px");
+    assert.ok(controller.getSnapshot().clips.slice(1).every((clip) => clip.groupId === clips[0].id));
+  } finally {
+    await render(null);
+    await timelineServer.close();
+    delete globalThis.__gfxutlTimelineTestController;
+  }
+});
+
 test("Space toggles playback after focusing other panels without activating their controls", async () => {
   const { controller } = await previewController();
   let toggles = 0;

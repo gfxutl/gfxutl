@@ -101,6 +101,33 @@ test("timeline object double-click times clamp and snap to frame boundaries", as
   });
 });
 
+test("all timeline bars share one height while groups retain their membership range", async () => {
+  const { TIMELINE_CLIP_HEIGHT, timelineClipHeight, timelineGroupHeight, timelineRect, assignTimelineGroups, hasGroupBoundaryCrossing, placeTimelineClip, expandGroupToValidBoundary } = await importTypeScript("../core/interface/timeline-groups.ts");
+  const base = { name: "Object", start: 0, duration: 10, offset: 0, y: 20, color: "#ffffff" };
+  for (const kind of ["video", "audio", "title", "object", "filter", "group"]) {
+    for (const groupHeight of [undefined, 52, 156, 500]) {
+      assert.equal(timelineClipHeight({ ...base, id: kind, kind, groupHeight }), TIMELINE_CLIP_HEIGHT);
+    }
+  }
+  const group = { ...base, id: "outer", kind: "group", groupHeight: 156 };
+  const nested = { ...base, id: "inner", kind: "group", start: 1, duration: 6, y: 60, groupHeight: 80 };
+  const title = { ...base, id: "title", kind: "title", textMode: "2d", start: 2, duration: 2, y: 90 };
+  const clips = assignTimelineGroups([group, nested, title]);
+  assert.equal(timelineGroupHeight(group), 156);
+  assert.equal(timelineRect(group).bottom, 176);
+  assert.equal(timelineRect(title).bottom, 122);
+  assert.equal(clips[1].groupId, "outer");
+  assert.equal(clips[2].groupId, "inner");
+  assert.equal(hasGroupBoundaryCrossing(clips), false);
+  const placed = placeTimelineClip(clips, { ...title, id: "new-title", y: 135 });
+  assert.equal(placed.y, 140);
+  assert.equal(placed.groupId, "outer");
+  assert.equal(hasGroupBoundaryCrossing([...clips, placed]), false);
+  const expanded = expandGroupToValidBoundary([{ ...title, y: 170 }], group);
+  assert.equal(timelineRect(expanded).bottom, 202);
+  assert.equal(timelineClipHeight(expanded), TIMELINE_CLIP_HEIGHT);
+});
+
 test("non-media timeline object keyframes scale proportionally with duration", async () => {
   const { scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } = await importTypeScript("../core/interface/timeline-keyframe.ts");
   const keyframes = [

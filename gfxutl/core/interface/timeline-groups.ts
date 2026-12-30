@@ -1,7 +1,6 @@
 import type { TimelineClip } from "./types";
 
-export const TITLE_CLIP_HEIGHT = 24;
-export const MEDIA_CLIP_HEIGHT = 32;
+export const TIMELINE_CLIP_HEIGHT = 32;
 export const MIN_GROUP_HEIGHT = 52;
 const TIME_PIXEL_SCALE = 26;
 const EPSILON = 1e-6;
@@ -13,9 +12,13 @@ export interface TimelineRect {
   bottom: number;
 }
 
-export function timelineClipHeight(clip: TimelineClip) {
-  if (clip.kind === "group") return Math.max(MIN_GROUP_HEIGHT, clip.groupHeight ?? 156);
-  return clip.kind === "title" ? TITLE_CLIP_HEIGHT : MEDIA_CLIP_HEIGHT;
+export function timelineClipHeight(_clip: TimelineClip) {
+  return TIMELINE_CLIP_HEIGHT;
+}
+
+/** Group membership uses its full range independently of the fixed-height bar. */
+export function timelineGroupHeight(clip: TimelineClip) {
+  return Math.max(MIN_GROUP_HEIGHT, clip.groupHeight ?? 156);
 }
 
 export function timelineRect(clip: TimelineClip): TimelineRect {
@@ -23,7 +26,7 @@ export function timelineRect(clip: TimelineClip): TimelineRect {
     left: clip.start,
     right: clip.start + clip.duration,
     top: clip.y,
-    bottom: clip.y + timelineClipHeight(clip),
+    bottom: clip.y + (clip.kind === "group" ? timelineGroupHeight(clip) : timelineClipHeight(clip)),
   };
 }
 
@@ -102,12 +105,12 @@ export function placeTimelineClip(clips: readonly TimelineClip[], source: Timeli
       const clipRect = timelineRect(clip);
       if (!rectsOverlap(groupRect, clipRect) || rectContains(groupRect, clipRect)) continue;
       const width = clip.duration;
-      const height = timelineClipHeight(clip);
+      const height = clipRect.bottom - clipRect.top;
       const centerX = (clipRect.left + clipRect.right) / 2;
       const centerY = (clipRect.top + clipRect.bottom) / 2;
       if (centerX >= groupRect.left && centerX <= groupRect.right
         && centerY >= groupRect.top && centerY <= groupRect.bottom
-        && width <= group.duration + EPSILON && height <= timelineClipHeight(group) + EPSILON) {
+        && width <= group.duration + EPSILON && height <= groupRect.bottom - groupRect.top + EPSILON) {
         clip = {
           ...clip,
           start: clamp(clip.start, groupRect.left, groupRect.right - width),
