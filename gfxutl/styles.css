@@ -123,11 +123,6 @@ svg { width: 16px; height: 16px; }
 .media-toolbar .media-view-toggle svg { width: 10px; height: 10px; color: #686d72; }
 .media-toolbar .media-view-toggle i { position: relative; width: 15px; height: 8px; flex: none; border-radius: 5px; background: #3a3e43; }
 .media-toolbar .media-view-toggle i::after { content: ""; position: absolute; top: 1px; left: 1px; width: 6px; height: 6px; border-radius: 50%; background: #d8dadc; transition: transform .14s ease; }
-.record-button .record-dot { width: 12px; height: 12px; border-radius: 50%; background: #ed3f43; box-shadow: 0 0 0 1px #ff757966, 0 0 8px #d3232a33; }
-.record-button:hover .record-dot { background: #ff5054; }
-.record-button.recording { color: #fff; background: #a42429; border-color: #d7484e; animation: recording-button-pulse 1.8s ease-in-out infinite; }
-.record-button.recording:hover { background: #bd2c32; }
-@keyframes recording-button-pulse { 50% { box-shadow: 0 0 0 3px #e13e441c; } }
 .media-toolbar .media-view-toggle[aria-checked="true"] i::after { transform: translateX(7px); }
 .media-toolbar .media-view-toggle[aria-checked="false"] svg:first-child,
 .media-toolbar .media-view-toggle[aria-checked="true"] svg:last-child { color: #f0f1f2; }
@@ -315,30 +310,59 @@ svg { width: 16px; height: 16px; }
 .preview-stage.camera-handle-hover { cursor: pointer; }
 .preview-stage.camera-handle-dragging { cursor: grabbing; }
 .audio-waveform-editor { min-width: 0; min-height: 0; overflow: auto; background: #0b0d0e; color: #cfd2d3; scrollbar-color: #3c4145 transparent; }
-.audio-recording-panel { display: none; min-width: 0; min-height: 0; place-items: center; overflow: auto; padding: 24px; background: radial-gradient(circle at 50% 42%, #171b1d, #090b0c 68%); }
-.audio-recording-panel.active { display: grid; }
-.audio-recording-card { width: min(460px, 100%); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 15px 13px; padding: 24px; border: 1px solid #30353a; border-radius: 10px; background: #121517; box-shadow: 0 18px 48px #0008; }
-.audio-recording-mark { width: 48px; height: 48px; display: grid; place-items: center; grid-row: span 2; border: 1px solid #3a3f43; border-radius: 50%; background: #1c2023; color: #a9afb2; }
-.audio-recording-mark svg { width: 21px; height: 21px; }
-.audio-recording-mark.live { border-color: #a7373c; background: #351719; color: #ff686d; box-shadow: 0 0 0 5px #e13e440c, 0 0 22px #d92d3440; animation: audio-recording-pulse 1.5s ease-in-out infinite; }
-@keyframes audio-recording-pulse { 50% { transform: scale(.94); opacity: .8; } }
-.audio-recording-heading { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.audio-recording-heading strong { color: #eceeef; font-size: 13px; }
-.audio-recording-heading span { color: #777e82; font-size: 9px; }
-.audio-recording-card > time { color: #e5e7e8; font: 500 15px "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
-.audio-input-meter { height: 5px; grid-column: 2 / 4; overflow: hidden; border-radius: 3px; background: #292e31; }
-.audio-input-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #62a88c 0 74%, #e6b45f 88%, #e45257); transition: width .08s linear; }
-.audio-recording-actions { grid-column: 1 / 4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
-.audio-recording-actions button { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; border: 1px solid #3b4145; border-radius: 5px; background: #202427; color: #d9dcdd; font-size: 9px; cursor: pointer; }
-.audio-recording-actions button:hover { border-color: #646b70; background: #292e31; }
-.audio-recording-actions button:disabled { opacity: .45; cursor: default; }
-.audio-recording-actions button svg { width: 12px; height: 12px; }
-.audio-recording-actions .audio-record-start svg { color: #f14f54; }
-.audio-recording-actions .audio-record-stop { border-color: #b83a40; background: #9d262b; color: #fff; }
-.audio-recording-actions audio { min-width: 180px; height: 30px; flex: 1; color-scheme: dark; }
-.audio-recording-ready, .audio-recording-error { grid-column: 1 / 4; display: flex; align-items: center; gap: 6px; color: #79a993; font-size: 9px; }
-.audio-recording-ready svg { width: 11px; height: 11px; }
-.audio-recording-error { color: #e06a6e; }
+/* Unified recording controls remain mounted when another media tab is active. */
+.media-panel > .panel-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.media-panel > .panel-tabs .fui-Tab { flex-shrink: 0; }
+.recording-tab-dot { display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: #ed5158; box-shadow: 0 0 5px #ed515866; }
+.recording-panel { height: calc(100% - var(--pane-tab-h)); overflow-y: auto; padding: 12px 10px 0; background: var(--panel-low); scrollbar-color: #3c4145 transparent; }
+.recording-panel[hidden] { display: none; }
+.recording-loading { padding: 16px 10px; color: var(--dim); font-size: 10px; }
+.recording-heading { display: flex; justify-content: space-between; align-items: center; color: #e6e8ea; font-size: 12px; }
+.recording-heading > span { padding: 2px 5px; border: 1px solid var(--line); border-radius: 3px; color: #979da2; font-size: 9px; }
+.recording-description, .recording-note { margin: 7px 0; color: #858c91; font-size: 9px; line-height: 1.6; overflow-wrap: anywhere; }
+.recording-status { display: flex; align-items: center; gap: 7px; padding: 10px 0; color: #a3a9ae; font-size: 10px; }
+.recording-status .record-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #596168; }
+.recording-status.live { color: #f08085; }
+.recording-status.live .record-dot { background: #f04e56; box-shadow: 0 0 9px #e13e4455; }
+.recording-status time { margin-left: auto; font: 500 14px "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; color: #d9dde0; }
+.recording-preview { display: block; width: 100%; max-height: 150px; border: 1px solid var(--line); border-radius: 4px; background: #080a0c; object-fit: contain; }
+.recording-meter { height: 5px; margin: 4px 0 8px; overflow: hidden; border-radius: 3px; background: #292e31; }
+.recording-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #62a88c 0 74%, #e6b45f 88%, #e45257); transition: width .08s linear; }
+.recording-capture { color: #8eaaa0; font: 9px "IBM Plex Mono", monospace; line-height: 1.6; }
+.recording-fields, .recording-group, .recording-microphone { min-width: 0; margin: 0; padding: 0; border: 0; }
+.recording-fields:disabled { opacity: .72; }
+.recording-group:disabled, .recording-microphone:disabled { opacity: .45; }
+.recording-group { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.recording-group > h3, .recording-group > legend { margin: 0 0 7px; padding: 0; color: #b0b5ba; font-size: 10px; font-weight: 600; }
+fieldset.recording-group { padding-top: 8px; margin-top: 12px; }
+.recording-group .ui-checkbox { width: 100%; min-height: 28px; font-size: 10px; }
+.recording-group .ui-checkbox label { display: inline-flex; align-items: center; gap: 5px; }
+.recording-group .ui-checkbox label svg { width: 13px; height: 13px; }
+.recording-field { display: grid; grid-template-columns: minmax(66px, .8fr) minmax(0, 1.2fr); align-items: center; gap: 6px; min-height: 33px; color: #949ba1; font-size: 9px; }
+.recording-field > span:first-child { overflow-wrap: anywhere; }
+.recording-field .ui-input, .recording-field .ui-select, .recording-dimensions .ui-input, .recording-microphone > .ui-select { min-width: 0; width: 100%; height: 26px; }
+.recording-dimensions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 6px; margin: 4px 0; font-size: 10px; color: #747c83; }
+.recording-unit { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.recording-unit > .ui-input { flex: 1; width: 0; }
+.recording-unit > small { flex: none; min-width: 24px; color: #7b848d; font-size: 9px; }
+.recording-presets { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0; }
+.recording-presets .ui-button { min-width: 30px; height: 23px; padding: 0 5px; font-size: 9px; }
+.recording-presets .active { color: #fff; background: #33383d; }
+.recording-microphone { padding: 10px 0 0; margin-top: 8px; border-top: 1px solid var(--line); }
+.recording-microphone > legend { padding: 0 5px 0 0; color: #a8afb5; font-size: 9px; }
+.recording-microphone > .ui-button { height: 24px; margin-top: 5px; font-size: 9px; }
+.recording-save-location { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 4px; font-size: 9px; color: #8a9299; }
+.recording-save-location > strong { flex: 1; min-width: 55px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c0c6ca; font-weight: 400; }
+.recording-save-location > .ui-button { height: 24px; font-size: 9px; }
+.recording-error { color: #f18b90; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.recording-controls { position: sticky; bottom: 0; z-index: 1; margin: 0 -10px; padding: 8px 10px 12px; border-top: 1px solid var(--line); background: var(--panel-low); }
+.recording-submit { width: 100%; min-height: 33px; justify-content: center; gap: 7px; font-size: 10px; }
+.recording-submit > svg { width: 13px; height: 13px; color: #d64149; }
+.recording-stop { background: #a62930; color: #fff; border-color: #be3a42; }
+.recording-stop:hover { background: #bb3039; }
+.recording-stop > svg { color: #fff; }
+.recording-saved { margin: 10px 0; color: #8fc3aa; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.recording-saved > audio, .recording-saved > video { display: block; width: 100%; margin: 8px 0; max-height: 160px; color-scheme: dark; }
 .gfxtext-editor { display: none; min-width: 0; min-height: 0; grid-template-rows: 42px minmax(0, 1fr); overflow: hidden; background: #0b0d0e; color: #d9dcdd; }
 .gfxtext-editor.active { display: grid; }
 .gfxtext-editor-toolbar { display: flex; align-items: center; gap: 9px; padding: 0 12px; border-bottom: 1px solid #292d30; background: #121517; }

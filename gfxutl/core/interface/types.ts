@@ -231,7 +231,7 @@ export interface EditorState {
   dialog: EditorDialogState | null;
   layout: EditorLayout;
   settings: EditorSettings;
-  leftPanelTab: "media" | "export" | "settings" | "plugins";
+  leftPanelTab: "media" | "recording" | "export" | "settings" | "plugins";
   exportSettings: ExportSettings;
   exportStatus: "idle" | "exporting" | "done" | "error";
   exportProgress: number;

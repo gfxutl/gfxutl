@@ -12,32 +12,31 @@ import {
   Document16Regular as File,
   DocumentAdd16Regular as FileAdd,
   DocumentImage16Regular as FileImage,
-  Desktop16Regular as Desktop,
   Folder16Regular as Folder,
   FolderOpen16Regular as FolderOpen,
   Grid16Regular as Grid2X2,
   HardDrive16Regular as HardDrive,
   Image16Regular as Image,
-  Mic16Regular as Mic,
   Search16Regular as Search,
   SoundWaveCircle16Regular as AudioLines,
-  Stop16Filled as Stop,
   TextFont16Regular as TextFont,
   TextBulletListTree16Regular as ListTree,
   VideoClip16Regular as FileVideo,
 } from "@fluentui/react-icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import type { Output, VideoSampleSource } from "mediabunny";
+import { StreamTarget } from "mediabunny";
 import { shallowEqual, useEditor } from "../core/interface";
 import type { MediaAsset } from "../core/interface";
 import { clearMediaDirectory, loadMediaDirectory, saveMediaDirectory } from "../core/persistence/handle-project-store";
 import { Button } from "./ui/button";
 import { Tooltip } from "./ui/tooltip";
 import { useI18n } from "../core/i18n";
-import { openAudioRecordingTab, SAVE_AUDIO_RECORDING_EVENT, type SaveAudioRecordingDetail } from "../core/interface/recording-events";
+import { recordingFileName, recordingMimeType, type RecordingSettings } from "../core/interface/recording-settings";
+import type { RecordingDestination } from "../core/interface/recording-session";
 import { S3MediaSource, type S3ConnectionSettings } from "../core/interface/s3-media-source";
 import { isBrowserPreviewImageName, isImportImageName, isImportVideoName, SUPPORTED_MEDIA_EXTENSIONS } from "../core/interface/media-format";
 
+const RecordingPanel = lazy(() => import("./recording-panel").then((module) => ({ default: module.RecordingPanel })));
 const ExportPanel = lazy(() => import("./export-panel").then((module) => ({ default: module.ExportPanel })));
 const SettingsPanel = lazy(() => import("./settings-panel").then((module) => ({ default: module.SettingsPanel })));
 const PluginPanel = lazy(() => import("./plugin-panel").then((module) => ({ default: module.PluginPanel })));
@@ -241,11 +240,7 @@ export function MediaPanel() {
   const [s3DialogOpen, setS3DialogOpen] = useState(false);
   const [gridLimit, setGridLimit] = useState(120);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const [recordMenuOpen, setRecordMenuOpen] = useState(false);
-  const [screenStarting, setScreenStarting] = useState(false);
-  const [screenRecording, setScreenRecording] = useState(false);
-  const stopScreenRecordingRef = useRef<(() => Promise<void>) | null>(null);
-  const screenStreamRef = useRef<MediaStream | null>(null);
+  const [recordingBusy, setRecordingBusy] = useState(false);
   const importingPaths = useRef(new Set<string>());
   const assetsByPath = useMemo(() => new Map(state.assets.filter((asset) => asset.sourcePath).map((asset) => [asset.sourcePath!, asset])), [state.assets]);
   const standaloneAssets = useMemo(() => state.assets.filter((asset) => !asset.sourcePath && asset.name.toLowerCase().includes(query.toLowerCase())), [state.assets, query]);
@@ -407,7 +402,7 @@ export function MediaPanel() {
 
   useEffect(() => { setGridLimit(120); }, [currentDirectoryId, query]);
 
-  const registerRecordedFile = async (directory: ExplorerNode, handle: FileSystemFileHandle, name: string) => {
+  const registerRecordedFile = async (directory: ExplorerNode, handle: FileSystemFileHandle, name: string, mimeType: string) => {
     const sourcePath = `${directory.path}/${name}`;
     const created: ExplorerNode = { id: sourcePath, name, path: sourcePath, kind: "file", handle };
     setRoot((current) => current ? updateNode(current, directory.id, (node) => ({
@@ -415,8 +410,10 @@ export function MediaPanel() {
       expanded: true,
       children: sortNodes([...(node.children ?? []).filter((item) => item.name !== name), created]),
     })) : current);
-    const file = await handle.getFile();
+    const recorded = await handle.getFile();
+    const file = new globalThis.File([recorded], recorded.name, { type: mimeType, lastModified: recorded.lastModified });
     await controller.importMediaFile(file, handle, sourcePath);
+    return file;
   };
 
   const writableRecordingDirectory = async () => {
@@ -425,12 +422,6 @@ export function MediaPanel() {
     const permission = await queryDirectoryPermission(directory.handle);
     if (permission !== "granted" && await requestDirectoryPermission(directory.handle) !== "granted") throw new Error(t("フォルダへの書き込みが許可されていません"));
     return { directory, handle: directory.handle };
-  };
-
-  const hasRecordingDirectory = () => {
-    if (root) return true;
-    setDirectoryError(t("ディレクトリが選択されていないため、ファイルの書き込み先がありません"));
-    return false;
   };
 
   const createTextDocument = async () => {
@@ -451,128 +442,29 @@ export function MediaPanel() {
     }
   };
 
-  const stopScreenRecording = () => {
-    void stopScreenRecordingRef.current?.();
-  };
-
-  const startScreenRecording = async () => {
-    setRecordMenuOpen(false);
-    if (!hasRecordingDirectory()) return;
-    setDirectoryError(null);
-    setScreenStarting(true);
-    let stream: MediaStream | null = null;
-    let pendingOutput: Output | null = null;
+  const createRecordingDestination = async (settings: RecordingSettings): Promise<RecordingDestination> => {
+    const target = await writableRecordingDirectory();
+    const { handle, name } = await createUniqueFile(target.handle, target.directory.children ?? [], recordingFileName(settings));
+    let writable: FileSystemWritableFileStream | null = null;
     try {
-      if (!navigator.mediaDevices?.getDisplayMedia || typeof VideoEncoder === "undefined" || typeof MediaStreamTrackProcessor === "undefined") throw new Error(t("このブラウザーでは画面録画を利用できません"));
-      const { canEncodeAudio, canEncodeVideo, MediaStreamAudioTrackSource, Output, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat } = await import("mediabunny");
-      const target = await writableRecordingDirectory();
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-      const videoTrack = stream.getVideoTracks()[0];
-      if (!videoTrack) throw new Error(t("画面の映像トラックを取得できませんでした"));
-      const settings = videoTrack.getSettings();
-      const width = settings.width ?? 1920;
-      const height = settings.height ?? 1080;
-      const frameRate = Math.max(1, Math.min(60, settings.frameRate ?? 30));
-      const videoCodec = await canEncodeVideo("vp9", { width, height, frameRate }) ? "vp9" : await canEncodeVideo("vp8", { width, height, frameRate }) ? "vp8" : null;
-      if (!videoCodec) throw new Error(t("このブラウザーはWebM録画に対応していません"));
-      const { handle, name } = await createUniqueFile(target.handle, target.directory.children ?? [], screenRecordingFileName());
-      const writable = await handle.createWritable();
-      const output = new Output({ format: new WebMOutputFormat(), target: new StreamTarget(writable, { chunked: true, chunkSize: 4 * 1024 * 1024 }) });
-      pendingOutput = output;
-      const videoSource = new VideoSampleSource({
-        codec: videoCodec,
-        bitrate: screenRecordingBitrate(width, height, frameRate),
-        keyFrameInterval: 2,
-        sizeChangeBehavior: "contain",
-      });
-      output.addVideoTrack(videoSource);
-      const audioTrack = stream.getAudioTracks()[0];
-      const audioSource = audioTrack && await canEncodeAudio("opus", { numberOfChannels: audioTrack.getSettings().channelCount ?? 2, sampleRate: audioTrack.getSettings().sampleRate ?? 48_000 })
-        ? new MediaStreamAudioTrackSource(audioTrack, { codec: "opus", bitrate: 128_000 }, { timestampBase: "zero" })
-        : null;
-      if (audioSource) output.addAudioTrack(audioSource);
-      await output.start();
-
-      const processor = new MediaStreamTrackProcessor({ track: videoTrack });
-      const reader = processor.readable.getReader();
-      const encodingTask = encodeScreenFrames(reader, videoSource, frameRate, VideoSample);
-      screenStreamRef.current = stream;
-      let stopping: Promise<void> | null = null;
-      const stop = () => stopping ??= (async () => {
-        audioSource?.close();
-        await reader.cancel().catch(() => undefined);
-        try {
-          await encodingTask;
-          videoSource.close();
-          await output.finalize();
-          await registerRecordedFile(target.directory, handle, name);
-        } catch (cause) {
-          setDirectoryError(cause instanceof Error ? cause.message : t("画面録画を保存できませんでした"));
-          try {
-            if (output.state === "started") await output.cancel();
-          } catch { /* The target may already have closed after an encoder failure. */ }
-        } finally {
-          stream?.getTracks().forEach((track) => track.stop());
-          screenStreamRef.current = null;
-          stopScreenRecordingRef.current = null;
-          setScreenRecording(false);
-        }
-      })();
-      stopScreenRecordingRef.current = stop;
-      if (audioSource) void audioSource.errorPromise.catch((cause) => {
-        setDirectoryError(cause instanceof Error ? cause.message : t("画面録画中にエラーが発生しました"));
-        void stop();
-      });
-      videoTrack.addEventListener("ended", () => { void stop(); }, { once: true });
-      void encodingTask.catch(() => stop());
-      pendingOutput = null;
-      setScreenRecording(true);
-      if (videoTrack.readyState === "ended") void stop();
-    } catch (cause) {
-      if (pendingOutput) {
-        try { await pendingOutput.cancel(); } catch { /* Ignore cleanup errors from an unopened recording. */ }
-      }
-      stream?.getTracks().forEach((track) => track.stop());
-      if ((cause as DOMException).name !== "AbortError" && (cause as DOMException).name !== "NotAllowedError") {
-        setDirectoryError(cause instanceof Error ? cause.message : t("画面録画を開始できませんでした"));
-      }
-    } finally {
-      setScreenStarting(false);
+      writable = await handle.createWritable();
+      return {
+        name,
+        target: new StreamTarget(writable, { chunked: true, chunkSize: 4 * 1024 * 1024 }),
+        complete: () => registerRecordedFile(target.directory, handle, name, recordingMimeType(settings)),
+        discard: async () => {
+          // Also release a writable opened before Output.start(), which a
+          // never-started StreamTarget has not acquired a writer for yet.
+          await writable?.abort().catch(() => undefined);
+          await target.handle.removeEntry(name);
+        },
+      };
+    } catch (error) {
+      await writable?.abort().catch(() => undefined);
+      await target.handle.removeEntry(name).catch(() => undefined);
+      throw error;
     }
   };
-
-  const openAudioRecording = () => {
-    setRecordMenuOpen(false);
-    if (!hasRecordingDirectory()) return;
-    setDirectoryError(null);
-    openAudioRecordingTab();
-  };
-
-  useEffect(() => {
-    const save = (event: Event) => {
-      const { blob, suggestedName, resolve, reject } = (event as CustomEvent<SaveAudioRecordingDetail>).detail;
-      void (async () => {
-        try {
-          const target = await writableRecordingDirectory();
-          const { handle, name } = await createUniqueFile(target.handle, target.directory.children ?? [], suggestedName);
-          const writable = await handle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          await registerRecordedFile(target.directory, handle, name);
-          resolve(name);
-        } catch (cause) {
-          reject(cause instanceof Error ? cause : new Error(t("録音を保存できませんでした")));
-        }
-      })();
-    };
-    window.addEventListener(SAVE_AUDIO_RECORDING_EVENT, save);
-    return () => window.removeEventListener(SAVE_AUDIO_RECORDING_EVENT, save);
-  }, [controller, currentDirectory, root, t]);
-
-  useEffect(() => () => {
-    void stopScreenRecordingRef.current?.();
-    screenStreamRef.current?.getTracks().forEach((track) => track.stop());
-  }, []);
 
   return <section className="media-panel panel" onContextMenu={(event) => {
     event.preventDefault();
@@ -583,11 +475,15 @@ export function MediaPanel() {
   }}>
     <TabList className="panel-tabs" size="small" selectedValue={state.leftPanelTab} aria-label={t("メディア")} onTabSelect={(_, data) => controller.setLeftPanelTab(data.value as typeof state.leftPanelTab)}>
       <Tab value="media">{t("メディア")}</Tab>
+      <Tab value="recording">{t("収録")}{recordingBusy && <span className="recording-tab-dot" aria-label={t("収録中")} />}</Tab>
       <Tab value="plugins">{t("プラグイン")}</Tab>
       <Tab value="export">{t("書き出し")}</Tab>
       <Tab value="settings">{t("設定")}</Tab>
     </TabList>
-    {state.leftPanelTab === "plugins" ? <Suspense fallback={null}><PluginPanel /></Suspense> : state.leftPanelTab === "export" ? <Suspense fallback={null}><ExportPanel /></Suspense> : state.leftPanelTab === "settings" ? <Suspense fallback={null}><SettingsPanel /></Suspense> : <div className="media-explorer">
+    <Suspense fallback={state.leftPanelTab === "recording" ? <div className="recording-loading">{t("読み込み中…")}</div> : null}>
+      <RecordingPanel active={state.leftPanelTab === "recording"} directoryName={currentDirectory?.handle?.kind === "directory" ? currentDirectory.path : null} directoryError={directoryError} onChooseDirectory={openLocalDirectory} createDestination={createRecordingDestination} onRecordingChange={setRecordingBusy} />
+    </Suspense>
+    {state.leftPanelTab === "recording" ? null : state.leftPanelTab === "plugins" ? <Suspense fallback={null}><PluginPanel /></Suspense> : state.leftPanelTab === "export" ? <Suspense fallback={null}><ExportPanel /></Suspense> : state.leftPanelTab === "settings" ? <Suspense fallback={null}><SettingsPanel /></Suspense> : <div className="media-explorer">
       <div className="media-toolbar">
         <Menu open={directoryMenuOpen} onOpenChange={(_, data) => setDirectoryMenuOpen(data.open)}>
           <MenuTrigger disableButtonEnhancement>
@@ -606,17 +502,6 @@ export function MediaPanel() {
             <MenuItem icon={<TextFont />} secondaryContent=".gfxtext.json" onClick={() => void createTextDocument()}>{t("テキストを作成")}</MenuItem>
           </MenuList></MenuPopover>
         </Menu>
-        {screenRecording
-          ? <Tooltip label={t("画面録画を停止")}><Button size="icon" variant="ghost" className="record-button recording" onClick={stopScreenRecording} aria-label={t("画面録画を停止")}><Stop /></Button></Tooltip>
-          : <Menu open={recordMenuOpen} onOpenChange={(_, data) => setRecordMenuOpen(data.open)}>
-            <MenuTrigger disableButtonEnhancement>
-              <Button size="icon" variant="ghost" className="record-button" disabled={screenStarting} aria-label={t("収録")} title={t("収録")}><span className="record-dot" /></Button>
-            </MenuTrigger>
-            <MenuPopover><MenuList aria-label={t("収録方法")}>
-              <MenuItem icon={<Desktop />} onClick={() => void startScreenRecording()}>{t("画面録画する")}</MenuItem>
-              <MenuItem icon={<Mic />} onClick={openAudioRecording}>{t("録音する")}</MenuItem>
-            </MenuList></MenuPopover>
-          </Menu>}
         <span className="spacer" />
         <Tooltip label={t(view === "tree" ? "グリッド表示へ切り替え" : "階層表示へ切り替え")}><Button size="icon" variant="ghost" className="media-view-toggle active-soft" onClick={() => changeView(view === "tree" ? "grid" : "tree")} aria-label={t(view === "tree" ? "グリッド表示" : "階層表示")} role="switch" aria-checked={view === "grid"}><ListTree /><i /><Grid2X2 /></Button></Tooltip>
         {root && <><Tooltip label={t("フォルダを更新")}><Button size="icon" variant="ghost" onClick={() => void refreshDirectory()} aria-label={t("フォルダを更新")}><RotateCcw /></Button></Tooltip><Tooltip label={t("フォルダーを閉じる")}><Button size="icon" variant="ghost" onClick={() => void closeDirectory()} aria-label={t("フォルダーを閉じる")}><X /></Button></Tooltip></>}
@@ -962,33 +847,6 @@ async function fileExists(directory: FileSystemDirectoryHandle, name: string) {
   } catch (error) {
     if ((error as DOMException).name === "NotFoundError") return false;
     throw error;
-  }
-}
-
-function screenRecordingFileName() {
-  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-  return `screen-recording-${stamp}.webm`;
-}
-
-function screenRecordingBitrate(width: number, height: number, frameRate: number) {
-  return Math.max(2_500_000, Math.min(24_000_000, Math.round(width * height * frameRate * 0.12)));
-}
-
-async function encodeScreenFrames(reader: ReadableStreamDefaultReader<VideoFrame>, source: VideoSampleSource, frameRate: number, VideoSample: typeof import("mediabunny").VideoSample) {
-  let firstTimestamp: number | null = null;
-  while (true) {
-    const { done, value: frame } = await reader.read();
-    if (done) return;
-    firstTimestamp ??= frame.timestamp;
-    const sample = new VideoSample(frame, {
-      timestamp: Math.max(0, (frame.timestamp - firstTimestamp) / 1_000_000),
-      duration: frame.duration ? frame.duration / 1_000_000 : 1 / frameRate,
-    });
-    try {
-      await source.add(sample);
-    } finally {
-      sample.close();
-    }
   }
 }
 

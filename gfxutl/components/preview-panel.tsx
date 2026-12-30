@@ -1,6 +1,6 @@
 import { Tab, TabList } from "@fluentui/react-components";
 import { Button } from "./ui/button";
-import { Camera16Regular as Camera, Crop16Regular as Crop, Dismiss16Regular as X, Eye16Regular as Inspector, MicRecord16Regular as MicRecord, Open16Regular as ExternalLink, TextFont16Regular as TextFont } from "@fluentui/react-icons";
+import { Camera16Regular as Camera, Crop16Regular as Crop, Dismiss16Regular as X, Eye16Regular as Inspector, Open16Regular as ExternalLink, TextFont16Regular as TextFont } from "@fluentui/react-icons";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { shallowEqual, textLetterSpacingDistance, useEditor } from "../core/interface";
 import type { CameraHandleKind, TimelineClip, TransformHandleKind } from "../core/interface";
@@ -9,7 +9,6 @@ import { isPreviewPointerDrag } from "../core/interface/preview-pointer";
 import { resolvePreviewResize } from "../core/interface/preview-resize";
 import { AudioWaveformEditor } from "./audio-waveform-editor";
 import { useI18n } from "../core/i18n";
-import { OPEN_AUDIO_RECORDING_EVENT } from "../core/interface/recording-events";
 import { OPEN_GFX_TEXT_EVENT, type GfxTextEditorEntry } from "../core/interface/gfxtext-document";
 import { clampCropInsets, croppedPlaneGeometry, resolveCropDrag, type CropHandle } from "../core/protocol/preview-crop";
 import { OBJECT_PREVIEW_WORLD_HEIGHT } from "../core/protocol/object-preview-camera";
@@ -17,7 +16,6 @@ import { PANEL_RESIZE_END_EVENT } from "../core/interface/panel-resize-session";
 import type { PreviewScreenBounds } from "../core/protocol/engine-protocol";
 import { PreviewTextEditor } from "./preview-text-editor";
 
-const AudioRecordingPanel = lazy(() => import("./audio-recording-panel").then((module) => ({ default: module.AudioRecordingPanel })));
 const GfxTextEditor = lazy(() => import("./gfxtext-editor").then((module) => ({ default: module.GfxTextEditor })));
 
 export function PreviewPanel() {
@@ -67,15 +65,12 @@ export function PreviewPanel() {
   const [inspectorNavigation, setInspectorNavigation] = useState<"orbit" | "pan" | "walk" | null>(null);
   const [poppedOut, setPoppedOut] = useState(false);
   const [surfaceKey, setSurfaceKey] = useState(0);
-  const [recordingTabOpen, setRecordingTabOpen] = useState(false);
-  const [recordingTabActive, setRecordingTabActive] = useState(false);
-  const [audioRecording, setAudioRecording] = useState(false);
   const [gfxTextTabs, setGfxTextTabs] = useState<GfxTextEditorEntry[]>([]);
   const [activeGfxTextId, setActiveGfxTextId] = useState<string | null>(null);
   const [textEdit, setTextEdit] = useState<{ clipId: string; originalText: string; context: string; bounds?: PreviewScreenBounds; offset?: number } | null>(null);
   const textEditRequestRef = useRef(0);
-  const textEditContext = JSON.stringify([state.activePreviewClipId, state.activePreviewView, state.currentTime, recordingTabActive, activeGfxTextId, poppedOut]);
-  const canEditText = !state.playing && !state.previewCropClipId && !recordingTabActive && !activeGfxTextId && !poppedOut;
+  const textEditContext = JSON.stringify([state.activePreviewClipId, state.activePreviewView, state.currentTime, activeGfxTextId, poppedOut]);
+  const canEditText = !state.playing && !state.previewCropClipId && !activeGfxTextId && !poppedOut;
   const editingTextClip = canEditText && textEdit?.context === textEditContext
     ? state.clips.find((clip) => clip.id === textEdit.clipId && clip.kind === "title" && clip.textMode === "2d" && !clip.locked && clip.visible !== false && (clip.text ?? clip.name) === textEdit.originalText)
     : undefined;
@@ -99,7 +94,7 @@ export function PreviewPanel() {
     .filter((clip): clip is TimelineClip => Boolean(clip)), [state.clips, state.previewClipTabs]);
   const activePreviewClip = state.clips.find((clip) => clip.id === state.activePreviewClipId);
   const activeAudioClip = activePreviewClip?.kind === "audio" ? activePreviewClip : undefined;
-  const inspectorView = !recordingTabActive && !activeGfxTextId && state.activePreviewClipId === null && state.activePreviewView === "inspector";
+  const inspectorView = !activeGfxTextId && state.activePreviewClipId === null && state.activePreviewView === "inspector";
   const cameraName = state.background.scene.camera.name;
   const compositionAspect = state.background.width / state.background.height;
   const previewWorldHeight = OBJECT_PREVIEW_WORLD_HEIGHT;
@@ -112,7 +107,7 @@ export function PreviewPanel() {
   useEffect(() => {
     const canvas = canvasRef.current;
     const stage = stageRef.current;
-    if (!canvas || !stage || poppedOut || activeAudioClip || recordingTabActive || activeGfxTextId) return;
+    if (!canvas || !stage || poppedOut || activeAudioClip || activeGfxTextId) return;
     const rect = stage.getBoundingClientRect();
     controller.connectPreview(canvas, Math.floor(rect.width), Math.floor(rect.height), window.devicePixelRatio);
     let resizeFrame = 0;
@@ -135,17 +130,7 @@ export function PreviewPanel() {
       window.removeEventListener(PANEL_RESIZE_END_EVENT, resize);
       if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
     };
-  }, [controller, poppedOut, surfaceKey, activeAudioClip?.id, recordingTabActive, activeGfxTextId]);
-
-  useEffect(() => {
-    const openRecording = () => {
-      setRecordingTabOpen(true);
-      setRecordingTabActive(true);
-      setActiveGfxTextId(null);
-    };
-    window.addEventListener(OPEN_AUDIO_RECORDING_EVENT, openRecording);
-    return () => window.removeEventListener(OPEN_AUDIO_RECORDING_EVENT, openRecording);
-  }, []);
+  }, [controller, poppedOut, surfaceKey, activeAudioClip?.id, activeGfxTextId]);
 
   useEffect(() => {
     const openTextEditor = (event: Event) => {
@@ -153,7 +138,6 @@ export function PreviewPanel() {
       setGfxTextTabs((current) => current.some((item) => item.id === entry.id)
         ? current.map((item) => item.id === entry.id ? entry : item)
         : [...current, entry]);
-      setRecordingTabActive(false);
       setActiveGfxTextId(entry.id);
     };
     window.addEventListener(OPEN_GFX_TEXT_EVENT, openTextEditor);
@@ -692,10 +676,9 @@ export function PreviewPanel() {
   return (
     <section className="preview-panel panel" ref={panelRef}>
       <TabList className="preview-tabs" size="small" aria-label={t("プレビュータブ")}
-        selectedValue={recordingTabActive ? "recording" : activeGfxTextId ? `gfxtext:${activeGfxTextId}` : state.activePreviewClipId ? `clip:${state.activePreviewClipId}` : state.activePreviewView}
+        selectedValue={activeGfxTextId ? `gfxtext:${activeGfxTextId}` : state.activePreviewClipId ? `clip:${state.activePreviewClipId}` : state.activePreviewView}
         onTabSelect={(_, data) => {
           const value = String(data.value);
-          setRecordingTabActive(value === "recording");
           setActiveGfxTextId(value.startsWith("gfxtext:") ? value.slice(8) : null);
           if (value === "inspector" || value === "camera") controller.setPreviewView(value);
           else if (value.startsWith("clip:")) controller.setPreviewTab(value.slice(5));
@@ -706,10 +689,6 @@ export function PreviewPanel() {
         <div className="preview-tab-object preview-tab-camera">
           <Tab value="camera" className="preview-tab" icon={<Camera />} aria-keyshortcuts="Control+Meta+2" title={`${t("{name}の視点をプレビュー", { name: cameraName })} (Ctrl+Meta+2)`}>{t("Camera")}</Tab>
         </div>
-        {recordingTabOpen && <div className="preview-tab-object preview-tab-recording">
-          <Tab value="recording" className="preview-tab" icon={<MicRecord />}>{t("収録")}</Tab>
-          <Button variant="ghost" size="icon" disabled={audioRecording} title={audioRecording ? t("録音を停止してから閉じてください") : undefined} aria-label={t("収録タブを閉じる")} onClick={() => { if (!audioRecording) { setRecordingTabOpen(false); setRecordingTabActive(false); } }}><X /></Button>
-        </div>}
         {gfxTextTabs.map((entry) => <div key={entry.id} className="preview-tab-object preview-tab-gfxtext">
           <Tab value={`gfxtext:${entry.id}`} className="preview-tab" icon={<TextFont />} title={entry.path}>{entry.name}</Tab>
           <Button variant="ghost" size="icon" aria-label={t("{name}の編集を閉じる", { name: entry.name })} onClick={() => { setGfxTextTabs((current) => current.filter((item) => item.id !== entry.id)); if (activeGfxTextId === entry.id) setActiveGfxTextId(null); }}><X /></Button>
@@ -719,12 +698,11 @@ export function PreviewPanel() {
           <Button variant="ghost" size="icon" aria-label={t("{name}のプレビューを閉じる", { name: clip.name })} onClick={() => controller.closePreviewTab(clip.id)}><X /></Button>
         </div>)}
       </TabList>
-      {activeAudioClip && !recordingTabActive && !activeGfxTextId && <AudioWaveformEditor clip={activeAudioClip} asset={state.assets.find((asset) => asset.id === activeAudioClip.assetId)} />}
+      {activeAudioClip && !activeGfxTextId && <AudioWaveformEditor clip={activeAudioClip} asset={state.assets.find((asset) => asset.id === activeAudioClip.assetId)} />}
       <Suspense fallback={<div className="preview-editor-loading" />}>
-        {recordingTabOpen && <AudioRecordingPanel active={recordingTabActive} onRecordingChange={setAudioRecording} />}
         {gfxTextTabs.map((entry) => <GfxTextEditor key={entry.id} entry={entry} active={activeGfxTextId === entry.id} />)}
       </Suspense>
-      <div className={`preview-viewport ${activeAudioClip || recordingTabActive || activeGfxTextId ? "preview-content-hidden" : ""}`}>
+      <div className={`preview-viewport ${activeAudioClip || activeGfxTextId ? "preview-content-hidden" : ""}`}>
         <div className={`preview-stage ${inspectorView ? "inspector-view" : ""} ${inspectorNavigation ? `inspector-${inspectorNavigation}` : ""} ${hoveredCameraHandle ? "camera-handle-hover" : ""} ${draggingCameraHandle ? "camera-handle-dragging" : ""} ${poppedOut ? "preview-popped-out" : ""} ${draggingClipId ? "object-dragging" : ""} ${state.previewCropClipId ? "preview-cropping" : ""} ${previewCursorClass(hoveredHandle, hoveredObject)}`} ref={stageRef} style={previewStyle} tabIndex={0} aria-label={t("プレビュー")} onDoubleClick={editTextAtPointer} onKeyDown={(event) => {
           if (event.target === event.currentTarget && event.key === "F2" && selectedTextClip) {
             event.preventDefault();

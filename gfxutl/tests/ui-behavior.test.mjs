@@ -20,7 +20,7 @@ const originalGlobals = new Map();
 before(async () => {
   window = new Window({ url: "http://localhost/" });
   const globals = {
-    window, document: window.document, navigator: window.navigator, CSS: window.CSS,
+    window, document: window.document, navigator: window.navigator, localStorage: window.localStorage, CSS: window.CSS,
     IS_REACT_ACT_ENVIRONMENT: true,
   };
   for (const key of ["HTMLElement", "Element", "Node", "NodeFilter", "Document", "DOMRect", "HTMLInputElement", "HTMLButtonElement", "HTMLTextAreaElement", "HTMLSelectElement", "HTMLAnchorElement", "SVGElement", "ShadowRoot", "MutationObserver", "ResizeObserver", "IntersectionObserver", "KeyboardEvent", "MouseEvent", "Event", "CustomEvent", "InputEvent", "FocusEvent"]) globals[key] = window[key];
@@ -79,6 +79,109 @@ async function inputValue(element, value) {
     element.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
 }
+
+test("recording controls validate exact values and retain settings when hidden", async () => {
+  window.localStorage.removeItem("gfxutl:recording-settings:v1");
+  const { RecordingPanel } = await server.ssrLoadModule("/components/recording-panel.tsx");
+  const props = { active: true, directoryName: "/media", onChooseDirectory: async () => {}, createDestination: async () => { throw new Error("must not record in settings test"); }, onRecordingChange: () => {} };
+  await render(React.createElement(RecordingPanel, props));
+  const panel = () => window.document.querySelector(".recording-panel");
+  const field = (label) => [...panel().querySelectorAll("label.recording-field")].find((element) => element.firstElementChild.textContent === label)?.querySelector("input, select");
+  assert.equal(field("出力フレームレート").value, "60");
+  assert.equal(field("映像ビットレート").value, "12");
+  await inputValue(field("出力フレームレート"), "0");
+  assert.match(panel().querySelector('[role="alert"]').textContent, /1〜120/);
+  assert.equal(panel().querySelector(".recording-submit").disabled, true);
+  await inputValue(field("出力フレームレート"), "120");
+  await inputValue(field("映像ビットレート"), "18.5");
+  assert.equal(panel().querySelector(".recording-submit").disabled, false);
+  await render(React.createElement(RecordingPanel, { ...props, active: false }));
+  assert.equal(panel().hidden, true);
+  await render(React.createElement(RecordingPanel, props));
+  assert.equal(field("出力フレームレート").value, "120");
+  assert.equal(field("映像ビットレート").value, "18.5");
+  assert.equal(JSON.parse(window.localStorage.getItem("gfxutl:recording-settings:v1")).videoBitrate, 18_500_000);
+  const button = [...panel().querySelectorAll(".recording-presets button")].find((element) => element.textContent === "59.94");
+  await React.act(async () => button.click());
+  assert.equal(Number(field("出力フレームレート").value), 60000 / 1001);
+  const checkbox = (label) => [...panel().querySelectorAll(".ui-checkbox")].find((element) => element.textContent.includes(label)).querySelector("input");
+  await React.act(async () => checkbox("画面を収録").click());
+  assert.match(panel().querySelector('[role="alert"]').textContent, /画面またはマイク/);
+  assert.equal(checkbox("共有元の音声").disabled, true);
+  await React.act(async () => checkbox("マイクを収録").click());
+  assert.equal(panel().querySelector(".recording-submit").disabled, false);
+  assert.equal(field("出力フレームレート").closest("fieldset").disabled, true);
+  assert.equal(field("サンプルレート").closest("fieldset").disabled, false);
+  await render(null);
+  window.localStorage.removeItem("gfxutl:recording-settings:v1");
+});
+
+test("recording format selection updates codecs, persists MP4 and restores WebM-compatible choices", async () => {
+  window.localStorage.removeItem("gfxutl:recording-settings:v1");
+  const { RecordingPanel } = await server.ssrLoadModule("/components/recording-panel.tsx");
+  const props = { active: true, directoryName: "/media", onChooseDirectory: async () => {}, createDestination: async () => { throw new Error("must not record in format test"); }, onRecordingChange: () => {} };
+  const field = (label) => [...window.document.querySelectorAll("label.recording-field")].find((element) => element.firstElementChild.textContent === label);
+  const select = async (label, value) => {
+    await React.act(async () => {
+      const element = field(label).querySelector("select");
+      element.value = value;
+      element.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+  };
+  try {
+    await render(React.createElement(RecordingPanel, props));
+    assert.equal(field("収録形式").querySelector("select").value, "webm");
+    assert.deepEqual([...field("映像コーデック").querySelectorAll("option")].map((option) => option.value), ["vp9", "vp8", "av1"]);
+    await select("収録形式", "mp4");
+    assert.equal(field("映像コーデック").querySelector("select").value, "avc");
+    assert.deepEqual([...field("映像コーデック").querySelectorAll("option")].map((option) => option.value), ["avc", "hevc", "av1"]);
+    assert.match(field("音声コーデック").textContent, /AAC/);
+    assert.equal(window.document.querySelector(".recording-heading > span").textContent, "MP4");
+    await select("映像コーデック", "hevc");
+    await render(null);
+    await render(React.createElement(RecordingPanel, props));
+    assert.equal(field("収録形式").querySelector("select").value, "mp4");
+    assert.equal(field("映像コーデック").querySelector("select").value, "hevc");
+    await select("収録形式", "webm");
+    assert.equal(field("映像コーデック").querySelector("select").value, "vp9");
+    assert.match(field("音声コーデック").textContent, /Opus/);
+    await select("映像コーデック", "av1");
+    await select("収録形式", "mp4");
+    assert.equal(field("映像コーデック").querySelector("select").value, "av1");
+    assert.equal(JSON.parse(window.localStorage.getItem("gfxutl:recording-settings:v1")).format, "mp4");
+  } finally {
+    await render(null);
+    window.localStorage.removeItem("gfxutl:recording-settings:v1");
+  }
+});
+
+test("recording permission preparation survives media tab changes and disables mutable settings", async () => {
+  const { RecordingPanel } = await server.ssrLoadModule("/components/recording-panel.tsx");
+  const descriptor = Object.getOwnPropertyDescriptor(window.navigator, "mediaDevices");
+  let rejectPermission;
+  const changes = [];
+  const devices = { enumerateDevices: async () => [], getDisplayMedia: () => new Promise((_resolve, reject) => { rejectPermission = reject; }) };
+  Object.defineProperty(window.navigator, "mediaDevices", { configurable: true, value: devices });
+  const props = { active: true, directoryName: "/media", onChooseDirectory: async () => {}, createDestination: async () => { throw new Error("permission was canceled"); }, onRecordingChange: (busy) => changes.push(busy) };
+  try {
+    await render(React.createElement(RecordingPanel, props));
+    await React.act(async () => window.document.querySelector(".recording-submit").click());
+    assert.deepEqual(changes, [true]);
+    assert.equal(window.document.querySelector(".recording-fields").disabled, true);
+    await render(React.createElement(RecordingPanel, { ...props, active: false }));
+    assert.deepEqual(changes, [true], "hiding the tab must not abort the session");
+    await React.act(async () => rejectPermission(new window.DOMException("Permission canceled", "NotAllowedError")));
+    await render(React.createElement(RecordingPanel, props));
+    assert.deepEqual(changes, [true, false]);
+    assert.equal(window.document.querySelector(".recording-fields").disabled, false);
+    assert.match(window.document.querySelector('.recording-error[role="alert"]').textContent, /Permission canceled/);
+  } finally {
+    await render(null);
+    if (descriptor) Object.defineProperty(window.navigator, "mediaDevices", descriptor);
+    else delete window.navigator.mediaDevices;
+    window.localStorage.removeItem("gfxutl:recording-settings:v1");
+  }
+});
 
 async function previewController(moduleServer = server) {
   const { EditorController } = await moduleServer.ssrLoadModule("/core/interface/editor-controller.ts");
