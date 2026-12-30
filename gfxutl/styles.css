@@ -61,7 +61,7 @@ svg { width: 16px; height: 16px; }
 #main > .app-provider { width: 100%; height: 100%; }
 .fui-Button.ui-button { min-width: 0; gap: 5px; white-space: nowrap; }
 .fui-Button.ui-button--icon { width: 28px; min-width: 28px; height: 28px; padding: 0; }
-.ui-button--destructive { background-color: var(--colorPaletteRedBackground3); color: var(--colorNeutralForegroundOnBrand); }
+.ui-button--destructive { background-color: var(--colorPaletteRedBackground3); color: var(--colorNeutralForegroundStaticInverted); }
 .ui-button--destructive:hover { background-color: var(--colorPaletteRedBackground3); filter: brightness(1.1); }
 .ui-button.active { background-color: var(--colorNeutralBackground1Selected); color: var(--colorBrandForeground1); }
 .ui-slider { min-width: 0; margin: 0; }
