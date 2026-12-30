@@ -21,7 +21,7 @@ function createCanvas(width: number, height: number): CanvasSurface {
 }
 
 function contextFor(canvas: CanvasSurface) {
-  const context = canvas.getContext("2d") as CanvasContext | null;
+  const context = canvas.getContext("2d", { willReadFrequently: true }) as CanvasContext | null;
   if (!context) throw new Error("Canvas 2D is unavailable for 2D Text");
   return context;
 }
