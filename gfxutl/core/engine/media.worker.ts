@@ -30,7 +30,7 @@ import { resolveVisualOpacity, updateVisualOpacityControl } from "./visual-opaci
 import { SequentialSampleCursor } from "./sequential-sample-cursor";
 import { previewTextBounds } from "./preview-text-bounds";
 import { ThreeTextCaret } from "./three-text-caret";
-import { textCaretOffsetAtPoint, type TextCaretPosition } from "./text-caret-layout";
+import { previewTextCaretOffset } from "./preview-text-caret";
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 const canceledExports = new Set<string>();
@@ -1465,14 +1465,11 @@ function reportActiveSceneObjectCount() {
   }
 }
 
-function clipPickResult(clipId: string, hitPoint?: THREE.Vector3): PreviewPickResult {
+function clipPickResult(clipId: string): PreviewPickResult {
   if (sceneClipSignatures.get(`timeline:${clipId}`)?.geometry.kind !== "text2d") return { clipId };
   const root = timelineRoots.get(clipId);
   const textBounds = root && graphics ? previewTextBounds(root, graphics.previewCamera) : undefined;
-  const positions = root?.userData.gfxTextMode === "2d"
-    ? (root as THREE.Mesh).geometry.userData.gfxCanvasText?.caretPositions as TextCaretPosition[] | undefined : undefined;
-  const localPoint = root && hitPoint && positions ? root.worldToLocal(hitPoint.clone()) : undefined;
-  return { clipId, textBounds, textCaretOffset: positions && localPoint ? textCaretOffsetAtPoint(positions, localPoint.x, localPoint.y) : undefined };
+  return { clipId, textBounds, textCaretOffset: root ? previewTextCaretOffset(root, previewRaycaster.ray) : undefined };
 }
 
 function pickSceneObject(ndcX: number, ndcY: number) {
@@ -1515,7 +1512,7 @@ function pickSceneObject(ndcX: number, ndcY: number) {
     let object: THREE.Object3D | null = hit.object;
     while (object) {
       if (object.name.startsWith("media:")) return { clipId: object.name.slice("media:".length) } satisfies PreviewPickResult;
-      if (object.name.startsWith("timeline:")) return clipPickResult(object.name.slice("timeline:".length), hit.point);
+      if (object.name.startsWith("timeline:")) return clipPickResult(object.name.slice("timeline:".length));
       object = object.parent;
     }
   }

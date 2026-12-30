@@ -389,7 +389,67 @@ test("Canvas carets follow UTF-16 offsets, multiline text, letter spacing and ob
   caret.dispose(); text.geometry.dispose(); text.material.dispose();
 });
 
-test("preview double-click edits live text, cancels drafts and ignores stale or locked picks", async () => {
+test("text caret picks use the text plane through transform bounds and transformed text groups", async () => {
+  const THREE = await import("three/webgpu");
+  const { previewTextCaretOffset } = await server.ssrLoadModule("/core/engine/preview-text-caret.ts");
+  const { textCaretLayout } = await server.ssrLoadModule("/core/engine/text-caret-layout.ts");
+  const { ThreeTransformHandles } = await server.ssrLoadModule("/core/engine/three-transform-handles.ts");
+  const scene = new THREE.Scene();
+  const parent = new THREE.Group();
+  const root = new THREE.Group();
+  root.name = "timeline:text-1";
+  const text = new THREE.Mesh(new THREE.PlaneGeometry(4, 3), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  text.userData.gfxTextMode = "2d";
+  const positions = textCaretLayout("AB\n😀C", 1, 1.2, (value) => [...value].length * 0.5, 0.1);
+  text.geometry.userData.gfxCanvasText = { caretPositions: positions };
+  root.add(text);
+  parent.add(root);
+  scene.add(parent);
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+  camera.position.z = 10;
+  camera.updateMatrixWorld(true);
+  const picker = new THREE.Raycaster();
+  picker.layers.enable(30);
+  const handles = new ThreeTransformHandles(scene);
+  const pickAt = (position) => {
+    const world = text.localToWorld(new THREE.Vector3(position.x, position.y, 0));
+    const ndc = world.project(camera);
+    picker.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+    return previewTextCaretOffset(root, picker.ray);
+  };
+  try {
+    for (const transformed of [false, true]) {
+      if (transformed) {
+        parent.position.set(1, -0.5, -2);
+        parent.rotation.set(0.2, 0.3, 0.4);
+        parent.scale.set(1.5, 0.8, 1);
+        text.position.set(0.2, -0.1, 0.05);
+        text.rotation.z = -0.2;
+        text.scale.set(1.1, 0.9, 1);
+      }
+      handles.sync(root, camera, 450);
+      scene.updateMatrixWorld(true);
+      for (const position of positions) {
+        assert.equal(pickAt(position), position.offset);
+        assert.ok(picker.intersectObject(handles.pickRoot, true).some((hit) => hit.object.userData.gfxTransformBounds));
+      }
+      assert.equal(pickAt({ x: -10, y: positions[0].y }), 0);
+      assert.equal(pickAt({ x: 10, y: positions.at(-1).y }), 6);
+    }
+    text.visible = false;
+    assert.equal(pickAt(positions[1]), undefined);
+    text.visible = true;
+    const otherClip = new THREE.Group();
+    otherClip.add(root);
+    assert.equal(previewTextCaretOffset(otherClip, picker.ray), undefined);
+  } finally {
+    handles.dispose();
+    text.geometry.dispose();
+    text.material.dispose();
+  }
+});
+
+test("preview double-click edits live text at the picked caret, cancels drafts and ignores stale or locked picks", async () => {
   const { controller, clip, messages } = await previewController();
   const { createServer } = await import("vite");
   globalThis.__gfxutlPreviewTestController = controller;
@@ -402,7 +462,11 @@ test("preview double-click edits live text, cancels drafts and ignores stale or 
   });
   try {
     const { PreviewPanel } = await previewServer.ssrLoadModule("/components/preview-panel.tsx");
-    controller.engine.pick = async () => ({ clipId: clip.id, textBounds: { left: 0.4, top: 0.4, width: 0.2, height: 0.2 } });
+    const picks = [];
+    controller.engine.pick = async (x, y) => {
+      picks.push([x, y]);
+      return { clipId: clip.id, textBounds: { left: 0.4, top: 0.4, width: 0.2, height: 0.2 }, textCaretOffset: 3 };
+    };
     await render(React.createElement(PreviewPanel));
     const stage = window.document.querySelector(".preview-stage");
     stage.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 450);
@@ -410,6 +474,10 @@ test("preview double-click edits live text, cancels drafts and ignores stale or 
     await doubleClick();
     let textarea = window.document.querySelector(".preview-text-input");
     assert.ok(textarea);
+    assert.deepEqual(picks, [[0, 0]]);
+    assert.equal(textarea.selectionStart, 3);
+    assert.equal(textarea.selectionEnd, 3);
+    assert.deepEqual(messages.filter((message) => message.type === "text-caret").at(-1), { type: "text-caret", clipId: clip.id, offset: 3, visible: true });
     assert.equal(window.getComputedStyle(textarea).width, "1px");
     assert.equal(window.getComputedStyle(textarea).height, "1px");
     const beforePosition = controller.getSnapshot();
