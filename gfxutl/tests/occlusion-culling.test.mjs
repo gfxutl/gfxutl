@@ -207,3 +207,83 @@ test("renderer culls against the inspector master viewpoint, separately from the
   assert.equal(draws.some(([object]) => object === hidden), true);
   assert.equal(hook, null);
 });
+
+test("preview handles composite after transparent content and post processing", async () => {
+  const { ThreeTransformHandles } = await server.ssrLoadModule("/core/engine/three-transform-handles.ts");
+  const { renderPipelineSettingsSignature } = await server.ssrLoadModule("/core/engine/three-renderer-core.ts");
+  for (const postProcessing of [false, true]) for (const occlusionCulling of [false, true]) {
+    const scene = new THREE.Scene();
+    const object = new THREE.Mesh(new THREE.PlaneGeometry(4, 3), new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.7 }));
+    object.renderOrder = Number.MAX_SAFE_INTEGER;
+    scene.add(object);
+    const draws = [];
+    const renderer = {
+      autoClear: true, setPixelRatio() {}, setSize() {}, async dispose() {},
+      render(subject, camera) {
+        subject.updateMatrixWorld(true);
+        draws.push({ subject, camera, autoClear: this.autoClear });
+      },
+    };
+    const settings = { camera: { id: "camera-1", projection: "perspective", position: [0, 0, 10], target: [0, 0, 0], fov: 60, near: 0.1, far: 100, zoom: 1 }, renderer: { postProcessing, occlusionCulling } };
+    const core = new ThreeRendererCore(renderer, scene, settings, {});
+    const handles = new ThreeTransformHandles(core.previewOverlayScene);
+    core.resize(640, 360, 1); core.applyCameraSettings(settings);
+    handles.sync(object, core.camera, 360);
+    if (postProcessing) {
+      // Stand in only for GPU post effects; execute the actual preview routing.
+      core.renderPipelineSignature = renderPipelineSettingsSignature(settings, core.camera.uuid);
+      core.renderPipeline = { render() { renderer.render(scene, core.camera); draws.push({ postProcessed: true }); }, dispose() {} };
+    }
+    try {
+      core.render("camera");
+      assert.equal(handles.pickRoot.parent, core.previewOverlayScene);
+      assert.equal(draws[0].subject, scene);
+      if (postProcessing) assert.equal(draws[1].postProcessed, true);
+      assert.equal(draws.at(-1).subject, core.previewOverlayScene);
+      assert.equal(draws.at(-1).camera, core.camera);
+      assert.equal(draws.at(-1).autoClear, false, "preserve the completed scene behind handles");
+      assert.equal(renderer.autoClear, true);
+      handles.pickRoot.traverse((handle) => {
+        if (!handle.material) return;
+        assert.equal(handle.material.depthTest, false);
+        assert.equal(handle.material.depthWrite, false);
+      });
+      draws.length = 0;
+      const exportCamera = core.createCameraForSize(640, 360);
+      core.renderCamera(renderer, exportCamera, () => renderer.render(scene, exportCamera));
+      assert.deepEqual(draws.map((draw) => draw.subject), [scene], "export excludes preview overlays");
+      draws.length = 0;
+      core.render("inspector");
+      assert.deepEqual(draws.map((draw) => draw.subject), [scene], "inspector excludes object transform handles");
+      handles.sync();
+      draws.length = 0;
+      core.settings.renderer.postProcessing = false;
+      core.render("camera");
+      assert.deepEqual(draws.map((draw) => draw.subject), [scene], "hidden handles skip the overlay pass");
+    } finally {
+      handles.dispose(); object.geometry.dispose(); object.material.dispose(); await core.dispose();
+    }
+  }
+});
+
+test("a failed preview overlay restores renderer clearing state", async () => {
+  const { ThreeTransformHandles } = await server.ssrLoadModule("/core/engine/three-transform-handles.ts");
+  const scene = new THREE.Scene();
+  const object = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicNodeMaterial());
+  scene.add(object);
+  const renderer = { autoClear: true, setPixelRatio() {}, setSize() {}, async dispose() {}, render(subject) { if (subject !== scene) throw new Error("overlay failed"); } };
+  const settings = { camera: { id: "camera-1", projection: "perspective", position: [0, 0, 10], target: [0, 0, 0], fov: 60, near: 0.1, far: 100, zoom: 1 }, renderer: { postProcessing: false } };
+  const core = new ThreeRendererCore(renderer, scene, settings, {});
+  const handles = new ThreeTransformHandles(core.previewOverlayScene);
+  core.resize(640, 360, 1); core.applyCameraSettings(settings);
+  handles.sync(object, core.camera, 360);
+  try {
+    for (const autoClear of [true, false]) {
+      renderer.autoClear = autoClear;
+      assert.throws(() => core.render("camera"), /overlay failed/);
+      assert.equal(renderer.autoClear, autoClear);
+    }
+  } finally {
+    handles.dispose(); object.geometry.dispose(); object.material.dispose(); await core.dispose();
+  }
+});

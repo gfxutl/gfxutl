@@ -25,6 +25,7 @@ type RendererCallbacks = {
 export class ThreeRendererCore {
   renderer: THREE.WebGPURenderer;
   readonly scene: THREE.Scene;
+  readonly previewOverlayScene = new THREE.Scene();
   private orthographicCamera = new THREE.OrthographicCamera();
   private perspectiveCamera = new THREE.PerspectiveCamera();
   private activeCamera: THREE.OrthographicCamera | THREE.PerspectiveCamera = this.orthographicCamera;
@@ -381,7 +382,7 @@ export class ThreeRendererCore {
       this.renderPipeline = null;
       this.renderPipelineSignature = "";
       this.updateInspectorCamera();
-      this.renderCamera(this.renderer, this.inspectorCamera, () => this.renderer.render(this.scene, this.inspectorCamera));
+      this.renderPreview(this.inspectorCamera, () => this.renderer.render(this.scene, this.inspectorCamera));
       return;
     }
     const camera = this.objectPreviewActive ? this.objectPreviewCamera : this.activeCamera;
@@ -389,7 +390,7 @@ export class ThreeRendererCore {
       this.renderPipeline?.dispose();
       this.renderPipeline = null;
       this.renderPipelineSignature = "";
-      this.renderCamera(this.renderer, camera, () => this.renderer.render(this.scene, camera));
+      this.renderPreview(camera, () => this.renderer.render(this.scene, camera));
       return;
     }
     const signature = renderPipelineSettingsSignature(this.settings, camera.uuid);
@@ -398,7 +399,21 @@ export class ThreeRendererCore {
       this.renderPipeline = createRenderPipeline(this.renderer, this.scene, camera, this.settings);
       this.renderPipelineSignature = signature;
     }
-    this.renderCamera(this.renderer, camera, () => this.renderPipeline!.render());
+    this.renderPreview(camera, () => this.renderPipeline!.render());
+  }
+
+  private renderPreview(camera: THREE.Camera, render: () => void) {
+    this.renderCamera(this.renderer, camera, render);
+    if (!camera.layers.isEnabled(TRANSFORM_HANDLES_LAYER) || !this.previewOverlayScene.children.some((object) => object.visible)) return;
+    // Draw handles after every scene queue and post effect. Their materials
+    // ignore depth; retain the completed frame when compositing this overlay.
+    const autoClear = this.renderer.autoClear;
+    try {
+      this.renderer.autoClear = false;
+      this.renderer.render(this.previewOverlayScene, camera);
+    } finally {
+      this.renderer.autoClear = autoClear;
+    }
   }
 
   renderCamera(renderer: THREE.WebGPURenderer, camera: THREE.Camera, render: () => void) {

@@ -393,7 +393,7 @@ async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nex
     resolveTexture: (assetId, usage) => resolveImageTexture(assetId, usage),
   });
   sceneCore = new ThreeSceneCore(graphics.scene, (assetId, usage) => resolveImageTexture(assetId, usage));
-  transformHandles = new ThreeTransformHandles(graphics.scene);
+  transformHandles = new ThreeTransformHandles(graphics.previewOverlayScene);
   cameraHandles = new ThreeCameraHandles(graphics.scene);
   timelineParkingRoot = new THREE.Group();
   timelineParkingRoot.name = "editor:timeline-parking";
