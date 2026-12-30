@@ -1111,6 +1111,8 @@ export class EditorController {
             id: `${clip.id}:text2d`, kind: "text2d" as const, text: clip.text ?? clip.name,
             fontId: timelineFontId(clip), fontFamily: clip.fontFamily, fontVariations: clip.fontVariations, size: clip.fontSize ?? 1.2,
             letterSpacing: clip.letterSpacing ?? 0,
+            bold: clip.textBold ?? false, italic: clip.textItalic ?? false, underline: clip.textUnderline ?? false,
+            textAlign: clip.textAlign ?? "center",
             color: clip.textColor ?? 0x202020, outlineColor: clip.textOutlineColor ?? 0xffffff,
             outlineWidth: clip.textOutlineWidth ?? 0,
             rasterPixelsPerUnit: previewPixelsPerWorldUnit * Math.max(visual.scaleX, visual.scaleY),

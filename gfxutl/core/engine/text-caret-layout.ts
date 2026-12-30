@@ -1,3 +1,5 @@
+import type { TextAlignment } from "../protocol/engine-protocol";
+
 export interface TextCaretPosition { offset: number; x: number; y: number }
 
 export function textCaretOffsetAtPoint(positions: TextCaretPosition[], x: number, y: number) {
@@ -16,23 +18,29 @@ export function textCaretOffsetAtPoint(positions: TextCaretPosition[], x: number
   return closest?.offset;
 }
 
+/** Shared line origins keep Canvas drawing and insertion carets aligned. */
+export function textLineLayout(text: string, measure: (text: string) => number, spacing: number, alignment: TextAlignment = "center") {
+  const lines = text.split("\n").map((line) => ({ text: line, width: Math.max(0, measure(line) + Math.max(0, [...line].length - 1) * spacing) }));
+  const width = Math.max(0, ...lines.map((line) => line.width));
+  return lines.map((line) => ({ ...line, left: alignment === "left" ? -width / 2 : alignment === "right" ? width / 2 - line.width : -line.width / 2 }));
+}
+
 /** Canvas font measurements expressed in the text plane's local coordinates. */
-export function textCaretLayout(text: string, size: number, lineHeight: number, measure: (text: string) => number, spacing: number): TextCaretPosition[] {
-  const lines = text.split("\n");
+export function textCaretLayout(text: string, size: number, lineHeight: number, measure: (text: string) => number, spacing: number, alignment: TextAlignment = "center"): TextCaretPosition[] {
+  const lines = textLineLayout(text, measure, spacing, alignment);
   const positions: TextCaretPosition[] = [];
   let lineStart = 0;
   lines.forEach((line, row) => {
-    const characters = [...line];
-    const width = measure(line) + Math.max(0, characters.length - 1) * spacing;
+    const characters = [...line.text];
     const y = ((lines.length - 1) / 2 - row) * lineHeight * size;
-    positions.push({ offset: lineStart, x: -width / 2, y });
+    positions.push({ offset: lineStart, x: line.left, y });
     let prefix = "";
     characters.forEach((character, index) => {
       prefix += character;
       const gapCount = Math.min(index + 1, characters.length - 1);
-      positions.push({ offset: lineStart + prefix.length, x: measure(prefix) + gapCount * spacing - width / 2, y });
+      positions.push({ offset: lineStart + prefix.length, x: measure(prefix) + gapCount * spacing + line.left, y });
     });
-    lineStart += line.length + 1;
+    lineStart += line.text.length + 1;
   });
   return positions;
 }

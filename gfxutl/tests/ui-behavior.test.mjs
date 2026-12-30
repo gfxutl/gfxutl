@@ -145,6 +145,97 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
   }
 });
 
+test("2D text formatting controls update rendering, preserve project data and support undo", async () => {
+  const { controller, clip, messages } = await previewController();
+  const { Text2DFormatting } = await server.ssrLoadModule("/components/text2d-formatting.tsx");
+  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule("/core/project/project-document.ts");
+  function Formatting() {
+    const snapshot = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+    return React.createElement(Text2DFormatting, { clip: snapshot.clips[0], onChange: (patch) => controller.updateClip(clip.id, patch) });
+  }
+  await render(React.createElement(Formatting));
+  const button = (label) => window.document.querySelector(`button[aria-label="${label}"]`);
+  assert.equal(button("中央揃え").getAttribute("aria-pressed"), "true");
+  for (const label of ["太字", "斜体", "下線"]) {
+    assert.equal(button(label).getAttribute("aria-pressed"), "false");
+    await React.act(async () => button(label).click());
+    assert.equal(button(label).getAttribute("aria-pressed"), "true");
+  }
+  await React.act(async () => button("左揃え").click());
+  assert.equal(button("中央揃え").getAttribute("aria-pressed"), "false");
+  assert.equal(controller.getSnapshot().clips[0].textAlign, "left");
+  await React.act(async () => button("右揃え").click());
+  assert.equal(button("左揃え").getAttribute("aria-pressed"), "false");
+  const geometry = messages.filter((message) => message.type === "timeline-patch").at(-1).patch.upserts[0].sceneObject.geometry;
+  assert.equal(geometry.bold, true);
+  assert.equal(geometry.italic, true);
+  assert.equal(geometry.underline, true);
+  assert.equal(geometry.textAlign, "right");
+  const snapshot = controller.getSnapshot();
+  const restored = parseProjectDocument(JSON.stringify(createProjectDocument({ ...snapshot, name: snapshot.projectName })));
+  for (const property of ["textBold", "textItalic", "textUnderline", "textAlign"]) assert.equal(restored.clips[0][property], snapshot.clips[0][property]);
+  // Separate the rendering assertions from history coalescing timing.
+  while (controller.getSnapshot().canUndo) await React.act(async () => controller.undo());
+  for (const label of ["太字", "斜体", "下線"]) assert.equal(button(label).getAttribute("aria-pressed"), "false");
+  assert.equal(button("中央揃え").getAttribute("aria-pressed"), "true");
+  while (controller.getSnapshot().canRedo) await React.act(async () => controller.redo());
+  assert.equal(button("右揃え").getAttribute("aria-pressed"), "true");
+  for (const label of ["太字", "斜体", "下線"]) {
+    await React.act(async () => button(label).click());
+    assert.equal(button(label).getAttribute("aria-pressed"), "false");
+  }
+});
+
+test("Canvas 2D text styles and line alignment use the same positions as insertion carets", async () => {
+  const { default: Text2DObject } = await server.ssrLoadModule("/core/engine/built-in-objects/text2d-object.ts");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+  const canvases = [];
+  class RecordingCanvas {
+    constructor(width, height) {
+      this.width = width; this.height = height;
+      this.context = {
+        font: "", fills: [], underlines: [], outlineUnderlines: [],
+        measureText(text) { return { width: [...text].length * 50 }; },
+        clearRect() {}, save() {}, restore() {}, strokeText() {},
+        fillText(text, x, y) { this.fills.push({ text, x, y, font: this.font }); },
+        fillRect(...rect) { this.underlines.push(rect); },
+        strokeRect(...rect) { this.outlineUnderlines.push(rect); },
+      };
+      canvases.push(this);
+    }
+    getContext(kind, options) {
+      assert.equal(kind, "2d");
+      assert.equal(options.willReadFrequently, true);
+      return this.context;
+    }
+  }
+  Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, value: RecordingCanvas });
+  try {
+    for (const textAlign of ["left", "center", "right"]) {
+      const geometry = Text2DObject.createGeometry({ id: "styled", kind: "text2d", text: "ABCD\nX", size: 1, rasterPixelsPerUnit: 100, bold: true, italic: true, underline: true, textAlign, outlineWidth: 2 });
+      const context = canvases.at(-1).context;
+      const [long, short] = context.fills;
+      assert.match(long.font, /^italic 700 100px /);
+      assert.equal(context.underlines.length, 2);
+      assert.equal(context.outlineUnderlines.length, 2);
+      if (textAlign === "left") assert.equal(short.x, long.x);
+      else if (textAlign === "right") assert.equal(short.x + 50, long.x + 200);
+      else assert.equal(short.x + 25, long.x + 100);
+      const positions = geometry.userData.gfxCanvasText.caretPositions;
+      const delta = positions.find((position) => position.offset === 5).x - positions[0].x;
+      assert.ok(Math.abs(delta - (short.x - long.x) / 100) < 1e-6);
+      geometry.dispose();
+    }
+    const plain = Text2DObject.createGeometry({ id: "plain", kind: "text2d", text: "Text" });
+    assert.match(canvases.at(-1).context.fills[0].font, /^normal normal /);
+    assert.equal(canvases.at(-1).context.underlines.length, 0);
+    plain.dispose();
+  } finally {
+    if (original) Object.defineProperty(globalThis, "OffscreenCanvas", original);
+    else delete globalThis.OffscreenCanvas;
+  }
+});
+
 test("Spectrum v3 color pickers show an opaque editor and publish only the latest color per frame", async () => {
   const { ColorPickerField } = await server.ssrLoadModule("/components/ui/color-picker-field.tsx");
   const changes = [];

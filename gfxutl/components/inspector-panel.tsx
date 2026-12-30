@@ -24,6 +24,7 @@ import { Button } from "./ui/button";
 import { Slider } from "./ui/slider";
 import { ColorPickerField } from "./ui/color-picker-field";
 import { FontPicker } from "./font-picker";
+import { Text2DFormatting } from "./text2d-formatting";
 import { useI18n } from "../core/i18n";
 
 const GEOMETRY_OPTIONS = THREE_GEOMETRY_CATALOG;
@@ -458,6 +459,7 @@ export function InspectorPanel() {
             onVariationsChange={(variations) => void controller.setTextFontVariations(selected.id, variations)}
           />
           <label className="range-field"><span>{t("文字間隔")}</span><Slider aria-label={t("文字間隔")} value={clampTextLetterSpacing(selected.letterSpacing ?? 0)} min={MIN_TEXT_LETTER_SPACING} max={MAX_TEXT_LETTER_SPACING} step={1} onChange={(event) => controller.updateClip(selected.id, { letterSpacing: clampTextLetterSpacing(Number(event.target.value)) })} /><output>{clampTextLetterSpacing(selected.letterSpacing ?? 0)}%</output></label>
+          {selected.textMode === "2d" && <Text2DFormatting clip={selected} onChange={(patch) => controller.updateClip(selected.id, patch)} />}
           <div className="field-grid"><NumberField label="サイズ" value={selected.fontSize ?? 1.2} onChange={(value) => controller.updateClip(selected.id, { fontSize: Math.max(0.01, value) })} />{selected.textMode !== "2d" && <NumberField label="奥行き" value={selected.textDepth ?? 0.12} onChange={(value) => controller.updateClip(selected.id, { textDepth: Math.max(0, value) })} />}</div>
           <ColorPickerField key={selected.id} className="color-field" label={t("色")} aria-label={t("テキスト色")} value={`#${(selected.textColor ?? 0x202020).toString(16).padStart(6, "0")}`} onChange={(value) => controller.updateClip(selected.id, { textColor: Number.parseInt(value.slice(1), 16) })} />
           <div className="text-decoration-title">{t("枠線")}</div>

@@ -107,6 +107,10 @@ export interface TimelineClip {
   textColor?: number;
   textOutlineColor?: number;
   textOutlineWidth?: number;
+  textBold?: boolean;
+  textItalic?: boolean;
+  textUnderline?: boolean;
+  textAlign?: import("../protocol/engine-protocol").TextAlignment;
   /** Timeline-only container height in pixels. */
   groupHeight?: number;
   /** Direct timeline container. This is separate from the Three.js scene parentId. */

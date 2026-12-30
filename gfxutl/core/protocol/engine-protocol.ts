@@ -26,6 +26,7 @@ export type MaterialKind = "basic" | "lambert" | "phong" | "standard" | "physica
 export type BlendMode = "normal" | "add" | "multiply" | "subtract" | "none";
 export type ToneMappingKind = "none" | "linear" | "reinhard" | "cineon" | "aces" | "agx" | "neutral";
 export type LightKind = "ambient" | "hemisphere" | "directional" | "point" | "spot" | "rectArea";
+export type TextAlignment = "left" | "center" | "right";
 
 export interface GeometrySpec {
   id: string;
@@ -51,6 +52,10 @@ export interface GeometrySpec {
   size?: number;
   /** Additional distance between glyphs, as a percentage of size. */
   letterSpacing?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  textAlign?: TextAlignment;
   depth?: number;
   color?: number;
   outlineColor?: number;
