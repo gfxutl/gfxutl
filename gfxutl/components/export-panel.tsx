@@ -5,7 +5,6 @@ import {
   Gauge16Regular as Gauge,
   Settings16Regular as Settings2,
   VideoClip16Regular as FileVideo2,
-  Image16Regular as Image,
 } from "@fluentui/react-icons";
 import { shallowEqual, useEditor } from "../core/interface";
 import { COMPOSITION_SIZE_PRESETS } from "../core/interface/composition-size";
@@ -53,7 +52,6 @@ export function ExportPanel() {
       <div className="export-estimate"><Gauge /><span>{t("推定ファイルサイズ")}</span><strong>{t("約 {value} MB", { value: estimatedMb.toFixed(1) })}</strong></div>
       {busy && <div className="export-progress"><ProgressBar value={state.exportProgress} aria-label={t("書き出し")} /><span>{Math.round(state.exportProgress * 100)}%</span></div>}
       {state.exportStatus === "done" && <div className="export-done"><CheckCircle2 /> {t("書き出しが完了しました")}</div>}
-      <Button className="export-submit" variant="outline" disabled={busy} onClick={controller.exportCurrentFrame}><Image />{t("現在フレームをPNG保存")}</Button>
       <Button className="export-submit" variant={busy ? "outline" : "default"} onClick={busy ? controller.cancelExport : controller.exportVideo}>{t(busy ? "書き出しをキャンセル" : "書き出しを開始")}</Button>
     </div>
   );
