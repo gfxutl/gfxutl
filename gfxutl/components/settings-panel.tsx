@@ -18,7 +18,7 @@ import { useI18n } from "../core/i18n";
 const MiB = 1024 * 1024;
 
 export function SettingsPanel() {
-  const { state, controller } = useEditor((value) => ({ cache: value.cache, duration: value.duration, fps: value.fps, projectName: value.projectName, settings: value.settings }), shallowEqual);
+  const { state, controller } = useEditor((value) => ({ cache: value.cache, duration: value.duration, fps: value.fps, projectName: value.projectName, settings: value.settings, renderer: value.background.scene.renderer }), shallowEqual);
   const { locale, setLocale, t } = useI18n();
   const settings = state.settings;
   const maxMb = Math.round(settings.ramPreviewMaxBytes / MiB);
@@ -59,6 +59,14 @@ export function SettingsPanel() {
         <strong>{t("{count} フレーム", { count: state.cache.entries })}</strong>
         <Button variant="ghost" size="icon" aria-label={t("RAMプレビューを消去")} disabled={!state.cache.entries} onClick={controller.clearCache}><Trash2 /></Button>
       </div>
+    </section>
+
+    <section className="settings-group" aria-labelledby="rendering-settings">
+      <div className="settings-group-title" id="rendering-settings"><Settings2 /> {t("描画")}</div>
+      <label className="settings-switch">
+        <span><strong>{t("オクルージョンカリング")}</strong><small id="occlusion-culling-description">{t("他の物体に完全に隠れたメッシュの描画を省略します。インスペクタのマスターカメラにも適用されます。")}</small></span>
+        <Switch aria-label={t("オクルージョンカリングを有効化")} aria-describedby="occlusion-culling-description" checked={state.renderer.occlusionCulling === true} onChange={(_, data) => controller.updateSceneSettings({ renderer: { ...state.renderer, occlusionCulling: data.checked } })} />
+      </label>
     </section>
 
     <section className="settings-group" aria-labelledby="editing-settings">

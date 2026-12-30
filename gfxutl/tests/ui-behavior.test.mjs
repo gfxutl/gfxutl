@@ -306,6 +306,46 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
   }
 });
 
+test("the settings tab applies occlusion to render requests and persists it with backwards-compatible defaults", async () => {
+  const { controller, renders } = await previewController();
+  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule("/core/project/project-document.ts");
+  let saved = 0;
+  controller.schedulePersistence = () => { saved++; };
+  globalThis.__gfxutlOcclusionSettingsController = controller;
+  const { createServer } = await import("vite");
+  const settingsServer = await createServer({
+    configFile: false, cacheDir: join(cacheDir, "occlusion-settings"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
+    plugins: [{ name: "occlusion-settings-runtime", enforce: "pre", load(id) {
+      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlOcclusionSettingsController;";
+    } }],
+  });
+  try {
+    const { SettingsPanel } = await settingsServer.ssrLoadModule("/components/settings-panel.tsx");
+    await render(React.createElement(SettingsPanel));
+    const toggle = window.document.querySelector('input[aria-label="オクルージョンカリングを有効化"]');
+    assert.equal(toggle.checked, false);
+    assert.match(window.document.getElementById(toggle.getAttribute("aria-describedby")).textContent, /マスターカメラ/);
+    await React.act(async () => toggle.click());
+    assert.equal(toggle.checked, true);
+    assert.equal(controller.getSnapshot().background.scene.renderer.occlusionCulling, true);
+    assert.equal(renders.at(-1)[4].renderer.occlusionCulling, true);
+    assert.ok(saved > 0);
+    const snapshot = controller.getSnapshot();
+    const project = createProjectDocument({ ...snapshot, name: snapshot.projectName });
+    assert.equal(parseProjectDocument(JSON.stringify(project)).background.scene.renderer.occlusionCulling, true);
+    delete project.background.scene.renderer.occlusionCulling;
+    assert.equal(parseProjectDocument(JSON.stringify(project)).background.scene.renderer.occlusionCulling, false);
+    await React.act(async () => toggle.click());
+    assert.equal(controller.getSnapshot().background.scene.renderer.occlusionCulling, false);
+    assert.equal(renders.at(-1)[4].renderer.occlusionCulling, false);
+  } finally {
+    await render(null);
+    await settingsServer.close();
+    delete globalThis.__gfxutlOcclusionSettingsController;
+  }
+});
+
 test("timeline bars keep the same height at every zoom and group ranges stay resizable", async () => {
   const { controller } = await previewController();
   const clips = ["group", "video", "audio", "title", "title", "object", "filter"].map((kind, index) => ({

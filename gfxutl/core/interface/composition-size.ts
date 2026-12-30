@@ -27,6 +27,7 @@ export function normalizeBackgroundSize(background: BackgroundObject, fallback: 
     height: normalizeCompositionDimension(background.height, fallbackHeight),
     scene: {
       ...background.scene,
+      renderer: { ...background.scene.renderer, occlusionCulling: background.scene.renderer.occlusionCulling === true },
       camera: {
         ...background.scene.camera,
         id: camera.id || "camera-1",

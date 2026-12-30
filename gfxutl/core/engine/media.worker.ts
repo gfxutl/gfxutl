@@ -2953,8 +2953,10 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
       const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(timelineTime, frameIndex);
       applyTimelineHierarchy(frameIndex.activeClips);
       await pluginRuntime.runFrame({ time: timelineTime, fps, mode: "export" }, { renderer: exportRenderer, scene: graphics.scene, camera: exportCamera });
-      if (exportPipeline) exportPipeline.render();
-      else exportRenderer.render(graphics.scene, exportCamera);
+      graphics.renderCamera(exportRenderer, exportCamera, () => {
+        if (exportPipeline) exportPipeline.render();
+        else exportRenderer.render(graphics!.scene, exportCamera);
+      });
       retiredFrames.forEach((retired) => retired.close());
       samplesToClose.forEach((sample) => sample?.close());
       for (const ready of readyClipIds) {
@@ -3025,8 +3027,10 @@ async function exportStill(message: Extract<EngineRequest, { type: "export-still
     await pluginRuntime.runFrame({ time: message.time, fps: previewFps, mode: "still" }, { renderer, scene: graphics.scene, camera });
     await renderer.compileAsync(graphics.scene, camera);
     pipeline = stillSettings.renderer.postProcessing ? createRenderPipeline(renderer, graphics.scene, camera, stillSettings) : null;
-    if (pipeline) pipeline.render();
-    else renderer.render(graphics.scene, camera);
+    graphics.renderCamera(renderer, camera, () => {
+      if (pipeline) pipeline.render();
+      else renderer.render(graphics!.scene, camera);
+    });
     retiredFrames.forEach((frame) => frame.close());
     samplesToClose.forEach((sample) => sample?.close());
     const blob = await exportCanvas.convertToBlob({ type: "image/png" });

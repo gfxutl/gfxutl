@@ -303,6 +303,7 @@ export interface PreviewTextCaretLocation { clipId: string; offset: number; posi
 export interface PreviewPickResult { clipId?: string; handle?: TransformHandleKind; camera?: boolean; cameraHandle?: CameraHandleKind; textBounds?: PreviewScreenBounds; textCaretOffset?: number }
 
 export interface RendererSettings {
+  occlusionCulling?: boolean;
   previewScale: number;
   toneMapping: ToneMappingKind;
   exposure: number;

@@ -10,6 +10,7 @@ import { objectPreviewFrustum } from "../protocol/object-preview-camera";
 import { nativePreviewPixelRatio } from "../protocol/preview-resolution";
 import { INSPECTOR_HELPERS_LAYER, TRANSFORM_HANDLES_LAYER } from "./editor-layers";
 import { inspectorDollyDistance } from "./inspector-camera-navigation";
+import { OcclusionCuller, renderWithOcclusion } from "./occlusion-culling";
 
 const INSPECTOR_LAYER = INSPECTOR_HELPERS_LAYER;
 const MAX_PREVIEW_MSAA_SAMPLES = 4;
@@ -51,6 +52,7 @@ export class ThreeRendererCore {
   private cameraSettingsSignature = "";
   private lightsSignature = "";
   private appliedSettingsSource: SceneSettings | null = null;
+  private readonly occlusionCuller = new OcclusionCuller();
 
   private constructor(renderer: THREE.WebGPURenderer, scene: THREE.Scene, settings: SceneSettings, callbacks: RendererCallbacks) {
     this.renderer = renderer;
@@ -379,7 +381,7 @@ export class ThreeRendererCore {
       this.renderPipeline = null;
       this.renderPipelineSignature = "";
       this.updateInspectorCamera();
-      this.renderer.render(this.scene, this.inspectorCamera);
+      this.renderCamera(this.renderer, this.inspectorCamera, () => this.renderer.render(this.scene, this.inspectorCamera));
       return;
     }
     const camera = this.objectPreviewActive ? this.objectPreviewCamera : this.activeCamera;
@@ -387,7 +389,7 @@ export class ThreeRendererCore {
       this.renderPipeline?.dispose();
       this.renderPipeline = null;
       this.renderPipelineSignature = "";
-      this.renderer.render(this.scene, camera);
+      this.renderCamera(this.renderer, camera, () => this.renderer.render(this.scene, camera));
       return;
     }
     const signature = renderPipelineSettingsSignature(this.settings, camera.uuid);
@@ -396,7 +398,12 @@ export class ThreeRendererCore {
       this.renderPipeline = createRenderPipeline(this.renderer, this.scene, camera, this.settings);
       this.renderPipelineSignature = signature;
     }
-    this.renderPipeline.render();
+    this.renderCamera(this.renderer, camera, () => this.renderPipeline!.render());
+  }
+
+  renderCamera(renderer: THREE.WebGPURenderer, camera: THREE.Camera, render: () => void) {
+    if (this.settings.renderer.occlusionCulling) renderWithOcclusion(renderer, this.scene, camera, this.occlusionCuller, render);
+    else render();
   }
 
   async precompile() { await this.renderer.compileAsync(this.scene, this.activeCamera); }
