@@ -384,8 +384,8 @@ async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nex
   encoder?.close();
   encoder = null;
   canvas = nextCanvas;
-  width = Math.max(2, Math.floor(nextWidth));
-  height = Math.max(2, Math.floor(nextHeight));
+  width = Math.max(1, nextWidth);
+  height = Math.max(1, nextHeight);
   dpr = nextDpr;
   graphics = await ThreeRendererCore.create(canvas, width, height, dpr, sceneSettings, {
     onError: (message) => send({ type: "error", message: `GPU: ${message}` }),
@@ -3153,8 +3153,8 @@ async function handleMessage(message: EngineRequest) {
       await render(lastTimelineTime, true, "realtime", previewFps);
     }
     if (message.type === "resize" && graphics) {
-      width = Math.max(2, Math.floor(message.width));
-      height = Math.max(2, Math.floor(message.height));
+      width = Math.max(1, message.width);
+      height = Math.max(1, message.height);
       dpr = message.dpr;
       graphics.resize(width, height, dpr);
       encoder?.close();

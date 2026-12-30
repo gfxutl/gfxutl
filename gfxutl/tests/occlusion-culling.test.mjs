@@ -4,16 +4,42 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import * as THREE from "three/webgpu";
+import CanvasTarget from "three/src/renderers/common/CanvasTarget.js";
 import { createServer } from "vite";
 
-let server, cacheDir, OcclusionCuller, renderWithOcclusion, ThreeRendererCore;
+let server, cacheDir, OcclusionCuller, renderWithOcclusion, ThreeRendererCore, nativePreviewViewport;
 before(async () => {
   cacheDir = await mkdtemp(join(tmpdir(), "gfxutl-occlusion-test-"));
   server = await createServer({ configFile: false, cacheDir, server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error" });
   ({ OcclusionCuller, renderWithOcclusion } = await server.ssrLoadModule("/core/engine/occlusion-culling.ts"));
   ({ ThreeRendererCore } = await server.ssrLoadModule("/core/engine/three-renderer-core.ts"));
+  ({ nativePreviewViewport } = await server.ssrLoadModule("/core/protocol/preview-resolution.ts"));
 });
 after(async () => { await server?.close(); if (cacheDir) await rm(cacheDir, { recursive: true, force: true }); });
+
+test("inspector renders at the measured physical viewport resolution across fractional DPI and resizes", () => {
+  const target = new CanvasTarget({ width: 1, height: 1 });
+  const drawn = [];
+  const renderer = {
+    setPixelRatio: (value) => target.setPixelRatio(value),
+    setSize: (width, height, style) => target.setSize(width, height, style),
+    render: () => drawn.push(target.getDrawingBufferSize(new THREE.Vector2()).toArray()),
+  };
+  const settings = { camera: { id: "camera-1", projection: "perspective", position: [0, 0, 10], target: [0, 0, 0], fov: 60, near: 0.1, far: 100, zoom: 1 }, renderer: { previewScale: 0.25, postProcessing: false } };
+  const core = new ThreeRendererCore(renderer, new THREE.Scene(), settings, {});
+  for (const [dpr, pixels] of [[1.25, [1001, 564]], [2, [1603, 901]], [1.1, [881, 496]]]) {
+    const viewport = nativePreviewViewport(801.2, 450.6, dpr, { width: pixels[0], height: pixels[1] });
+    core.resize(viewport.width, viewport.height, viewport.dpr);
+    core.applyCameraSettings(settings);
+    core.render("inspector");
+    assert.deepEqual(drawn.at(-1), pixels);
+    assert.equal(target.getPixelRatio(), dpr);
+    assert.equal(core.previewCamera, core.inspectorCamera);
+  }
+  core.inspectorGrid.geometry.dispose(); core.inspectorGrid.material.dispose();
+  core.inspectorAxes.geometry.dispose(); core.inspectorAxes.material.dispose();
+  core.cameraHelper.dispose();
+});
 
 function fixture(orthographic = false) {
   const scene = new THREE.Scene();

@@ -13,6 +13,7 @@ import { OPEN_GFX_TEXT_EVENT, type GfxTextEditorEntry } from "../core/interface/
 import { clampCropInsets, croppedPlaneGeometry, resolveCropDrag, type CropHandle } from "../core/protocol/preview-crop";
 import { OBJECT_PREVIEW_WORLD_HEIGHT } from "../core/protocol/object-preview-camera";
 import { PANEL_RESIZE_END_EVENT } from "../core/interface/panel-resize-session";
+import { observePreviewViewport } from "../core/interface/preview-viewport";
 import type { PreviewScreenBounds } from "../core/protocol/engine-protocol";
 import { PreviewTextEditor } from "./preview-text-editor";
 
@@ -46,8 +47,7 @@ export function PreviewPanel() {
   const stageRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const popoutRef = useRef<Window | null>(null);
-  const popoutObserverRef = useRef<ResizeObserver | null>(null);
-  const popoutDprCleanupRef = useRef<(() => void) | null>(null);
+  const popoutViewportRef = useRef<ReturnType<typeof observePreviewViewport> | null>(null);
   const pickFrameRef = useRef<number | null>(null);
   const pickSequenceRef = useRef(0);
   const pendingPickRef = useRef<{ x: number; y: number } | null>(null);
@@ -108,25 +108,22 @@ export function PreviewPanel() {
     const canvas = canvasRef.current;
     const stage = stageRef.current;
     if (!canvas || !stage || poppedOut || activeAudioClip || activeGfxTextId) return;
-    const rect = stage.getBoundingClientRect();
-    controller.connectPreview(canvas, Math.floor(rect.width), Math.floor(rect.height), window.devicePixelRatio);
     let resizeFrame = 0;
     const resize = () => {
       if (resizeFrame || document.body.classList.contains("is-resizing")) return;
       resizeFrame = window.requestAnimationFrame(() => {
         resizeFrame = 0;
         if (document.body.classList.contains("is-resizing")) return;
-        const next = stage.getBoundingClientRect();
-        controller.resizePreview(Math.floor(next.width), Math.floor(next.height), window.devicePixelRatio);
+        const next = viewport.measure();
+        controller.resizePreview(next.width, next.height, next.dpr);
       });
     };
-    const observer = new ResizeObserver(resize);
-    observer.observe(stage);
-    const stopDprObserver = observeDevicePixelRatio(window, resize);
+    const viewport = observePreviewViewport(stage, window, resize);
+    const initial = viewport.measure();
+    controller.connectPreview(canvas, initial.width, initial.height, initial.dpr);
     window.addEventListener(PANEL_RESIZE_END_EVENT, resize);
     return () => {
-      observer.disconnect();
-      stopDprObserver();
+      viewport.disconnect();
       window.removeEventListener(PANEL_RESIZE_END_EVENT, resize);
       if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
     };
@@ -146,16 +143,13 @@ export function PreviewPanel() {
 
   useEffect(() => () => {
     if (pickFrameRef.current !== null) cancelAnimationFrame(pickFrameRef.current);
-    popoutObserverRef.current?.disconnect();
-    popoutDprCleanupRef.current?.();
+    popoutViewportRef.current?.disconnect();
     if (popoutRef.current && !popoutRef.current.closed) popoutRef.current.close();
   }, []);
 
   const returnFromPopout = () => {
-    popoutObserverRef.current?.disconnect();
-    popoutObserverRef.current = null;
-    popoutDprCleanupRef.current?.();
-    popoutDprCleanupRef.current = null;
+    popoutViewportRef.current?.disconnect();
+    popoutViewportRef.current = null;
     popoutRef.current = null;
     setPoppedOut(false);
     setSurfaceKey((value) => value + 1);
@@ -178,18 +172,14 @@ export function PreviewPanel() {
     returnButton.setAttribute("aria-label", t("プレビューを戻す"));
     popoutRef.current = popup;
     setPoppedOut(true);
-    const attach = () => {
-      const rect = popupCanvas.getBoundingClientRect();
-      controller.connectPreview(popupCanvas, Math.max(2, Math.floor(rect.width)), Math.max(2, Math.floor(rect.height)), popup.devicePixelRatio);
-    };
-    attach();
     const resizePopup = () => {
-      const rect = popupCanvas.getBoundingClientRect();
-      controller.resizePreview(Math.floor(rect.width), Math.floor(rect.height), popup.devicePixelRatio);
+      const next = viewport.measure();
+      controller.resizePreview(next.width, next.height, next.dpr);
     };
-    popoutObserverRef.current = new ResizeObserver(resizePopup);
-    popoutObserverRef.current.observe(popupCanvas);
-    popoutDprCleanupRef.current = observeDevicePixelRatio(popup, resizePopup);
+    const viewport = observePreviewViewport(popupCanvas, popup, resizePopup);
+    popoutViewportRef.current = viewport;
+    const initial = viewport.measure();
+    controller.connectPreview(popupCanvas, initial.width, initial.height, initial.dpr);
     returnButton.addEventListener("click", () => popup.close());
     popup.addEventListener("beforeunload", returnFromPopout, { once: true });
   };
@@ -918,19 +908,4 @@ function previewCursorClass(handle: TransformHandleKind | null, object?: Preview
   const direction = { n: 0, ne: 1, e: 2, se: 3, s: 4, sw: 5, w: 6, nw: 7 }[handle];
   const rotatedDirection = ((direction + Math.round((object?.rotation ?? 0) / 45)) % 8 + 8) % 8;
   return ["preview-cursor-ns", "preview-cursor-nesw", "preview-cursor-ew", "preview-cursor-nwse"][rotatedDirection % 4];
-}
-
-function observeDevicePixelRatio(target: Window, onChange: () => void) {
-  let query: MediaQueryList | null = null;
-  const changed = () => {
-    query?.removeEventListener("change", changed);
-    onChange();
-    listen();
-  };
-  const listen = () => {
-    query = target.matchMedia(`(resolution: ${target.devicePixelRatio}dppx)`);
-    query.addEventListener("change", changed);
-  };
-  listen();
-  return () => query?.removeEventListener("change", changed);
 }
