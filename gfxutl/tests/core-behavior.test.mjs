@@ -128,6 +128,24 @@ test("all timeline bars share one height while groups retain their membership ra
   assert.equal(timelineClipHeight(expanded), TIMELINE_CLIP_HEIGHT);
 });
 
+test("virtual timeline serializes only changed render nodes during color edits", async () => {
+  const { VirtualTimeline } = await importTypeScript("../core/interface/virtual-timeline.ts");
+  const timeline = new VirtualTimeline();
+  const clips = Array.from({ length: 100 }, (_, index) => ({ id: `clip-${index}`, sceneObject: { material: { color: 0xffffff } } }));
+  timeline.snapshot(clips);
+  const next = [...clips];
+  next[0] = { ...clips[0], sceneObject: { material: { color: 0xff0000 } } };
+  const stringify = JSON.stringify;
+  let serializations = 0;
+  JSON.stringify = (value, ...args) => { serializations++; return stringify(value, ...args); };
+  let patch;
+  try { patch = timeline.reconcile(next); }
+  finally { JSON.stringify = stringify; }
+  assert.equal(serializations, 1);
+  assert.deepEqual(patch.upserts, [next[0]]);
+  assert.deepEqual(patch.removes, []);
+});
+
 test("non-media timeline object keyframes scale proportionally with duration", async () => {
   const { scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } = await importTypeScript("../core/interface/timeline-keyframe.ts");
   const keyframes = [

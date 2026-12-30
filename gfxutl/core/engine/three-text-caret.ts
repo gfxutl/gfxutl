@@ -31,7 +31,7 @@ export class ThreeTextCaret {
     points.setXYZ(0, caret.x, caret.y - halfHeight, 0.001);
     points.setXYZ(1, caret.x, caret.y + halfHeight, 0.001);
     points.needsUpdate = true;
-    this.line.material.color.setHex(layout?.caretColor ?? 0x202020);
+    this.line.material.color.setHex(text.userData.gfxTextCaretColor ?? layout?.caretColor ?? 0x202020);
     this.line.layers.mask = text.layers.mask;
     if (this.line.parent !== text) text.add(this.line);
     this.line.visible = visible;

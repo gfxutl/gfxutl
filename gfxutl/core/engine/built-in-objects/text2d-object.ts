@@ -26,10 +26,6 @@ function contextFor(canvas: CanvasSurface) {
   return context;
 }
 
-function colorCss(color: number) {
-  return `#${Math.max(0, Math.min(0xffffff, color)).toString(16).padStart(6, "0")}`;
-}
-
 function canvasFont(fontPixels: number, spec: GeometrySpec) {
   const family = (spec.fontId ? `GfxUtl Canvas ${spec.fontId}` : spec.fontFamily || "sans-serif").replace(/["\\]/g, "");
   const baseWeight = fontVariationWeight(spec.fontVariations);
@@ -96,8 +92,10 @@ function createCanvasTextGeometry(spec: GeometrySpec) {
   context.textBaseline = "middle";
   context.lineJoin = "round";
   context.miterLimit = 2;
-  context.fillStyle = colorCss(spec.color ?? 0x202020);
-  context.strokeStyle = colorCss(spec.outlineColor ?? 0xffffff);
+  // Green stores fill coverage and red stores outline coverage. The palette is
+  // applied by GPU uniforms, so choosing a color never rasterizes text again.
+  context.fillStyle = "#00ff00";
+  context.strokeStyle = "#ff0000";
   context.lineWidth = outlinePixels * 2;
   lines.forEach((line, index) => {
     const left = width / 2 + line.left * rasterScale;
@@ -106,7 +104,7 @@ function createCanvasTextGeometry(spec: GeometrySpec) {
   });
 
   const texture = new THREE.CanvasTexture(canvas as HTMLCanvasElement);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.colorSpace = THREE.NoColorSpace;
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.generateMipmaps = true;
@@ -130,6 +128,7 @@ export default class Text2DObject extends BuiltInObject {
     const texture = geometry.userData.gfxCanvasTextTexture as THREE.Texture | undefined;
     for (const item of Array.isArray(this.material) ? this.material : [this.material]) {
       item.userData.gfxObjectMap = texture;
+      item.userData.gfxTextColorMask = true;
       if ("map" in item) (item as THREE.Material & { map: THREE.Texture | null }).map = texture ?? null;
       item.needsUpdate = true;
     }

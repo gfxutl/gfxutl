@@ -190,6 +190,7 @@ export class EditorController {
   private lastPlaybackFrame = -1;
   private renderClipSource: readonly TimelineClip[] | null = null;
   private renderClipCache: RenderClip[] = [];
+  private renderNodeCache = new WeakMap<TimelineClip, { context: string; node: RenderClip }>();
   private renderClipContextSignature = "";
   private mediaPlanClipSource: readonly TimelineClip[] | null = null;
   private mediaPlanAssetSource: readonly MediaAsset[] | null = null;
@@ -1032,68 +1033,75 @@ export class EditorController {
       .filter((clip) => !clip.muted && (!visualSolo || clip.solo));
     this.renderClipSource = this.state.clips;
     this.renderClipContextSignature = renderClipContextSignature;
-    this.renderClipCache = visualClips.map((clip) => ({
-      id: clip.id,
-      assetId: clip.assetId,
-      start: clip.start,
-      duration: clip.duration,
-      offset: clip.offset,
-      positionX: clip.positionX ?? 0,
-      positionY: clip.positionY ?? 0,
-      positionZ: clip.positionZ ?? 0,
-      scale: clip.scale ?? 100,
-      scaleX: clip.scaleX ?? 100,
-      scaleY: clip.scaleY ?? 100,
-      rotation: clip.rotation ?? 0,
-      rotationX: clip.rotationX ?? 0,
-      rotationY: clip.rotationY ?? 0,
-      visible: (clip.visible ?? true) && !clip.muted && (!visualSolo || clip.solo === true || clip.kind === "audio"),
-      layer: clip.layer ?? 0,
-      parentId: clip.parentId,
-      opacity: clip.opacity ?? 100,
-      transitionIn: Math.max(0, clip.transitionIn ?? 0),
-      transitionOut: Math.max(0, clip.transitionOut ?? 0),
-      volume: clip.muted || (audioSolo && !clip.solo) ? -60 : clip.volume ?? 0,
-      pan: clip.pan ?? 0,
-      speed: clip.speed ?? 100,
-      audioProcessing: clip.audioProcessing,
-      cropLeft: clip.cropLeft ?? 0,
-      cropRight: clip.cropRight ?? 0,
-      cropTop: clip.cropTop ?? 0,
-      cropBottom: clip.cropBottom ?? 0,
-      effects: clip.effects ?? [],
-      colorGrading: resolveColorGrading(clip.colorGrading),
-      propertyActionOrder: resolveClipPropertyActions(clip).map((action) => action.kind),
-      filterStack: clip.kind === "audio" ? [] : filters
-        .filter((filter) => filter.start < clip.start + clip.duration && filter.start + filter.duration > clip.start)
-        .map((filter) => ({
-          id: filter.id,
-          start: filter.start,
-          duration: filter.duration,
-          enabled: filter.visible !== false,
-          positionX: filter.positionX ?? 0,
-          positionY: filter.positionY ?? 0,
-          positionZ: filter.positionZ ?? 0,
-          scale: filter.scale ?? 100,
-          scaleX: filter.scaleX ?? 100,
-          scaleY: filter.scaleY ?? 100,
-          rotation: filter.rotation ?? 0,
-          opacity: filter.opacity ?? 100,
-          compositionAspect: this.state.background.width / Math.max(1, this.state.background.height),
-          effects: filter.effects ?? [],
-          keyframes: filter.keyframes ?? [],
-        })),
-      masks: clip.masks ?? [],
-      keyframes: clip.keyframes ?? [],
-      particleSystem: clip.particleSystem,
-      modelAnimation: clip.modelAnimation,
-      modelAnimationLayers: clip.modelAnimationLayers ? structuredClone(clip.modelAnimationLayers) : undefined,
-      modelBonePoses: clip.modelBonePoses ? structuredClone(clip.modelBonePoses) : undefined,
-      instanceCount: clip.instanceCount ?? 1,
-      instanceSpacing: clip.instanceSpacing ?? 2.5,
-      renderOrder: 0,
-      sceneObject: this.sceneObjectForClip(clip),
-    }));
+    const nodeContext = JSON.stringify([renderClipContextSignature, visualSolo, audioSolo, filters]);
+    this.renderClipCache = visualClips.map((clip) => {
+      const cached = this.renderNodeCache.get(clip);
+      if (cached?.context === nodeContext) return cached.node;
+      const node: RenderClip = {
+        id: clip.id,
+        assetId: clip.assetId,
+        start: clip.start,
+        duration: clip.duration,
+        offset: clip.offset,
+        positionX: clip.positionX ?? 0,
+        positionY: clip.positionY ?? 0,
+        positionZ: clip.positionZ ?? 0,
+        scale: clip.scale ?? 100,
+        scaleX: clip.scaleX ?? 100,
+        scaleY: clip.scaleY ?? 100,
+        rotation: clip.rotation ?? 0,
+        rotationX: clip.rotationX ?? 0,
+        rotationY: clip.rotationY ?? 0,
+        visible: (clip.visible ?? true) && !clip.muted && (!visualSolo || clip.solo === true || clip.kind === "audio"),
+        layer: clip.layer ?? 0,
+        parentId: clip.parentId,
+        opacity: clip.opacity ?? 100,
+        transitionIn: Math.max(0, clip.transitionIn ?? 0),
+        transitionOut: Math.max(0, clip.transitionOut ?? 0),
+        volume: clip.muted || (audioSolo && !clip.solo) ? -60 : clip.volume ?? 0,
+        pan: clip.pan ?? 0,
+        speed: clip.speed ?? 100,
+        audioProcessing: clip.audioProcessing,
+        cropLeft: clip.cropLeft ?? 0,
+        cropRight: clip.cropRight ?? 0,
+        cropTop: clip.cropTop ?? 0,
+        cropBottom: clip.cropBottom ?? 0,
+        effects: clip.effects ?? [],
+        colorGrading: resolveColorGrading(clip.colorGrading),
+        propertyActionOrder: resolveClipPropertyActions(clip).map((action) => action.kind),
+        filterStack: clip.kind === "audio" ? [] : filters
+          .filter((filter) => filter.start < clip.start + clip.duration && filter.start + filter.duration > clip.start)
+          .map((filter) => ({
+            id: filter.id,
+            start: filter.start,
+            duration: filter.duration,
+            enabled: filter.visible !== false,
+            positionX: filter.positionX ?? 0,
+            positionY: filter.positionY ?? 0,
+            positionZ: filter.positionZ ?? 0,
+            scale: filter.scale ?? 100,
+            scaleX: filter.scaleX ?? 100,
+            scaleY: filter.scaleY ?? 100,
+            rotation: filter.rotation ?? 0,
+            opacity: filter.opacity ?? 100,
+            compositionAspect: this.state.background.width / Math.max(1, this.state.background.height),
+            effects: filter.effects ?? [],
+            keyframes: filter.keyframes ?? [],
+          })),
+        masks: clip.masks ?? [],
+        keyframes: clip.keyframes ?? [],
+        particleSystem: clip.particleSystem,
+        modelAnimation: clip.modelAnimation,
+        modelAnimationLayers: clip.modelAnimationLayers ? structuredClone(clip.modelAnimationLayers) : undefined,
+        modelBonePoses: clip.modelBonePoses ? structuredClone(clip.modelBonePoses) : undefined,
+        instanceCount: clip.instanceCount ?? 1,
+        instanceSpacing: clip.instanceSpacing ?? 2.5,
+        renderOrder: 0,
+        sceneObject: this.sceneObjectForClip(clip),
+      };
+      this.renderNodeCache.set(clip, { context: nodeContext, node });
+      return node;
+    });
     return this.renderClipCache;
   }
 
@@ -1353,7 +1361,9 @@ export class EditorController {
       ...(sizeChanged ? { exportSettings: { ...this.state.exportSettings, width: next.width, height: next.height } } : {}),
     });
     if (sizeChanged) this.engine.clearCache();
-    this.renderPreview(true);
+    this.invalidatePreviewCache();
+    this.schedulePersistence();
+    this.renderPreview(false);
   };
   updateBackgroundSize = (width: number, height: number) => this.updateBackground({
     width: normalizeCompositionDimension(width, this.state.background.width),
@@ -1380,7 +1390,9 @@ export class EditorController {
     const sceneKeyframeIds = new Set(scene.keyframes?.map((keyframe) => keyframe.id) ?? []);
     const selectedCameraKeyframeIds = this.state.selectedCameraKeyframeIds.filter((id) => sceneKeyframeIds.has(id));
     this.update({ background: { ...this.state.background, color: scene.background.color, scene }, selectedCameraKeyframeIds, backgroundSelected: selectedCameraKeyframeIds.length === 0 });
-    this.renderPreview(true);
+    this.invalidatePreviewCache();
+    this.schedulePersistence();
+    this.renderPreview(false);
   };
   addCamera = () => {
     const current = this.state.background.scene.camera;
@@ -2004,8 +2016,15 @@ export class EditorController {
         return verticallyRelated && clip.start >= oldEnd - 0.5 / this.state.fps ? { ...clip, start: Math.max(0, clip.start + delta) } : clip;
       });
     }
-    if (hasGroupBoundaryCrossing(proposed)) return;
-    this.update({ clips: assignTimelineGroups(proposed) });
+    const timelineGeometryChanged = Object.keys(patch).some((key) => ["start", "duration", "y", "kind", "groupHeight", "groupId", "speed"].includes(key));
+    if (timelineGeometryChanged) {
+      if (hasGroupBoundaryCrossing(proposed)) return;
+      proposed = assignTimelineGroups(proposed);
+    }
+    const preserveMediaPlan = this.mediaPlanClipSource === this.state.clips
+      && Object.keys(patch).every((key) => !["id", "assetId", "start", "duration", "speed"].includes(key));
+    this.update({ clips: proposed });
+    if (preserveMediaPlan) this.mediaPlanClipSource = proposed;
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);

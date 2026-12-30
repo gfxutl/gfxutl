@@ -16,5 +16,6 @@ export function alignExportRangeToSequence<T extends { fps: number; startTime: n
   const outputFps = Number.isFinite(settings.fps) ? Math.max(1, settings.fps) : 1;
   const maximumStart = Math.max(0, endTime - 1 / outputFps);
   const requestedStart = Number.isFinite(settings.startTime) ? settings.startTime : 0;
-  return { ...settings, startTime: Math.max(0, Math.min(maximumStart, requestedStart)), endTime };
+  const startTime = Math.max(0, Math.min(maximumStart, requestedStart));
+  return settings.startTime === startTime && settings.endTime === endTime ? settings : { ...settings, startTime, endTime };
 }

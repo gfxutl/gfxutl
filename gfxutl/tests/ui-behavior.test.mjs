@@ -323,6 +323,164 @@ test("3D text color updates reuse materials without recompiling shaders", async 
   replacement.dispose();
 });
 
+test("scene and effect color edits keep GPU shader nodes and material versions", async () => {
+  const THREE = await import("three/webgpu");
+  const { ThreeSceneCore } = await server.ssrLoadModule("/core/engine/three-scene-core.ts");
+  const core = new ThreeSceneCore(new THREE.Scene());
+  try {
+    for (const effects of [[], [{ id: "tint", kind: "tint", enabled: true, params: { red: 40, green: 60, blue: 80 } }]]) {
+      const spec = { id: "color-object", geometry: { id: "box", kind: "box" }, material: { kind: "standard", color: 0x123456, effects } };
+      const root = await core.upsert(spec);
+      const material = root.material;
+      const graph = material.colorNode;
+      const version = material.version;
+      for (let index = 0; index < 60; index++) {
+        const nextEffects = effects.map((effect) => ({ ...effect, params: { ...effect.params, red: index + 1 } }));
+        const next = await core.upsert({ ...spec, material: { ...spec.material, color: 0x123457 + index, emissive: index, effects: nextEffects } });
+        assert.equal(next, root);
+        assert.equal(next.material, material);
+        assert.equal(material.colorNode, graph);
+        assert.equal(material.version, version);
+        assert.equal(material.color.getHex(), 0x123457 + index);
+        assert.equal(material.emissive.getHex(), index);
+      }
+      if (effects.length) {
+        const white = await core.upsert({ ...spec, material: { ...spec.material, effects: [{ ...effects[0], params: { red: 100, green: 100, blue: 100 } }] } });
+        assert.equal(white.material.colorNode, graph);
+        assert.equal(white.material.version, version);
+      }
+      const changed = await core.upsert({ ...spec, material: { ...spec.material, effects: [...effects, { id: "contrast", kind: "contrast", enabled: true, params: { amount: 50 } }] } });
+      assert.notEqual(changed.material.colorNode, graph);
+      assert.ok(changed.material.version > version);
+      core.remove(spec.id);
+    }
+  } finally { core.dispose(); }
+});
+
+test("effect color bindings retain RGB nodes, defaults and structural invalidation", async () => {
+  const { EffectColorBindings, shaderEffectStructure } = await server.ssrLoadModule("/core/engine/effect-color-bindings.ts");
+  const bindings = new EffectColorBindings();
+  const effect = { id: "range", kind: "colorRange", enabled: true, params: { sourcered: 100, sourcegreen: 25, sourceblue: 0, threshold: 20 } };
+  const source = bindings.resolve(effect, "source", [100, 0, 0]);
+  const target = bindings.resolve(effect, "target", [0, 0, 100]);
+  assert.deepEqual(source.value.toArray(), [1, 0.25, 0]);
+  assert.deepEqual(target.value.toArray(), [0, 0, 1]);
+  const signature = JSON.stringify(shaderEffectStructure([effect]));
+  const changed = { ...effect, params: { ...effect.params, sourcered: 10, targetgreen: 75 } };
+  bindings.update([changed]);
+  assert.equal(bindings.resolve(changed, "source", [100, 0, 0]), source);
+  assert.deepEqual(source.value.toArray(), [0.1, 0.25, 0]);
+  assert.deepEqual(target.value.toArray(), [0, 0.75, 1]);
+  assert.equal(JSON.stringify(shaderEffectStructure([changed])), signature);
+  assert.notEqual(JSON.stringify(shaderEffectStructure([{ ...changed, params: { ...changed.params, threshold: 40 } }])), signature);
+});
+
+test("2D text colors reuse shared coverage textures and update each object's palette and caret", async () => {
+  const THREE = await import("three/webgpu");
+  const { ThreeSceneCore } = await server.ssrLoadModule("/core/engine/three-scene-core.ts");
+  const { ThreeTextCaret } = await server.ssrLoadModule("/core/engine/three-text-caret.ts");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
+  let canvases = 0;
+  let measurements = 0;
+  class ColorMaskCanvas {
+    constructor(width, height) { this.width = width; this.height = height; canvases++; }
+    getContext(_, options) {
+      assert.equal(options.willReadFrequently, true);
+      return { measureText(text) { measurements++; return { width: text.length * 50 }; }, clearRect() {}, save() {}, restore() {}, fillText() {}, strokeText() {}, fillRect() {}, strokeRect() {} };
+    }
+  }
+  Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, value: ColorMaskCanvas });
+  const core = new ThreeSceneCore(new THREE.Scene());
+  const caret = new ThreeTextCaret();
+  try {
+    const spec = { id: "text-a", geometry: { id: "text", kind: "text2d", text: "Shared text", color: 0x112233, outlineColor: 0xffffff, outlineWidth: 2 }, material: { kind: "standard", color: 0xffffff, transparent: true } };
+    const first = await core.upsert(spec);
+    const second = await core.upsert({ ...spec, id: "text-b", geometry: { ...spec.geometry, color: 0x990000 } });
+    assert.equal(first.geometry, second.geometry);
+    const beforeCanvases = canvases;
+    const beforeMeasurements = measurements;
+    const texture = first.material.map;
+    assert.equal(texture.colorSpace, THREE.NoColorSpace);
+    const textureVersion = texture.version;
+    const materialVersion = first.material.version;
+    const graph = first.material.colorNode;
+    const secondPalette = second.material.userData.gfxMaterialEffects.color;
+    for (let index = 0; index < 60; index++) {
+      const next = await core.upsert({ ...spec, geometry: { ...spec.geometry, color: 0x112234 + index, outlineColor: index } });
+      assert.equal(next, first);
+      assert.equal(first.geometry, second.geometry);
+      assert.equal(first.material.map, texture);
+      assert.equal(texture.version, textureVersion);
+      assert.equal(first.material.version, materialVersion);
+      assert.equal(first.material.colorNode, graph);
+      assert.equal(first.material.userData.gfxMaterialEffects.color.value.getHex(), 0x112234 + index);
+      assert.equal(first.material.userData.gfxMaterialEffects.outlineColor.value.getHex(), index);
+      assert.equal(secondPalette.value.getHex(), 0x990000);
+      caret.sync(first, 2, true);
+      assert.equal(caret.line.material.color.getHex(), 0x112234 + index);
+    }
+    assert.equal(canvases, beforeCanvases);
+    assert.equal(measurements, beforeMeasurements);
+    const resized = await core.upsert({ ...spec, geometry: { ...spec.geometry, size: 2 } });
+    assert.notEqual(resized.geometry, second.geometry);
+    assert.ok(canvases > beforeCanvases);
+  } finally {
+    caret.dispose();
+    core.dispose();
+    if (original) Object.defineProperty(globalThis, "OffscreenCanvas", original);
+    else delete globalThis.OffscreenCanvas;
+  }
+});
+
+test("color edits preserve other render nodes and defer RAM preview encoding", async () => {
+  const { controller, clip, renders } = await previewController();
+  controller.state = { ...controller.getSnapshot(), activePreviewClipId: null, activePreviewView: "camera", clips: Array.from({ length: 20 }, (_, index) => ({ ...clip, id: `retained-${index}`, y: index * 40 })) };
+  let mediaPlans = 0;
+  const build = controller.mediaReadPlanner.build.bind(controller.mediaReadPlanner);
+  controller.mediaReadPlanner.build = (...args) => { mediaPlans++; return build(...args); };
+  controller.renderPreview(false);
+  const before = controller.getRenderClips();
+  const exportSettings = controller.getSnapshot().exportSettings;
+  controller.updateClip(before[0].id, { textColor: 0xff0000 });
+  const after = controller.getRenderClips();
+  assert.notEqual(after[0], before[0]);
+  assert.ok(after.slice(1).every((node, index) => node === before[index + 1]));
+  assert.equal(mediaPlans, 1);
+  assert.equal(controller.getSnapshot().exportSettings, exportSettings);
+  for (let index = 0; index < 20; index++) {
+    controller.updateBackground({ color: index });
+    const scene = controller.getSnapshot().background.scene;
+    controller.updateSceneSettings({ background: { ...scene.background, fogColor: index } });
+  }
+  assert.ok(renders.length > 20);
+  assert.ok(renders.every((args) => args[1] === false));
+  controller.updateClip(before[0].id, { start: 1 });
+  assert.equal(mediaPlans, 2);
+});
+
+test("background and fog colors retain their Three.js objects", async () => {
+  const THREE = await import("three/webgpu");
+  const { ThreeRendererCore } = await server.ssrLoadModule("/core/engine/three-renderer-core.ts");
+  const { controller } = await previewController();
+  const core = Object.create(ThreeRendererCore.prototype);
+  core.scene = new THREE.Scene();
+  core.callbacks = {};
+  const settings = structuredClone(controller.getSnapshot().background.scene);
+  settings.background.fogEnabled = true;
+  core.applySceneSettings(settings);
+  const background = core.scene.background;
+  const fog = core.scene.fog;
+  for (let index = 0; index < 60; index++) {
+    settings.background.color = index;
+    settings.background.fogColor = index + 1;
+    core.applySceneSettings(settings);
+    assert.equal(core.scene.background, background);
+    assert.equal(core.scene.fog, fog);
+    assert.equal(background.getHex(), index);
+    assert.equal(fog.color.getHex(), index + 1);
+  }
+});
+
 test("Space toggles playback after focusing other panels without activating their controls", async () => {
   const { controller } = await previewController();
   let toggles = 0;

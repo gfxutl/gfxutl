@@ -31,6 +31,7 @@ import { SequentialSampleCursor } from "./sequential-sample-cursor";
 import { previewTextBounds } from "./preview-text-bounds";
 import { ThreeTextCaret } from "./three-text-caret";
 import { previewTextCaretOffset } from "./preview-text-caret";
+import { EffectColorBindings, isShaderEffect, shaderEffectStructure } from "./effect-color-bindings";
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 const canceledExports = new Set<string>();
@@ -608,7 +609,7 @@ function fittedPlaneSize(aspect: number) {
 function visualEffectSignature(clip: RenderClip) {
   return JSON.stringify([
     isNeutralColorGrading(clip.colorGrading) ? null : clip.colorGrading,
-    clip.effects.filter((effect) => effect.enabled && !isNeutralClipEffect(effect) && effect.kind !== "transform" && (effect.kind !== "opacity" || effect.filterRegion)),
+    shaderEffectStructure(clip.effects.filter((effect) => effect.kind !== "transform" && (effect.kind !== "opacity" || effect.filterRegion))),
     clip.masks.filter((mask) => mask.enabled),
     clip.propertyActionOrder,
   ]);
@@ -660,7 +661,8 @@ function applyColorGrading(input: any, grading: RenderClip["colorGrading"]) {
 
 function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
   const filterMasks = createFilterRegionNodeCache();
-  const activeEffects = clip.effects.filter((effect) => effect.enabled && !isNeutralClipEffect(effect));
+  const activeEffects = clip.effects.filter(isShaderEffect);
+  const effectColors = new EffectColorBindings();
   const activeMasks = clip.masks.filter((mask) => mask.enabled);
   const hasFragmentEffects = activeEffects.some((effect) => effect.kind !== "transform" && effect.kind !== "meshDeform" && (effect.kind !== "opacity" || Boolean(effect.filterRegion)));
   if (isNeutralColorGrading(clip.colorGrading) && !activeMasks.length && !hasFragmentEffects) {
@@ -669,6 +671,7 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
     material.opacityNode = opacityNode;
     material.userData.gfxOpacityNode = opacityNode;
     material.userData.gfxAlphaMasked = false;
+    material.userData.gfxEffectColors = effectColors;
     material.positionNode = meshDeformedPosition(activeEffects, filterMasks);
     return material;
   }
@@ -690,6 +693,7 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
       filterMasks,
       texel: vec2(float(1).div(sourceSize.x), float(1).div(sourceSize.y)),
       input: outputColor,
+      resolveColor: effectColors.resolve,
     });
   };
   const applyMasks = () => {
@@ -712,6 +716,7 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
   material.opacityNode = opacityNode;
   material.userData.gfxOpacityNode = opacityNode;
   material.userData.gfxAlphaMasked = alphaMasked;
+  material.userData.gfxEffectColors = effectColors;
   material.colorNode = outputColor;
   material.positionNode = meshDeformedPosition(activeEffects, filterMasks);
   return material;
@@ -755,7 +760,10 @@ function refreshVisualMaterial(surface: VideoSurface | ImageSurface, clip: Rende
     surface.cropSignature = "";
   }
   const signature = visualEffectSignature(clip);
-  if (surface.effectSignature === signature) return;
+  if (surface.effectSignature === signature) {
+    (surface.mesh.material.userData.gfxEffectColors as EffectColorBindings | undefined)?.update(clip.effects);
+    return;
+  }
   const previous = surface.mesh.material;
   surface.mesh.material = createVisualMaterial(surface.texture, clip);
   surface.effectSignature = signature;
@@ -1332,9 +1340,12 @@ function ensureParticleSurface(clip: RenderClip, renderer: THREE.WebGPURenderer)
   const spec = clip.particleSystem!;
   const count = Math.max(1, Math.min(100_000, Math.floor(spec.count)));
   const gpu = (renderer.backend as THREE.WebGPURenderer["backend"] & { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
-  const signature = JSON.stringify([count, spec.size, spec.spread, spec.speed, spec.color, gpu]);
+  const signature = JSON.stringify([count, spec.size, spec.spread, spec.speed, gpu]);
   let surface = particleSurfaces.get(clip.id);
-  if (surface?.signature === signature) return surface;
+  if (surface?.signature === signature) {
+    surface.material.color.setHex(spec.color);
+    return surface;
+  }
   if (surface) removeParticleSurface(clip.id);
   const geometry = new THREE.BufferGeometry();
   const material = new THREE.PointsNodeMaterial({ color: spec.color, size: Math.max(0.001, spec.size), sizeAttenuation: true, transparent: clip.opacity < 100, depthTest: true, depthWrite: clip.opacity >= 100 });

@@ -218,14 +218,21 @@ export class ThreeRendererCore {
   private applySceneSettings(settings: SceneSettings) {
     const backgroundTexture = settings.background.backgroundAssetId ? this.callbacks.resolveTexture?.(settings.background.backgroundAssetId, "background") : undefined;
     const environmentTexture = settings.background.environmentAssetId ? this.callbacks.resolveTexture?.(settings.background.environmentAssetId, "environment") : undefined;
-    this.scene.background = settings.renderer.transparentBackground ? null : backgroundTexture ?? new THREE.Color(settings.background.color);
+    if (settings.renderer.transparentBackground) this.scene.background = null;
+    else if (backgroundTexture) this.scene.background = backgroundTexture;
+    else if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(settings.background.color);
+    else this.scene.background = new THREE.Color(settings.background.color);
     this.scene.environment = environmentTexture ?? null;
     this.scene.environmentIntensity = Math.max(0, settings.background.environmentIntensity ?? 1);
     this.scene.environmentRotation.set(0, THREE.MathUtils.degToRad(settings.background.environmentRotation ?? 0), 0);
     this.scene.backgroundBlurriness = THREE.MathUtils.clamp(settings.background.backgroundBlurriness ?? 0, 0, 1);
-    this.scene.fog = settings.background.fogEnabled
-      ? new THREE.Fog(settings.background.fogColor, settings.background.fogNear, Math.max(settings.background.fogNear + 0.001, settings.background.fogFar))
-      : null;
+    if (settings.background.fogEnabled) {
+      const fog = this.scene.fog instanceof THREE.Fog ? this.scene.fog : new THREE.Fog(settings.background.fogColor);
+      fog.color.setHex(settings.background.fogColor);
+      fog.near = settings.background.fogNear;
+      fog.far = Math.max(fog.near + 0.001, settings.background.fogFar);
+      this.scene.fog = fog;
+    } else this.scene.fog = null;
   }
 
   private applyCameraSettings(settings: SceneSettings) {

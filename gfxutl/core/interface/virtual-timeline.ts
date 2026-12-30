@@ -35,9 +35,13 @@ export class VirtualTimeline {
       this.nodes.delete(id);
     }
     for (const clip of clips) {
-      const signature = JSON.stringify(clip);
       const previous = this.nodes.get(clip.id);
-      if (previous?.signature === signature) continue;
+      if (previous?.clip === clip) continue;
+      const signature = JSON.stringify(clip);
+      if (previous?.signature === signature) {
+        previous.clip = clip;
+        continue;
+      }
       upserts.push(clip);
       this.nodes.set(clip.id, { clip, signature });
     }
