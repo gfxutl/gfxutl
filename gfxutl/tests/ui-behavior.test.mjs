@@ -459,7 +459,7 @@ test("the settings tab applies occlusion to render requests and persists it with
   }
 });
 
-test("portrait panes switch without remounting and retain desktop layout after rotation", async () => {
+test("portrait panes switch on media drags without remounting and retain desktop layout after rotation", async () => {
   const { controller } = await previewController();
   let playbackToggles = 0;
   controller.togglePlayback = () => { playbackToggles++; };
@@ -534,6 +534,34 @@ test("portrait panes switch without remounting and retain desktop layout after r
     await select("メディア");
     await React.act(async () => toolbarButton("1フレーム戻る").click());
     assert.equal(controller.getSnapshot().currentTime, 0);
+    const timelineTab = composite.querySelector('.composite-tabs [value="timeline"]');
+    const hoverTimeline = async (eventType, types) => {
+      const dataTransfer = { types, dropEffect: "none", getData() { throw new Error("drag data is protected before drop"); } };
+      const event = new window.Event(eventType, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+      // A finger may be over the label inside the tab button.
+      await React.act(async () => timelineTab.querySelector(".fui-Tab__content").dispatchEvent(event));
+      return { event, dataTransfer };
+    };
+    for (const types of [["text/plain"], ["Files"], []]) {
+      const { event } = await hoverTimeline("dragenter", types);
+      assert.equal(composite.dataset.activePane, "media");
+      assert.equal(event.defaultPrevented, false);
+    }
+    for (const type of ["application/x-gfxutl-asset", "application/x-gfxutl-path"]) {
+      for (const eventType of ["dragenter", "dragover"]) {
+        await select("メディア");
+        const { event, dataTransfer } = await hoverTimeline(eventType, [type, "text/plain"]);
+        assert.equal(event.defaultPrevented, true);
+        assert.equal(dataTransfer.dropEffect, "copy");
+        assert.equal(composite.dataset.activePane, "timeline");
+        assert.equal(timelineTab.getAttribute("aria-selected"), "true");
+        assert.equal(style(content("timeline")).display, "block");
+        assert.equal(content("media").querySelector("input"), drafts.get("media"));
+        assert.equal(drafts.get("media").value, "recording settings");
+      }
+    }
+    await select("メディア");
     setViewport(768, 1024);
     assert.equal(style(composite).display, "flex");
     assert.equal(style(content("media")).display, "block");

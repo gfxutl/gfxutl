@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type DragEvent } from "react";
 import { Tab, TabList, Toolbar, ToolbarButton } from "@fluentui/react-components";
 import {
   ArrowRedo16Regular, ArrowUndo16Regular, ChevronDoubleLeft16Regular,
@@ -21,6 +21,13 @@ export function CompositePanel() {
   const [activePane, setActivePane] = useState<typeof panes[number]["value"]>("timeline");
   const id = useId();
   const { t } = useI18n();
+  const revealTimelineForMediaDrag = (event: DragEvent<HTMLButtonElement>) => {
+    // Drag data is protected until drop; its types remain readable while hovering.
+    if (!event.dataTransfer.types.some((type) => type === "application/x-gfxutl-asset" || type === "application/x-gfxutl-path")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setActivePane("timeline");
+  };
   return <section className="composite-panel" data-active-pane={activePane} aria-label={t("下部ペイン")}>
     <div className="mobile-pane-header">
       <MobileEditingToolbar />
@@ -32,7 +39,9 @@ export function CompositePanel() {
     </div>)}
     <TabList className="composite-tabs" selectedValue={activePane} aria-label={t("下部ペイン")}
       onTabSelect={(_, data) => setActivePane(data.value as typeof activePane)}>
-      {panes.map(({ value, label }) => <Tab key={value} value={value} id={`${id}-tab-${value}`} aria-controls={`${id}-pane-${value}`}>{t(label)}</Tab>)}
+      {panes.map(({ value, label }) => <Tab key={value} value={value} id={`${id}-tab-${value}`} aria-controls={`${id}-pane-${value}`}
+        onDragEnter={value === "timeline" ? revealTimelineForMediaDrag : undefined}
+        onDragOver={value === "timeline" ? revealTimelineForMediaDrag : undefined}>{t(label)}</Tab>)}
     </TabList>
   </section>;
 }
