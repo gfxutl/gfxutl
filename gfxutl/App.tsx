@@ -1,8 +1,6 @@
-import { InspectorPanel } from "./components/inspector-panel";
-import { MediaPanel } from "./components/media-panel";
+import { CompositePanel } from "./components/composite-panel";
 import { PreviewPanel } from "./components/preview-panel";
 import { StatusBar } from "./components/status-bar";
-import { TimelinePanel } from "./components/timeline-panel";
 import { PanelResizers } from "./components/panel-resizers";
 import { shallowEqual, useEditor } from "./core/interface";
 import { useEffect } from "react";
@@ -142,10 +140,8 @@ export function App() {
     : t("変更");
   return (
     <>
-      <MediaPanel />
       <PreviewPanel />
-      <InspectorPanel />
-      <TimelinePanel />
+      <CompositePanel />
       <StatusBar />
       <PanelResizers />
       <EditorContextMenu />

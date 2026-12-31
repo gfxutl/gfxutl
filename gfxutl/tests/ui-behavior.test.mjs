@@ -51,6 +51,16 @@ before(async () => {
   const style = window.document.createElement("style");
   style.textContent = (await readFile(new URL("../styles.css", import.meta.url), "utf8")).replace(/^@import[^;]+;/gm, "");
   window.document.head.append(style);
+  // Happy DOM ANDs comma-separated queries; equivalent individual rules model browser OR semantics.
+  const sheet = style.sheet;
+  for (let index = sheet.cssRules.length - 1; index >= 0; index--) {
+    const rule = sheet.cssRules[index];
+    if (rule.type !== 4 || !rule.conditionText.includes(",")) continue;
+    const body = rule.cssText.slice(rule.cssText.indexOf("{"));
+    const queries = rule.conditionText.split(",");
+    sheet.deleteRule(index);
+    for (const query of queries) sheet.insertRule(`@media ${query} ${body}`, index);
+  }
   const main = window.document.createElement("div");
   main.id = "main";
   window.document.body.append(main);
@@ -449,6 +459,101 @@ test("the settings tab applies occlusion to render requests and persists it with
   }
 });
 
+test("portrait panes switch without remounting and retain desktop layout after rotation", async () => {
+  const { controller } = await previewController();
+  let playbackToggles = 0;
+  controller.togglePlayback = () => { playbackToggles++; };
+  globalThis.__gfxutlCompositeTestController = controller;
+  const { createServer } = await import("vite");
+  const panels = new Map([
+    ["timeline", "TimelinePanel"], ["media", "MediaPanel"], ["inspector", "InspectorPanel"],
+  ]);
+  const mobileServer = await createServer({
+    configFile: false, cacheDir: join(cacheDir, "mobile-panes"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
+    plugins: [{ name: "mobile-pane-runtime", enforce: "pre", load(id) {
+      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlCompositeTestController;";
+      for (const [pane, name] of panels) {
+        if (id.endsWith(`/components/${pane}-panel.tsx`)) return `import { createElement } from "react";
+          export function ${name}() { return createElement("section", { className: "${pane}-panel panel" }, createElement("input", { "aria-label": "${pane} draft", defaultValue: "" })); }`;
+      }
+    } }],
+  });
+  const originalViewport = { width: window.innerWidth, height: window.innerHeight };
+  const setViewport = (width, height) => {
+    window.happyDOM.setViewport({ width, height });
+    // Invalidate Happy DOM's computed style cache after viewport changes.
+    window.document.body.setAttribute("data-test-viewport", `${width}x${height}`);
+  };
+  try {
+    setViewport(390, 844);
+    const { CompositePanel } = await mobileServer.ssrLoadModule("/components/composite-panel.tsx");
+    await render(React.createElement(React.Fragment, null,
+      React.createElement("section", { className: "preview-panel panel" }),
+      React.createElement(CompositePanel),
+      React.createElement("footer", { className: "status-bar" }),
+      React.createElement("div", { className: "panel-resizer" }),
+    ));
+    const composite = window.document.querySelector(".composite-panel");
+    assert.equal(composite.lastElementChild, composite.querySelector(".composite-tabs"), "pane tabs follow the editing content at the bottom");
+    const content = (pane) => composite.querySelector(`[data-pane="${pane}"]`);
+    const drafts = new Map([...panels.keys()].map((pane) => [pane, content(pane).querySelector("input")]));
+    const style = (element) => window.getComputedStyle(element);
+    const select = async (label) => {
+      const tab = [...composite.querySelectorAll('[role="tab"]')].find((element) => element.querySelector(".fui-Tab__content")?.textContent === label);
+      await React.act(async () => tab.click());
+      assert.equal(tab.getAttribute("aria-selected"), "true");
+      assert.equal(window.document.getElementById(tab.getAttribute("aria-controls")), content(composite.dataset.activePane));
+    };
+    assert.equal(style(window.document.body).minWidth, "0");
+    assert.equal(style(composite).display, "flex");
+    assert.equal(style(content("timeline")).display, "block");
+    assert.equal(style(content("media")).display, "none");
+    assert.equal(style(window.document.querySelector(".panel-resizer")).display, "none");
+    assert.equal(style(window.document.querySelector(".status-bar")).display, "none");
+    assert.equal(style(window.document.querySelector(".preview-panel")).bottom, "auto");
+    await select("メディア");
+    await inputValue(drafts.get("media"), "recording settings");
+    await select("プロパティ");
+    await inputValue(drafts.get("inspector"), "clip properties");
+    await select("タイムライン");
+    for (const [pane, input] of drafts) assert.equal(content(pane).querySelector("input"), input);
+    assert.equal(drafts.get("media").value, "recording settings");
+    assert.equal(drafts.get("inspector").value, "clip properties");
+    const toolbarButton = (label) => composite.querySelector(`.mobile-editing-toolbar button[aria-label="${label}"]`);
+    await React.act(async () => toolbarButton("再生").click());
+    assert.equal(playbackToggles, 1);
+    const initialZoom = controller.getSnapshot().zoom;
+    await React.act(async () => toolbarButton("タイムラインを拡大").click());
+    assert.ok(controller.getSnapshot().zoom > initialZoom);
+    await React.act(async () => toolbarButton("タイムラインを縮小").click());
+    assert.equal(controller.getSnapshot().zoom, initialZoom);
+    await React.act(async () => toolbarButton("1フレーム進む").click());
+    assert.equal(controller.getSnapshot().currentTime, 1 / controller.getSnapshot().fps);
+    await select("メディア");
+    await React.act(async () => toolbarButton("1フレーム戻る").click());
+    assert.equal(controller.getSnapshot().currentTime, 0);
+    setViewport(768, 1024);
+    assert.equal(style(composite).display, "flex");
+    assert.equal(style(content("media")).display, "block");
+    setViewport(1366, 768);
+    assert.equal(style(composite).display, "contents");
+    assert.equal(style(composite.querySelector(".mobile-pane-header")).display, "none");
+    assert.equal(style(composite.querySelector(".composite-tabs")).display, "none");
+    for (const pane of panels.keys()) assert.equal(style(content(pane)).display, "contents");
+    setViewport(390, 844);
+    assert.equal(style(content("media")).display, "block");
+    assert.equal(drafts.get("media").value, "recording settings");
+  } finally {
+    await render(null);
+    window.happyDOM.setViewport(originalViewport);
+    window.document.body.removeAttribute("data-test-viewport");
+    await mobileServer.close();
+    delete globalThis.__gfxutlCompositeTestController;
+  }
+});
+
 test("timeline bars keep the same height at every zoom and group ranges stay resizable", async () => {
   const { controller } = await previewController();
   const clips = ["group", "video", "audio", "title", "title", "object", "filter"].map((kind, index) => ({
@@ -469,6 +574,9 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
   try {
     const { TimelinePanel } = await timelineServer.ssrLoadModule("/components/timeline-panel.tsx");
     await render(React.createElement(TimelinePanel));
+    const touchDown = new window.PointerEvent("pointerdown", { pointerType: "touch", button: 0, bubbles: true, cancelable: true });
+    await React.act(async () => window.document.querySelector(".timeline-workspace").dispatchEvent(touchDown));
+    assert.equal(touchDown.defaultPrevented, false, "touches on empty space must allow native scrolling");
     for (const zoom of [1, 0.5, 2]) {
       await React.act(async () => controller.setTimelineVerticalZoom(zoom));
       const bars = [...window.document.querySelectorAll(".timeline-clip")];
@@ -876,6 +984,7 @@ test("Space toggles playback after focusing other panels without activating thei
     assert.equal((await press(window.document.body)).defaultPrevented, true);
     assert.equal(toggles, 1);
     for (const control of window.document.querySelectorAll("#media-action, [role='tab'], [role='toolbar'] button")) {
+      if (control.disabled) continue;
       await React.act(async () => { control.focus(); control.click(); });
       const clicksBeforeSpace = activations;
       const before = toggles;

@@ -259,6 +259,8 @@ export function TimelinePanel() {
 
   const beginSelection = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || (event.target as HTMLElement).closest(".timeline-clip")) return;
+    // Let fingers scroll the workspace; the ruler and clips retain direct editing.
+    if (event.pointerType === "touch") return;
     event.preventDefault();
     const origin = positionFromPointer(event.clientX, event.clientY);
     const originX = origin.time * pxPerSecond;
