@@ -230,7 +230,7 @@ export function PreviewPanel() {
     popup.document.body.innerHTML = `<main><canvas></canvas><button type="button"></button></main>`;
     const style = popup.document.createElement("style");
     style.textContent =
-      "html,body,main{margin:0;width:100%;height:100%;overflow:hidden;background:#111}main{display:grid;place-items:center}canvas{display:block;width:min(100vw,calc(100vh * var(--preview-aspect-ratio)));height:min(100vh,calc(100vw * var(--preview-aspect-inverse)))}button{position:fixed;right:12px;top:12px;border:1px solid #777;background:#202225;color:#fff;padding:8px 12px;border-radius:4px;cursor:pointer}";
+      "html,body,main{margin:0;width:100%;height:100%;overflow:hidden;background:#000}main{display:grid;place-items:center}canvas{display:block;width:min(100vw,calc(100vh * var(--preview-aspect-ratio)));height:min(100vh,calc(100vw * var(--preview-aspect-inverse)))}button{position:fixed;right:12px;top:12px;border:1px solid #777;background:#080808;color:#fff;padding:8px 12px;border-radius:4px;cursor:pointer}";
     popup.document.head.append(style);
     popup.document.documentElement.style.setProperty("--preview-aspect-ratio", String(compositionAspect));
     popup.document.documentElement.style.setProperty("--preview-aspect-inverse", String(1 / compositionAspect));

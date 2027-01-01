@@ -4,14 +4,14 @@
   color-scheme: dark;
   font-family: "DM Sans", "Noto Sans JP", sans-serif;
   color: var(--text);
-  background: #0b0c0d;
+  background: var(--bg);
   font-synthesis: none;
-  --bg: #0b0c0d;
-  --panel: #121416;
-  --panel-high: #17191c;
-  --panel-low: #0f1113;
-  --line: #282b2f;
-  --line-soft: #202327;
+  --bg: #000;
+  --panel: #080808;
+  --panel-high: #101010;
+  --panel-low: #030303;
+  --line: #282828;
+  --line-soft: #1c1c1c;
   --text: #d8d9db;
   --muted: #83878c;
   --dim: #5c6065;
@@ -262,7 +262,7 @@ svg {
   left: 0;
   width: var(--rail-w);
   border-width: 0 1px 0 0;
-  background: #101214;
+  background: var(--panel-low);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -445,7 +445,7 @@ body.is-resizing .panel-resizer::before {
   align-items: center;
   gap: 7px;
   padding: 0 11px;
-  background: #17191b;
+  background: var(--panel-high);
   border-block: 1px solid #23262a;
   color: #b2b5b8;
   font-size: 10px;
@@ -689,7 +689,7 @@ body.is-resizing .panel-resizer::before {
   align-items: center;
   gap: 7px;
   padding: 0 11px;
-  background: #17191b;
+  background: var(--panel-high);
   border-block: 1px solid #23262a;
   color: #b2b5b8;
   font-size: 9px;
@@ -1093,7 +1093,7 @@ body.is-resizing .panel-resizer::before {
   padding: 8px 9px;
   border: 1px solid #343a3e;
   border-radius: 4px;
-  background: #131619;
+  background: var(--panel);
   color: #858c91;
   font-size: 8px;
   line-height: 1.6;
@@ -1437,7 +1437,7 @@ body.is-resizing .panel-resizer::before {
   right: var(--right-w);
   contain: layout paint;
   border-width: 0 1px 1px 0;
-  background: #090a0b;
+  background: var(--bg);
   display: grid;
   grid-template-rows: var(--pane-tab-h) minmax(0, 1fr);
 }
@@ -1474,7 +1474,7 @@ body.is-resizing .panel-resizer::before {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  background: #0b0d0e;
+  background: var(--bg);
   color: #cfd2d3;
   scrollbar-color: #3c4145 transparent;
 }
@@ -1795,7 +1795,7 @@ fieldset.recording-group {
   min-height: 0;
   grid-template-rows: 42px minmax(0, 1fr);
   overflow: hidden;
-  background: #0b0d0e;
+  background: var(--bg);
   color: #d9dcdd;
 }
 .gfxtext-editor.active {
@@ -3199,7 +3199,7 @@ fieldset.recording-group {
   justify-content: space-between;
   padding: 0 10px;
   border-bottom: 1px solid #292c30;
-  background: #0e1012;
+  background: var(--bg);
   color: #8b9095;
   font:
     8px "IBM Plex Mono",
@@ -3245,7 +3245,7 @@ fieldset.recording-group {
 }
 .property-action-stack {
   padding-bottom: 8px;
-  background: #0d0f11;
+  background: var(--panel-low);
 }
 .property-action-stack-heading {
   min-height: 48px;
@@ -3255,7 +3255,7 @@ fieldset.recording-group {
   justify-content: space-between;
   border-top: 1px solid #30343a;
   border-bottom: 1px solid #282c30;
-  background: #131619;
+  background: var(--panel);
 }
 .property-action-stack-heading > div {
   display: flex;
@@ -3363,7 +3363,7 @@ fieldset.recording-group {
 }
 .property-action-body {
   padding: 8px 8px 9px;
-  background: #101214;
+  background: var(--panel-low);
 }
 .property-action-body > :last-child {
   margin-bottom: 0;
@@ -3665,7 +3665,7 @@ fieldset.recording-group {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
   padding: 8px 9px;
-  background: #101214;
+  background: var(--panel-low);
   border-bottom: 1px solid #25282c;
 }
 .effect-add-row .ui-select {
@@ -3677,7 +3677,7 @@ fieldset.recording-group {
 }
 .effect-list {
   padding: 6px;
-  background: #0e1012;
+  background: var(--bg);
 }
 .effect-empty {
   padding: 12px 5px;
@@ -3690,7 +3690,7 @@ fieldset.recording-group {
   border: 1px solid #303338;
   border-radius: 4px;
   overflow: hidden;
-  background: #131619;
+  background: var(--panel);
 }
 .effect-card.disabled {
   opacity: 0.55;
@@ -3898,7 +3898,7 @@ fieldset.recording-group {
   padding: 7px;
   border: 1px solid #292d31;
   border-radius: 4px;
-  background: #0d0f11;
+  background: var(--panel-low);
 }
 .light-editor .field-grid:last-child {
   margin-bottom: 0;
@@ -3907,7 +3907,7 @@ fieldset.recording-group {
   margin-top: 10px;
   border: 1px solid #292d31;
   border-radius: 4px;
-  background: #0d0f11;
+  background: var(--panel-low);
 }
 .scene-keyframe-body {
   padding: 7px;
@@ -3959,7 +3959,7 @@ fieldset.recording-group {
   padding: 7px 29px 7px 7px;
   border: 1px solid #292d31;
   border-radius: 3px;
-  background: #111416;
+  background: var(--panel);
 }
 .scene-keyframe-row > strong {
   grid-column: 1 / -1;
@@ -3990,7 +3990,7 @@ fieldset.recording-group {
   padding: 6px;
   border: 1px solid #303338;
   border-radius: 4px;
-  background: #131619;
+  background: var(--panel);
 }
 .model-animation-layers,
 .rig-pose-editor {
@@ -4004,7 +4004,7 @@ fieldset.recording-group {
   padding: 7px;
   border: 1px solid #292d31;
   border-radius: 4px;
-  background: #0d0f11;
+  background: var(--panel-low);
 }
 .bezier-editor {
   display: grid;
@@ -4014,7 +4014,7 @@ fieldset.recording-group {
   padding: 6px;
   border: 1px solid #2b2e32;
   border-radius: 4px;
-  background: #0d0f11;
+  background: var(--panel-low);
 }
 .bezier-editor svg {
   width: 72px;
@@ -4080,7 +4080,7 @@ fieldset.recording-group {
   padding: 7px;
   border: 1px solid #2d3034;
   border-radius: 4px;
-  background: #101214;
+  background: var(--panel-low);
 }
 .shape-path-editor .text-decoration-title {
   margin: 0;
@@ -4131,7 +4131,7 @@ fieldset.recording-group {
   padding: 7px;
   border: 1px solid #303338;
   border-radius: 4px;
-  background: #111416;
+  background: var(--panel);
 }
 .mask-card + .mask-card {
   margin-top: 6px;
@@ -4199,7 +4199,7 @@ fieldset.recording-group {
   bottom: var(--status-h);
   height: var(--timeline-h);
   border-width: 1px 0 0;
-  background: #0e1012;
+  background: var(--bg);
   overflow: hidden;
 }
 .fui-Toolbar.timeline-transport-pill {
@@ -4333,12 +4333,12 @@ fieldset.recording-group {
   scrollbar-width: thin;
 }
 .free-timeline-scroll {
-  background: #0d0f11;
+  background: var(--bg);
 }
 .timeline-workspace {
   position: relative;
   min-width: 100%;
-  background: #0e1012;
+  background: var(--bg);
   cursor: crosshair;
 }
 .timeline-track-surface {
@@ -4346,9 +4346,10 @@ fieldset.recording-group {
   top: var(--timeline-ruler-h, 24px);
   left: 0;
   width: 100%;
-  background-color: #0e1012;
+  background-color: var(--bg);
   background-image:
-    linear-gradient(#1b1e214f 1px, transparent 1px), linear-gradient(90deg, #1b1e214f 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--line-soft) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--line-soft) 45%, transparent) 1px, transparent 1px);
   background-size: 26px var(--timeline-grid-y, 26px);
 }
 .timeline-time-ruler {
@@ -4359,8 +4360,8 @@ fieldset.recording-group {
   width: 100%;
   height: var(--timeline-ruler-h, 24px);
   overflow: hidden;
-  border-bottom: 1px solid #34383c;
-  background: linear-gradient(180deg, #1b1e21, #141719);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-high);
   color: #81868a;
   cursor: ew-resize;
   user-select: none;
@@ -5087,7 +5088,7 @@ fieldset.recording-group {
   inset: auto 0 0 0;
   height: var(--status-h);
   border-width: 1px 0 0;
-  background: #101214;
+  background: var(--panel-low);
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -5111,7 +5112,7 @@ fieldset.recording-group {
   overflow-x: auto;
   overflow-y: hidden;
   border-top: 1px solid #25282c;
-  background: #101214;
+  background: var(--panel-low);
   scrollbar-width: none;
 }
 .bottom-pane-tabs::-webkit-scrollbar {
