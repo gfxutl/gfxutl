@@ -387,7 +387,7 @@ test("new-generation background requests wait behind project reset", async () =>
     "messageQueue",
     "timelineThumbnailLane",
     "audioWaveformLane",
-    `let projectGeneration = 0, requestedGeneration = 0, drainingMessages = true, exclusiveMediaOperation = false, activeQueuedMessage; const canceledThumbnailRequests = new Set(); ${stripTypeScriptTypes(code, { mode: "transform" })}; return enqueueMessage;`,
+    `let projectGeneration = 0, requestedGeneration = 0, previewRenderRevision = 0, appliedPreviewRenderRevision = 0, drainingMessages = true, exclusiveMediaOperation = false, activeQueuedMessage; const canceledThumbnailRequests = new Set(); ${stripTypeScriptTypes(code, { mode: "transform" })}; return enqueueMessage;`,
   )(queue, lane, lane);
   enqueue({ type: "project-reset", generation: 1 });
   enqueue({ type: "media-thumbnail", generation: 1, requestId: "new", timeline: { width: 100, height: 100 } });

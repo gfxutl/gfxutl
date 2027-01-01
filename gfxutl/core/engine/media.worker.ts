@@ -259,6 +259,8 @@ let previewFocusClipId: string | undefined;
 let previewView: PreviewView = "camera";
 let lastRendererStatsAt = -Infinity;
 let playbackActive = false;
+let previewRenderRevision = 0;
+let appliedPreviewRenderRevision = 0;
 let cacheStatusTimer = 0;
 let lastCacheStatus = "";
 let lastMediaBufferStatus = "";
@@ -961,13 +963,17 @@ function resetPreviewDecoder() {
   previewDecoderSize = "";
 }
 
-async function renderCachedPreview(time: number, fps: number) {
+async function renderCachedPreview(time: number, fps: number, isCurrent: () => boolean = () => true) {
   if (!graphics || !ramPreviewEnabled) return false;
   const cachedDecodeStartedAt = performance.now();
   const unit = cache.get(previewFrameKey(time, fps));
   if (!unit) return false;
   const frame = await decodedPreviewQueue.take(previewFrameKey(time, fps), () => decodeCachedFrame(unit));
   if (!frame) return false;
+  if (!isCurrent()) {
+    frame.close();
+    return false;
+  }
   const surface = ensureCachedPreviewSurface();
   const retired = surface.frame;
   surface.frame = frame;
@@ -975,6 +981,7 @@ async function renderCachedPreview(time: number, fps: number) {
   surface.mesh.visible = true;
   try {
     await frameRetirement.waitForSlot();
+    if (!isCurrent()) return false;
     const startedAt = performance.now();
     graphics.renderCached(cachedPreviewScene, cachedPreviewCamera);
     if (frameTiming) {
@@ -1384,6 +1391,7 @@ async function updateVideoSurfaces(
   time: number,
   frame: RenderFrameIndex,
   mode: "seek" | "playback" | "export" = "seek",
+  isCurrent: () => boolean = () => true,
 ) {
   const retiredFrames: VideoFrame[] = [];
   const samplesToClose: Array<Awaited<ReturnType<VideoSampleSink["getSample"]>>> = [];
@@ -1430,6 +1438,7 @@ async function updateVideoSurfaces(
     [...requestsByAsset.values()].map(async (requests) => {
       requests.sort((left, right) => Number(activeIds.has(right.clip.id)) - Number(activeIds.has(left.clip.id)));
       for (const request of requests) {
+        if (!isCurrent()) break;
         const sample = await decodeVideoSurfaceSample(
           request.surface,
           request.runtime,
@@ -1444,6 +1453,10 @@ async function updateVideoSurfaces(
     }),
   );
   const failure = results.find((result) => result.status === "rejected");
+  if (!isCurrent()) {
+    for (const { sample } of decoded) sample?.close();
+    return { retiredFrames, readyClipIds, samplesToClose };
+  }
   if (failure?.status === "rejected") {
     for (const { sample } of decoded) sample?.close();
     throw failure.reason;
@@ -2721,13 +2734,20 @@ async function preloadTimelineObjects() {
   }
 }
 
-async function renderRealtime(time: number, _shouldCache: boolean, clips: RenderClip[] = [], focusClipId?: string) {
-  if (!graphics) return { frameMs: 0, videoFramesReady: 0 };
+async function renderRealtime(
+  time: number,
+  _shouldCache: boolean,
+  clips: RenderClip[] = [],
+  focusClipId?: string,
+  isCurrent: () => boolean = () => true,
+) {
+  if (!graphics || !isCurrent()) return { frameMs: 0, videoFramesReady: 0 };
   const sceneStartedAt = performance.now();
   clips = evaluateClipsAtTime(clips, time);
   const frame = createRenderFrameIndex(clips, time, focusClipId);
   if (cachedPreviewSurface) cachedPreviewSurface.mesh.visible = false;
   await updateTimelineSceneObjects(frame);
+  if (!isCurrent()) return { frameMs: 0, videoFramesReady: 0 };
   updateImageSurfaces(frame);
   updateModelSurfaces(time, frame);
   updateParticleSurfaces(time, frame);
@@ -2737,9 +2757,11 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
     time,
     frame,
     playbackActive ? "playback" : "seek",
+    isCurrent,
   );
   if (frameTiming) frameTiming.decodeMs = performance.now() - decodeStartedAt;
   try {
+    if (!isCurrent()) return { frameMs: 0, videoFramesReady: 0 };
     applyTimelineHierarchy(frame.activeClips);
     reportActiveSceneObjectCount();
     transformHandles?.sync(
@@ -2761,8 +2783,10 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
     const pluginStartedAt = performance.now();
     if (frameTiming) frameTiming.sceneMs += pluginStartedAt - decodeStartedAt - frameTiming.decodeMs;
     await pluginRuntime.runFrame({ time, fps: previewFps, mode: playbackActive ? "playback" : "realtime" });
+    if (!isCurrent()) return { frameMs: 0, videoFramesReady: 0 };
     if (frameTiming) frameTiming.pluginMs = performance.now() - pluginStartedAt;
     await frameRetirement.waitForSlot();
+    if (!isCurrent()) return { frameMs: 0, videoFramesReady: 0 };
     const renderStartedAt = performance.now();
     graphics.render(previewView);
     const renderedAt = performance.now();
@@ -2804,7 +2828,14 @@ async function render(
   mode: "realtime" | "playback",
   fps: number,
   focusClipId = previewFocusClipId,
+  revision = appliedPreviewRenderRevision,
 ) {
+  const generation = projectGeneration;
+  const isCurrent = () => generation === requestedGeneration && revision === previewRenderRevision;
+  if (!isCurrent()) return;
+  // Internal redraws retain the last started request's revision and time. They
+  // must not redraw an old playhead while a newer client request is pending.
+  appliedPreviewRenderRevision = revision;
   const focusedClip = focusClipId ? renderTimeline.get(focusClipId) : undefined;
   const clips = currentRenderTimeline();
   const renderTime = focusedClip
@@ -2844,14 +2875,16 @@ async function render(
     mode === "playback" &&
     ramPreviewEnabled &&
     !pluginRuntime.hasFrameHooks &&
-    (await renderCachedPreview(renderTime, previewFps))
+    (await renderCachedPreview(renderTime, previewFps, isCurrent))
   ) {
     if (frameTiming) frameTiming.cacheHit = true;
     return { previewSource: "cache" as const };
   }
+  if (!isCurrent()) return;
   if (sceneSettings.keyframes?.length || sceneSettings.cameraCuts?.length)
     graphics?.applySettings(evaluateSceneSettingsAtTime(sceneSettings, renderTime));
-  const { frameMs, videoFramesReady } = await renderRealtime(renderTime, false, clips, focusClipId);
+  const { frameMs, videoFramesReady } = await renderRealtime(renderTime, false, clips, focusClipId, isCurrent);
+  if (!isCurrent()) return;
   // Capture only the completed frame, with spare CPU/decode budget. The encoder
   // is independently bounded and never awaited by playback.
   const cacheable =
@@ -4491,7 +4524,14 @@ async function handleMessage(message: EngineRequest) {
         cacheHit: false,
       };
       try {
-        renderCompletion = await render(message.time, message.cache, message.mode, message.fps);
+        renderCompletion = await render(
+          message.time,
+          message.cache,
+          message.mode,
+          message.fps,
+          previewFocusClipId,
+          message.revision ?? appliedPreviewRenderRevision,
+        );
         frameTiming.totalMs = queueMs + performance.now() - startedAt;
         frameTimingLastSubmitMs = frameTiming.submitMs;
         previewPerformance.record(frameTiming);
@@ -4739,6 +4779,8 @@ function runBackground(message: EngineRequest) {
 function enqueueMessage(message: EngineRequest) {
   if (message.type === "project-reset") {
     requestedGeneration = message.generation ?? requestedGeneration + 1;
+    previewRenderRevision = 0;
+    appliedPreviewRenderRevision = 0;
     const cancel = (queued: Extract<EngineRequest, { type: "media-thumbnail" }>) =>
       canceledThumbnailRequests.add(queued.requestId);
     timelineThumbnailLane.cancelAll(cancel);
@@ -4747,6 +4789,12 @@ function enqueueMessage(message: EngineRequest) {
     const initialization = messageQueue.filter((queued) => queued.type === "init" || queued.type === "attach-canvas");
     messageQueue.splice(0, messageQueue.length, ...initialization, message);
     if (!drainingMessages) void drainMessages();
+    return;
+  }
+  if (message.type === "render-intent") {
+    // This signal must bypass the serialized decode/render queue.
+    if (message.generation === undefined || message.generation === requestedGeneration)
+      previewRenderRevision = Math.max(previewRenderRevision, message.revision);
     return;
   }
   if (message.type === "export-write-ack") {

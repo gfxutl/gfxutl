@@ -660,9 +660,11 @@ type EngineRequestPayload =
   | { type: "attach-canvas"; canvas: OffscreenCanvas; width: number; height: number; dpr: number }
   | { type: "resize"; width: number; height: number; dpr: number }
   | { type: "media-buffer-ready"; assetId: string }
+  | { type: "render-intent"; revision: number }
   | {
       type: "render";
       sequence: number;
+      revision?: number;
       requestedAt?: number;
       skippedFrames?: number;
       time: number;

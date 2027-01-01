@@ -77,10 +77,13 @@ export class EngineClient {
     resolves: Array<(result: PreviewPickResult) => void>;
   }> = [];
   private renderSequence = 0;
+  private renderRevision = 0;
+  private lastRenderMode: "realtime" | "playback" | null = null;
   private skippedRenderFrames = 0;
   private lastRequestedPlaybackFrame = -1;
   private renderInFlight = false;
   private pendingRender: {
+    revision: number;
     time: number;
     cache: boolean;
     mode: "realtime" | "playback";
@@ -240,6 +243,8 @@ export class EngineClient {
     this.pendingCameraHandleDrags.clear();
     this.pickInFlight = false;
     this.renderInFlight = false;
+    this.renderRevision = 0;
+    this.lastRenderMode = null;
     this.skippedRenderFrames = 0;
     this.lastRequestedPlaybackFrame = -1;
     this.pendingRender = null;
@@ -335,12 +340,18 @@ export class EngineClient {
   ) {
     // Keep at most one GPU/decode operation in flight. During a slow frame the
     // newest playhead position supersedes every intermediate request.
+    // Notify the worker immediately: a newer seek must invalidate the in-flight
+    // frame even while its replacement is still coalesced on this side.
+    if (mode === "realtime" || this.lastRenderMode === "realtime")
+      this.post({ type: "render-intent", revision: ++this.renderRevision });
+    this.lastRenderMode = mode;
     const frame = Math.floor(time * fps + 1e-6);
     if (mode === "playback" && this.lastRequestedPlaybackFrame >= 0 && frame > this.lastRequestedPlaybackFrame)
       this.skippedRenderFrames += Math.max(0, frame - this.lastRequestedPlaybackFrame - 1);
     this.lastRequestedPlaybackFrame = mode === "playback" ? frame : -1;
     if (this.pendingRender?.mode === "playback") this.skippedRenderFrames++;
     this.pendingRender = {
+      revision: this.renderRevision,
       time,
       cache,
       mode,
@@ -366,6 +377,7 @@ export class EngineClient {
     this.post({
       type: "render",
       sequence,
+      revision: next.revision,
       requestedAt: next.requestedAt,
       skippedFrames: this.skippedRenderFrames,
       time: next.time,

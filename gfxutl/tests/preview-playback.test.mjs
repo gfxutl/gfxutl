@@ -86,6 +86,80 @@ function functions(names, bindings) {
   vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), bindings);
   return bindings;
 }
+function previewSeekProbe(overrides = {}) {
+  const clip = { id: "video", assetId: "asset", start: 0, offset: 0, speed: 100, visible: true };
+  const surface = {
+    mesh: { visible: true },
+    frame: null,
+    timestamp: -Infinity,
+    requestedTime: -Infinity,
+    texture: { setFrame() {} },
+  };
+  return functions(
+    ["render", "renderRealtime", "decodeVideoSurfaceSample", "updateVideoSurfaces", "enqueueMessage", "drainMessages"],
+    {
+      THREE,
+      performance,
+      projectGeneration: 0,
+      requestedGeneration: 0,
+      previewRenderRevision: 0,
+      appliedPreviewRenderRevision: 0,
+      previewFocusClipId: undefined,
+      previewView: "camera",
+      previewFps: 30,
+      lastTimelineTime: 0,
+      playbackActive: false,
+      frameTiming: undefined,
+      cachedPreviewSurface: null,
+      ramPreviewEnabled: false,
+      sceneSettings: { renderer: {} },
+      latestGpuMs: undefined,
+      frameTimingLastSubmitMs: 0,
+      lastPreviewCaptureMs: 0,
+      canvas: null,
+      transformHandles: null,
+      transformHandleClipId: undefined,
+      cameraHandles: null,
+      textCaretState: undefined,
+      adaptivePreviewQuality: { update: () => 1 },
+      graphics: { setObjectPreviewActive() {}, setPerformanceScale() {}, render() {} },
+      videoSurfaces: new Map([[clip.id, surface]]),
+      mediaRuntimes: new Map(),
+      reportedVideoClips: new Set(),
+      renderTimeline: new Map([[clip.id, clip]]),
+      currentRenderTimeline: () => [clip],
+      evaluateClipsAtTime: (clips) => clips,
+      createRenderFrameIndex: (clips) => ({
+        activeClips: clips,
+        residentClips: clips,
+        videoIds: new Set([clip.id]),
+      }),
+      ensureVideoSurface: () => surface,
+      removeVideoSurface() {},
+      parkTimelineRoot: (root) => {
+        root.visible = false;
+      },
+      applyVisualTransform() {},
+      applyTextureCrop() {},
+      async updateTimelineSceneObjects() {},
+      updateImageSurfaces() {},
+      updateModelSurfaces() {},
+      updateParticleSurfaces() {},
+      applyTimelineHierarchy() {},
+      reportActiveSceneObjectCount() {},
+      syncTextCaret() {},
+      pluginRuntime: { hasFrameHooks: false, async runFrame() {} },
+      frameRetirement: { async waitForSlot() {} },
+      completePreviewPresentation: (frames) => frames.forEach((frame) => frame.close()),
+      messageQueue: [],
+      drainingMessages: false,
+      activeQueuedMessage: undefined,
+      exclusiveMediaOperation: false,
+      worker: { setTimeout },
+      ...overrides,
+    },
+  );
+}
 function audioProbe(names) {
   const methods = names
     .map((name) => {
@@ -226,6 +300,144 @@ test("client coalescing counts omitted frames and carries request timestamps", (
   assert.ok(messages[1].requestedAt > 0);
 });
 
+test("paused scrubbing invalidates in-flight decoding and presents only the latest requested time", async () => {
+  const gate = deferred(),
+    finished = deferred();
+  const decoded = [],
+    frames = [],
+    presented = [],
+    sent = [];
+  let client;
+  const f = previewSeekProbe({
+    mediaRuntimes: new Map([
+      [
+        "asset",
+        {
+          width: 16,
+          height: 9,
+          videoSink: {
+            async getSample(time) {
+              if (time === 1) await gate.promise;
+              const sample = Object.assign(new Sample(time), {
+                displayWidth: 16,
+                displayHeight: 9,
+                toVideoFrame() {
+                  const frame = new Sample(time);
+                  frames.push(frame);
+                  return frame;
+                },
+              });
+              decoded.push(sample);
+              return sample;
+            },
+          },
+        },
+      ],
+    ]),
+    async handleMessage(message) {
+      await f.render(message.time, message.cache, message.mode, message.fps, undefined, message.revision);
+      client.receive({ data: { type: "render-complete", sequence: message.sequence } });
+      if (message.time === 3) finished.resolve();
+    },
+  });
+  f.graphics.render = () => presented.push(f.videoSurfaces.get("video").timestamp);
+  client = new EngineClient(
+    () => {},
+    () => {},
+  );
+  client.port = {
+    postMessage(message) {
+      sent.push(message);
+      f.enqueueMessage(message);
+    },
+  };
+  const settings = { background: {}, camera: {}, renderer: {}, lights: [] };
+  client.render(1, true, "realtime", 30, settings, "camera");
+  await turn();
+  client.render(2, true, "realtime", 30, settings, "camera");
+  client.render(3, true, "realtime", 30, settings, "camera");
+  assert.deepEqual(
+    sent.filter((m) => m.type === "render").map((m) => m.time),
+    [1],
+  );
+  assert.equal(f.previewRenderRevision, 3, "intent bypasses the blocked decoder queue");
+  await f.render(1, false, "realtime", 30);
+  assert.deepEqual(presented, [], "internal redraws cannot publish the obsolete playhead");
+  gate.resolve();
+  await finished.promise;
+  assert.deepEqual(presented, [3]);
+  assert.deepEqual(
+    decoded.map((sample) => sample.timestamp),
+    [1, 3],
+  );
+  assert.ok(decoded.every((sample) => sample.closed === 1));
+  assert.deepEqual(
+    frames.map((frame) => frame.timestamp),
+    [3],
+    "stale samples never reach a texture",
+  );
+  frames[0].close();
+  assert.deepEqual(
+    sent.filter((m) => m.type === "render").map((m) => m.time),
+    [1, 3],
+  );
+});
+
+test("playback advances without invalidating every frame and pause/resume invalidate pending presentations", () => {
+  const sent = [];
+  const client = new EngineClient(
+    () => {},
+    () => {},
+  );
+  client.port = { postMessage: (message) => sent.push(message) };
+  const settings = { background: {}, camera: {}, renderer: {}, lights: [] };
+  client.render(0, false, "playback", 30, settings, "camera");
+  client.render(1, false, "playback", 30, settings, "camera");
+  assert.equal(sent.filter((m) => m.type === "render-intent").length, 0);
+  client.render(1, true, "realtime", 30, settings, "camera");
+  client.render(2, false, "playback", 30, settings, "camera");
+  client.render(3, false, "playback", 30, settings, "camera");
+  assert.deepEqual(
+    sent.filter((m) => m.type === "render-intent").map((m) => m.revision),
+    [1, 2],
+  );
+  client.receive({ data: { type: "render-complete", sequence: 1 } });
+  assert.equal(sent.at(-1).time, 3);
+  assert.equal(sent.at(-1).revision, 2);
+});
+
+test("render intents ignore previous projects and cannot supersede a newer revision", () => {
+  const f = previewSeekProbe({ projectGeneration: 1, requestedGeneration: 1 });
+  f.enqueueMessage({ type: "render-intent", generation: 1, revision: 3 });
+  f.enqueueMessage({ type: "render-intent", generation: 0, revision: 99 });
+  f.enqueueMessage({ type: "render-intent", generation: 1, revision: 2 });
+  assert.equal(f.previewRenderRevision, 3);
+  assert.equal(f.messageQueue.length, 0);
+});
+
+for (const stage of ["plugin", "GPU"]) {
+  test(`a newer seek during ${stage} waiting prevents presentation and capture`, async () => {
+    const gate = deferred();
+    const f = previewSeekProbe();
+    const renders = [],
+      captures = [];
+    f.ramPreviewEnabled = true;
+    f.canvas = {};
+    f.graphics.render = () => renders.push("render");
+    f.encodePreviewFrame = () => captures.push("capture");
+    if (stage === "plugin") f.pluginRuntime.runFrame = () => gate.promise;
+    else f.frameRetirement.waitForSlot = () => gate.promise;
+    f.enqueueMessage({ type: "render-intent", generation: 0, revision: 1 });
+    const pending = f.render(1, true, "realtime", 30, undefined, 1);
+    await turn();
+    f.enqueueMessage({ type: "render-intent", generation: 0, revision: 2 });
+    gate.resolve();
+    await pending;
+    assert.deepEqual(renders, []);
+    assert.deepEqual(captures, []);
+  });
+}
+
 test("decoded preview lookahead serializes decodes, caps ownership and closes invalidated results", async () => {
   const queue = new DecodedPreviewQueue(3);
   const gate = deferred();
@@ -292,6 +504,33 @@ test("cached presentation renders only its completed image and starts bounded lo
   assert.equal(rendered.length, 1);
   assert.equal(rendered[0][0], f.cachedPreviewScene);
   assert.equal(prefetched.length, 2);
+});
+
+test("pausing during cached decoding closes the obsolete frame without displaying it", async () => {
+  const gate = deferred();
+  const frame = new Sample(0);
+  let current = true;
+  const f = functions(["renderCachedPreview"], {
+    graphics: {
+      renderCached() {
+        assert.fail("obsolete cached frame displayed");
+      },
+    },
+    ramPreviewEnabled: true,
+    cache: { get: () => ({}) },
+    previewFrameKey: () => "0",
+    decodedPreviewQueue: { take: () => gate.promise },
+    decodeCachedFrame() {},
+    ensureCachedPreviewSurface() {
+      assert.fail("obsolete frame attached to texture");
+    },
+    performance,
+  });
+  const pending = f.renderCachedPreview(0, 30, () => current);
+  current = false;
+  gate.resolve(frame);
+  assert.equal(await pending, false);
+  assert.equal(frame.closed, 1);
 });
 
 test("GPU frame retirement uses completion fences with bounded in-flight submissions", async () => {
@@ -526,6 +765,10 @@ test("late encoding cannot populate edited content and cache keys separate FPS a
 test("playback captures a completed frame only when spare budget is available", async () => {
   let encodes = 0;
   const f = functions(["render"], {
+    projectGeneration: 0,
+    requestedGeneration: 0,
+    previewRenderRevision: 0,
+    appliedPreviewRenderRevision: 0,
     previewFocusClipId: undefined,
     renderTimeline: new Map(),
     currentRenderTimeline: () => [],
