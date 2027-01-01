@@ -15,6 +15,10 @@ npm run dev
 Viteが表示するlocalhostのURLをChromium系ブラウザで開いてください。
 
 ```bash
+# Prettierによる整形と整形チェック
+npm run format
+npm run format:check
+
 # 型検査と本番ビルド
 npm run build
 
@@ -25,6 +29,8 @@ npm test
 npm run preview
 
 ```
+
+Prettierは開発依存にバージョンを固定して導入しています（[公式の導入手順](https://prettier.io/docs/install)）。リポジトリルートの `.prettierrc.json` と `.prettierignore` を使用し、ソース・テスト・ドキュメント・設定ファイルを整形します。依存パッケージ、ビルド成果物、生成アイコン、npmのロックファイルは対象外です。コミット直前には `npm run format` と `npm run format:check` を実行し、差分を確認して整形済みファイルをステージしてください。リポジトリルートから実行する場合は、それぞれ `npm --prefix gfxutl run format`、`npm --prefix gfxutl run format:check` を使います。
 
 File System Access API、Local Font Access API、WebGPU、WebCodecs、OffscreenCanvasを利用するため、Chromium系ブラウザのlocalhostまたはHTTPS環境を推奨します。利用できない機能は、可能な範囲でファイル入力、組み込みフォント、WebGL 2へフォールバックします。
 
@@ -159,7 +165,7 @@ S3素材もOPFSが利用できる場合は応答をディスクへ逐次保存�
 export default {
   activate(api) {
     api.log("Plugin loaded");
-  }
+  },
 };
 ```
 
@@ -187,4 +193,3 @@ export default {
 - `gfxutl/tests/`: Nodeのテストランナーによるコア検証とHappy DOMによるUI回帰テスト
 
 `core/interface` と `core/engine` は互いをimportせず、`core/protocol` だけを共有します。これによりUI状態とRenderer実装の境界を保ちつつ、通信量を差分へ限定しています。
-

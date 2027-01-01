@@ -1,0 +1,12 @@
+# Dependencies and generated output.
+**/node_modules/
+**/dist/
+**/target/
+**/coverage/
+**/test-results/
+**/playwright-report/
+**/*.tsbuildinfo
+
+# npm manages lockfile formatting; icons are generated assets.
+**/package-lock.json
+gfxutl/public/icons/
