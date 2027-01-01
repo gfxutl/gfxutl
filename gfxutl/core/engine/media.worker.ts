@@ -107,6 +107,7 @@ import { applyClipMaskNodes } from "./clip-mask-nodes";
 import { resolveVisualOpacity, updateVisualOpacityControl } from "./visual-opacity";
 import { SequentialSampleCursor } from "./sequential-sample-cursor";
 import { enableExternalVideoTextures } from "./external-video-textures";
+import { PresentedPreviewFrame } from "./presented-preview-frame";
 import { previewTextBounds } from "./preview-text-bounds";
 import { ThreeTextCaret } from "./three-text-caret";
 import { previewTextCaretOffset } from "./preview-text-caret";
@@ -537,6 +538,7 @@ let activeSceneObjectCount = 0;
 let activeModelObjectCount = 0;
 let activeParticleObjectCount = 0;
 let cachedPreviewSurface: CachedPreviewSurface | null = null;
+const presentedPreviewFrame = new PresentedPreviewFrame<VideoFrame>();
 const cachedPreviewScene = new THREE.Scene();
 const cachedPreviewCamera = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.01, 100);
 cachedPreviewCamera.position.z = 10;
@@ -602,6 +604,7 @@ function invalidatePreviewCache() {
   cache.clear();
   decodedPreviewQueue.clear();
   previewEncodeTickets.clear();
+  presentedPreviewFrame.clear();
 }
 
 function send(message: EngineResponse, transfer: Transferable[] = []) {
@@ -633,6 +636,7 @@ function rebalanceMemory(state = mediaBuffer.state()) {
   // Reserve space for swap chains, shadow maps and opaque codec/driver overhead.
   const decodedBytes =
     decodedPreviewQueue.usedBytes +
+    presentedPreviewFrame.usedBytes +
     (cachedPreviewSurface?.frame
       ? cachedPreviewSurface.frame.displayWidth * cachedPreviewSurface.frame.displayHeight * 4
       : 0);
@@ -830,8 +834,8 @@ function setupEncoder() {
   }
 }
 
-function encodePreviewFrame(source: OffscreenCanvas, time: number, fps: number) {
-  if (encoderSize !== `${source.width}x${source.height}`) {
+function encodePreviewFrame(source: VideoFrame, time: number, fps: number) {
+  if (encoderSize !== `${source.displayWidth}x${source.displayHeight}`) {
     encoder?.close();
     encoder = null;
     setupEncoder();
@@ -967,9 +971,11 @@ function resetPreviewDecoder() {
 async function renderCachedPreview(time: number, fps: number, isCurrent: () => boolean = () => true) {
   if (!graphics || !ramPreviewEnabled) return false;
   const cachedDecodeStartedAt = performance.now();
-  const unit = cache.get(previewFrameKey(time, fps));
-  if (!unit) return false;
-  const frame = await decodedPreviewQueue.take(previewFrameKey(time, fps), () => decodeCachedFrame(unit));
+  const key = previewFrameKey(time, fps);
+  const presented = presentedPreviewFrame.clone(key, time);
+  const unit = presented ? null : cache.get(key);
+  if (!presented && !unit) return false;
+  const frame = presented ?? (await decodedPreviewQueue.take(key, () => decodeCachedFrame(unit!)));
   if (!frame) return false;
   if (!isCurrent()) {
     frame.close();
@@ -2737,12 +2743,13 @@ async function preloadTimelineObjects() {
 
 async function renderRealtime(
   time: number,
-  _shouldCache: boolean,
+  capturePreview: boolean,
   clips: RenderClip[] = [],
   focusClipId?: string,
   isCurrent: () => boolean = () => true,
 ) {
   if (!graphics || !isCurrent()) return { frameMs: 0, videoFramesReady: 0 };
+  if (!capturePreview) presentedPreviewFrame.clear();
   const sceneStartedAt = performance.now();
   clips = evaluateClipsAtTime(clips, time);
   const frame = createRenderFrameIndex(clips, time, focusClipId);
@@ -2790,6 +2797,16 @@ async function renderRealtime(
     if (!isCurrent()) return { frameMs: 0, videoFramesReady: 0 };
     const renderStartedAt = performance.now();
     graphics.render(previewView);
+    if (capturePreview && canvas) {
+      try {
+        // Snapshot before yielding: the WebGPU canvas need not preserve its
+        // drawing buffer after presentation or another render/resize.
+        const snapshot = new VideoFrame(canvas, { timestamp: Math.round(time * 1_000_000) });
+        presentedPreviewFrame.replace(previewFrameKey(time, previewFps), time, snapshot);
+      } catch {
+        presentedPreviewFrame.clear();
+      }
+    }
     const renderedAt = performance.now();
     if (frameTiming) frameTiming.submitMs = renderedAt - renderStartedAt;
     // Start at most two upcoming cursors after submitting visible work. Their
@@ -2876,6 +2893,7 @@ async function render(
     mode === "playback" &&
     ramPreviewEnabled &&
     !pluginRuntime.hasFrameHooks &&
+    (wasPlaying || presentedPreviewFrame.get(previewFrameKey(renderTime, previewFps), renderTime)) &&
     (await renderCachedPreview(renderTime, previewFps, isCurrent))
   ) {
     if (frameTiming) frameTiming.cacheHit = true;
@@ -2884,16 +2902,25 @@ async function render(
   if (!isCurrent()) return;
   if (sceneSettings.keyframes?.length || sceneSettings.cameraCuts?.length)
     graphics?.applySettings(evaluateSceneSettingsAtTime(sceneSettings, renderTime));
-  const { frameMs, videoFramesReady } = await renderRealtime(renderTime, false, clips, focusClipId, isCurrent);
-  if (!isCurrent()) return;
-  // Capture only the completed frame, with spare CPU/decode budget. The encoder
-  // is independently bounded and never awaited by playback.
   const cacheable =
     previewView === "camera" &&
     !focusClipId &&
     ramPreviewEnabled &&
     !pluginRuntime.hasFrameHooks &&
     (playbackActive || (!transformHandleClipId && !textCaretState?.clipId));
+  const { frameMs, videoFramesReady } = await renderRealtime(
+    renderTime,
+    cacheable && (shouldCache || playbackActive),
+    clips,
+    focusClipId,
+    isCurrent,
+  );
+  if (!isCurrent()) {
+    presentedPreviewFrame.clear();
+    return;
+  }
+  // Encode the immutable snapshot of this submission, never re-read the canvas
+  // after an await. Keep one uncompressed stopped frame for identical resume.
   const spentMs =
     (frameTiming?.submitMs ?? frameMs) +
     (frameTiming?.decodeMs ?? 0) +
@@ -2902,10 +2929,13 @@ async function render(
     (frameTiming?.queueMs ?? 0);
   const spareBudget =
     !playbackActive || Math.max(spentMs, latestGpuMs ?? 0) + lastPreviewCaptureMs < (1000 / previewFps) * 0.65;
-  if (cacheable && spareBudget && (shouldCache || playbackActive) && canvas) {
+  const snapshot = presentedPreviewFrame.get(previewFrameKey(renderTime, previewFps), renderTime);
+  if (cacheable && spareBudget && (shouldCache || playbackActive) && snapshot) {
     const captureStartedAt = performance.now();
-    if (encodePreviewFrame(canvas, renderTime, previewFps)) lastPreviewCaptureMs = performance.now() - captureStartedAt;
+    if (encodePreviewFrame(snapshot, renderTime, previewFps))
+      lastPreviewCaptureMs = performance.now() - captureStartedAt;
   }
+  if (playbackActive) presentedPreviewFrame.clear();
   return { previewSource: "realtime" as const, ...(videoFramesReady ? { videoFramesReady } : {}) };
 }
 

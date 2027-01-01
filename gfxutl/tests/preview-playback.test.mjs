@@ -15,6 +15,7 @@ let server,
   AdaptivePreviewQuality,
   DecodedPreviewQueue,
   GpuFrameRetirement,
+  PresentedPreviewFrame,
   EffectColorBindings,
   maskStructure,
   shaderEffectStructure,
@@ -39,6 +40,7 @@ before(async () => {
   ({ PreviewPerformance, AdaptivePreviewQuality } = await server.ssrLoadModule("/core/engine/preview-performance.ts"));
   ({ DecodedPreviewQueue } = await server.ssrLoadModule("/core/engine/decoded-preview-queue.ts"));
   ({ GpuFrameRetirement } = await server.ssrLoadModule("/core/engine/gpu-frame-retirement.ts"));
+  ({ PresentedPreviewFrame } = await server.ssrLoadModule("/core/engine/presented-preview-frame.ts"));
   ({ EffectColorBindings, maskStructure, shaderEffectStructure } = await server.ssrLoadModule(
     "/core/engine/effect-color-bindings.ts",
   ));
@@ -75,6 +77,8 @@ class Sample {
   }
 }
 function functions(names, bindings) {
+  bindings.presentedPreviewFrame ??= new PresentedPreviewFrame();
+  bindings.previewFrameKey ??= (time) => String(time);
   vm.createContext(bindings);
   const source = names
     .map((name) => {
@@ -506,6 +510,152 @@ test("cached presentation renders only its completed image and starts bounded lo
   assert.equal(prefetched.length, 2);
 });
 
+class PresentedFrame extends Sample {
+  displayWidth = 717;
+  displayHeight = 403;
+  clone() {
+    assert.equal(this.closed, 0);
+    return new PresentedFrame(this.timestamp);
+  }
+}
+
+test("pause/resume reuses the full-size presented image without a codec round trip", async () => {
+  const presented = new PresentedPreviewFrame();
+  const original = new PresentedFrame(27.901553);
+  presented.replace("paused", 27.901553, original);
+  const surface = { mesh: {}, frame: null, texture: { setFrame() {} } };
+  const f = functions(["renderCachedPreview"], {
+    presentedPreviewFrame: presented,
+    graphics: { renderCached() {} },
+    ramPreviewEnabled: true,
+    cache: {
+      get(key) {
+        assert.notEqual(key, "paused", "the stopped image must take precedence over a compressed cache entry");
+        return null;
+      },
+    },
+    previewFrameKey: (time) => (time === 27.901553 ? "paused" : String(time)),
+    decodedPreviewQueue: {
+      take() {
+        assert.fail("do not decode the already presented image");
+      },
+      prefetch() {},
+    },
+    decodeCachedFrame() {},
+    ensureCachedPreviewSurface: () => surface,
+    frameRetirement: { async waitForSlot() {} },
+    cachedPreviewScene: {},
+    cachedPreviewCamera: {},
+    frameTiming: {},
+    performance,
+    completePreviewPresentation(frames) {
+      frames.forEach((frame) => frame.close());
+    },
+  });
+  assert.equal(await f.renderCachedPreview(27.901553, 30), true);
+  assert.notEqual(surface.frame, original, "the surface owns its own GPU-retired clone");
+  assert.equal(surface.frame.displayWidth, 717);
+  assert.equal(surface.frame.displayHeight, 403);
+  const firstPresentation = surface.frame;
+  assert.equal(await f.renderCachedPreview(27.901553, 30), true, "an internal redraw also keeps the original image");
+  assert.equal(firstPresentation.closed, 1);
+  assert.equal(original.closed, 0);
+  surface.frame.close();
+  presented.clear();
+});
+
+test("resume without an exact stopped image renders the scene before consulting compressed cache", async () => {
+  const f = previewSeekProbe({ ramPreviewEnabled: true });
+  f.renderCachedPreview = () => assert.fail("a stale or rescaled encoded frame must not replace the stopped image");
+  let realtime = 0;
+  f.renderRealtime = async () => {
+    realtime++;
+    return { frameMs: 1, videoFramesReady: 0 };
+  };
+  const result = await f.render(27.901553, false, "playback", 30);
+  assert.equal(result.previewSource, "realtime");
+  assert.equal(realtime, 1);
+});
+
+test("presented snapshots distinguish subframe seeks, revisions and dimensions and stay bounded", () => {
+  const presented = new PresentedPreviewFrame(717 * 403 * 4);
+  for (const [key, time] of [
+    ["revision:717x403", 1.002],
+    ["edited:717x403", 1.001],
+    ["revision:718x404", 1.001],
+  ]) {
+    const frame = new PresentedFrame(1.001);
+    presented.replace("revision:717x403", 1.001, frame);
+    assert.equal(presented.usedBytes, 717 * 403 * 4);
+    assert.equal(presented.clone(key, time), undefined);
+    assert.equal(frame.closed, 1);
+    assert.equal(presented.usedBytes, 0);
+  }
+  const tooLarge = new PresentedFrame(0);
+  tooLarge.displayWidth++;
+  presented.replace("oversized", 0, tooLarge);
+  assert.equal(tooLarge.closed, 1);
+  assert.equal(presented.usedBytes, 0);
+});
+
+test("clearing a stopped snapshot does not release a clone before its GPU fence", async () => {
+  const presented = new PresentedPreviewFrame();
+  const original = new PresentedFrame(0);
+  presented.replace("0", 0, original);
+  const clone = presented.clone("0", 0);
+  const fence = deferred();
+  const retirement = new GpuFrameRetirement();
+  retirement.retire([clone], fence.promise);
+  presented.clear();
+  assert.equal(original.closed, 1);
+  assert.equal(clone.closed, 0);
+  fence.resolve();
+  await retirement.drain();
+  assert.equal(clone.closed, 1);
+});
+
+test("the cache source is captured synchronously with the completed draw before the canvas can change", async () => {
+  const f = previewSeekProbe();
+  f.canvas = { width: 717, height: 403, pixels: "old" };
+  f.VideoFrame = class extends PresentedFrame {
+    constructor(source, options) {
+      super(options.timestamp);
+      this.pixels = source.pixels;
+    }
+  };
+  f.graphics.render = () => {
+    f.canvas.pixels = "completed";
+  };
+  await f.renderRealtime(1, true, [...f.renderTimeline.values()]);
+  f.canvas.pixels = "cleared or replaced";
+  assert.equal(f.presentedPreviewFrame.get("1", 1).pixels, "completed");
+  f.presentedPreviewFrame.clear();
+});
+
+test("cached output bypasses tone mapping and restores normal rendering even on failure", () => {
+  const core = Object.create(ThreeRendererCore.prototype);
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera();
+  let calls = 0;
+  core.applyPreviewResolution = () => {};
+  core.renderer = {
+    toneMapping: THREE.ACESFilmicToneMapping,
+    outputColorSpace: THREE.SRGBColorSpace,
+    render(renderScene, renderCamera) {
+      calls++;
+      assert.equal(renderScene, scene);
+      assert.equal(renderCamera, camera);
+      assert.equal(this.toneMapping, THREE.NoToneMapping, "cached pixels already contain tone mapping");
+      assert.equal(this.outputColorSpace, THREE.SRGBColorSpace, "linearized cache samples still need sRGB output");
+      if (calls === 2) throw new Error("render failed");
+    },
+  };
+  core.renderCached(scene, camera);
+  assert.equal(core.renderer.toneMapping, THREE.ACESFilmicToneMapping);
+  assert.throws(() => core.renderCached(scene, camera), /render failed/);
+  assert.equal(core.renderer.toneMapping, THREE.ACESFilmicToneMapping);
+});
+
 test("pausing during cached decoding closes the obsolete frame without displaying it", async () => {
   const gate = deferred();
   const frame = new Sample(0);
@@ -748,12 +898,13 @@ test("late encoding cannot populate edited content and cache keys separate FPS a
     cacheStatus() {},
   });
   f.setupEncoder();
-  assert.equal(f.encodePreviewFrame(f.canvas, 0, 30), true);
-  assert.equal(f.encodePreviewFrame(f.canvas, 0, 30), false, "deduplicate a pending capture");
+  const snapshot = { displayWidth: 640, displayHeight: 360 };
+  assert.equal(f.encodePreviewFrame(snapshot, 0, 30), true);
+  assert.equal(f.encodePreviewFrame(snapshot, 0, 30), false, "deduplicate a pending capture");
   f.invalidatePreviewCache();
   encoders[0].output();
   assert.equal(entries.size, 0);
-  assert.equal(f.encodePreviewFrame(f.canvas, 0, 30), true);
+  assert.equal(f.encodePreviewFrame(snapshot, 0, 30), true);
   encoders[0].output();
   assert.equal(entries.size, 1);
   const key = f.previewFrameKey(0, 30);
@@ -787,7 +938,11 @@ test("playback captures a completed frame only when spare budget is available", 
     pluginRuntime: { hasFrameHooks: false },
     renderCachedPreview: async () => false,
     sceneSettings: { renderer: {} },
-    renderRealtime: async () => ({ frameMs: 1, videoFramesReady: 0 }),
+    renderRealtime: async (time) => {
+      const frame = Object.assign(new Sample(time), { displayWidth: 640, displayHeight: 360 });
+      f.presentedPreviewFrame.replace(String(time), time, frame);
+      return { frameMs: 1, videoFramesReady: 0 };
+    },
     frameTiming: { submitMs: 1, decodeMs: 1 },
     transformHandleClipId: "selected",
     transformHandles: null,

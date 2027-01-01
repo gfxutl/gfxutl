@@ -478,7 +478,13 @@ export class ThreeRendererCore {
   /** Cached frames already contain color transforms and all post effects. */
   renderCached(scene: THREE.Scene, camera: THREE.Camera) {
     this.applyPreviewResolution();
-    this.renderer.render(scene, camera);
+    const toneMapping = this.renderer.toneMapping;
+    try {
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.render(scene, camera);
+    } finally {
+      this.renderer.toneMapping = toneMapping;
+    }
   }
 
   private renderPreview(camera: THREE.Camera, render: () => void) {
