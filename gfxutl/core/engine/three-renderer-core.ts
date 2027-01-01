@@ -26,6 +26,7 @@ import { nativePreviewPixelRatio } from "../protocol/preview-resolution";
 import { INSPECTOR_HELPERS_LAYER, TRANSFORM_HANDLES_LAYER } from "./editor-layers";
 import { inspectorDollyDistance } from "./inspector-camera-navigation";
 import { OcclusionCuller, renderWithOcclusion } from "./occlusion-culling";
+import { enableExternalVideoTextures } from "./external-video-textures";
 
 const INSPECTOR_LAYER = INSPECTOR_HELPERS_LAYER;
 const MAX_PREVIEW_MSAA_SAMPLES = 4;
@@ -128,6 +129,7 @@ export class ThreeRendererCore {
         throw webGPUError;
       }
     }
+    enableExternalVideoTextures(renderer);
     // Shader warm-up must not delay the worker's ready handshake. The first
     // requested frame can render while compilation completes in the backend.
     setTimeout(() => {

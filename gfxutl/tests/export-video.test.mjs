@@ -189,6 +189,7 @@ function fixture({
   const frameIndex = { activeClips: [clip], residentClips: [clip], videoIds: new Set([clip.id]) };
   const settings = { camera: { projection: "orthographic" }, renderer: { postProcessing: false } };
   const bindings = {
+    enableExternalVideoTextures() {},
     THREE: {
       WebGPURenderer: Renderer,
       PerspectiveCamera: class {},

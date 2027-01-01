@@ -109,7 +109,7 @@ UIはFluent UI React v9（`@fluentui/react-components`）を使用します。�
 - CMAF書き出しではメディアセグメント（`.m4s`）と初期化セグメント（`-init.mp4`）を生成
 - 静止画書き出しにもタイムライン上の作用とシーン設定を反映
 
-MediaBunnyがWorker内で動画・音声をデコードし、動画フレームは `VideoSample.toVideoFrame()` から `THREE.VideoFrameTexture.setFrame()` へ渡されます。GPU描画後に不要な `VideoFrame` を明示的にcloseします。
+MediaBunnyがWorker内で動画・音声をデコードし、動画フレームは `VideoSample.toVideoFrame()` から `THREE.VideoFrameTexture.setFrame()` へ渡されます。WebGPUではバックエンドアダプターが `importExternalTexture()` でフレームを直接取り込み、Three.jsのシェーダーが `texture_external` として参照します。この経路では `copyExternalImageToTexture()` による動画フレームのコピーを行いません。通常プレビュー、RAMプレビュー、動画・静止画書き出しに適用し、不要な `VideoFrame` はGPU描画の完了後に明示的にcloseします。WebGL 2へのフォールバック時は従来のテクスチャ転送を使用します。
 
 音声プレビューはWeb Audioの保持型ノードグラフを使い、EQ、DynamicsCompressor、畳み込みリバーブ、フィードバックディレイをクリップごとに構成します。同じ設定はWorker側の書き出しDSPにも渡されるため、波形エディタのゲイン、フェード、EQ、コンプレッション、空間系エフェクトが最終ファイルにも反映されます。
 

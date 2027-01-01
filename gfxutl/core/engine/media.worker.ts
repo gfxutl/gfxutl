@@ -106,6 +106,7 @@ import { applyClipEffectNodes, clipEffectChangesAlpha, setEffectResolutionLimit 
 import { applyClipMaskNodes } from "./clip-mask-nodes";
 import { resolveVisualOpacity, updateVisualOpacityControl } from "./visual-opacity";
 import { SequentialSampleCursor } from "./sequential-sample-cursor";
+import { enableExternalVideoTextures } from "./external-video-textures";
 import { previewTextBounds } from "./preview-text-bounds";
 import { ThreeTextCaret } from "./three-text-caret";
 import { previewTextCaretOffset } from "./preview-text-caret";
@@ -4082,6 +4083,7 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
   exportRenderer.setSize(exportWidth, exportHeight, false);
   exportRenderer.outputColorSpace = THREE.SRGBColorSpace;
   await exportRenderer.init();
+  enableExternalVideoTextures(exportRenderer);
   let exportCamera = graphics.createCameraForSize(exportWidth, exportHeight);
   applyExportFrameSettings(exportRenderer, exportCamera, initialSettings, exportWidth, exportHeight);
   await exportRenderer.compileAsync(graphics.scene, exportCamera);
@@ -4262,6 +4264,7 @@ async function exportStillFrame(message: Extract<EngineRequest, { type: "export-
   let pipeline: ReturnType<typeof createRenderPipeline> | null = null;
   try {
     await renderer.init();
+    enableExternalVideoTextures(renderer);
     fullResolutionImages = true;
     setEffectResolutionLimit(Infinity);
     const ids = collectExportAssetIds(
