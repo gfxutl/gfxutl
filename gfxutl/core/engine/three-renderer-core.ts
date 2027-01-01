@@ -1,6 +1,6 @@
 import { OwnedResources } from "./owned-resources";
 import * as THREE from "three/webgpu";
-import { builtinAOContext, emissive, float, int, mrt, normalView, orthographicDepthToViewZ, output, pass, renderOutput, screenUV, velocity } from "three/tsl";
+import { builtinAOContext, emissive, float, int, mrt, normalView, orthographicDepthToViewZ, output, pass, renderOutput, screenUV, uniform, velocity } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
@@ -40,8 +40,9 @@ export class ThreeRendererCore {
   private previewView: PreviewView = "camera";
   private objectPreviewActive = false;
   private memoryScale = 1;
+  private performanceScale = 1;
   private lights = new Map<string, THREE.Light>();
-  private renderPipeline: THREE.RenderPipeline | null = null;
+  private renderPipeline: ReturnType<typeof createRenderPipeline> | null = null;
   private renderPipelineSignature = "";
   private disposing = false;
   private settings: SceneSettings;
@@ -141,7 +142,7 @@ export class ThreeRendererCore {
   }
 
   private applyPreviewResolution(force = false) {
-    const pixelRatio = this.dpr * this.memoryScale;
+    const pixelRatio = this.dpr * Math.min(this.memoryScale, this.performanceScale);
     if (!force && Math.abs(pixelRatio - this.appliedPixelRatio) < 0.001) return;
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(this.width, this.height, false);
@@ -158,6 +159,8 @@ export class ThreeRendererCore {
   setObjectPreviewActive(active: boolean) {
     this.objectPreviewActive = active;
   }
+
+  setPerformanceScale(scale: number) { this.performanceScale = THREE.MathUtils.clamp(scale, 0.5, 1); this.applyPreviewResolution(); }
 
   setMemoryPressure(scale: number) { this.memoryScale = THREE.MathUtils.clamp(scale, 0.25, 1); }
 
@@ -405,7 +408,14 @@ export class ThreeRendererCore {
       this.renderPipeline = createRenderPipeline(this.renderer, this.scene, camera, this.settings);
       this.renderPipelineSignature = signature;
     }
+    this.renderPipeline.updateSettings(this.settings);
     this.renderPreview(camera, () => this.renderPipeline!.render());
+  }
+
+  /** Cached frames already contain color transforms and all post effects. */
+  renderCached(scene: THREE.Scene, camera: THREE.Camera) {
+    this.applyPreviewResolution();
+    this.renderer.render(scene, camera);
   }
 
   private renderPreview(camera: THREE.Camera, render: () => void) {
@@ -453,6 +463,7 @@ export class ThreeRendererCore {
 
 export function createRenderPipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, settings: SceneSettings) {
   const resources = new OwnedResources();
+  const updates: Array<(settings: SceneSettings) => void> = [];
   try {
     const scenePass = resources.own(pass(scene, camera));
     const mrtOutputs: Record<string, THREE.Node> = { output };
@@ -464,10 +475,12 @@ export function createRenderPipeline(renderer: THREE.WebGPURenderer, scene: THRE
       const normalPass = resources.own(pass(scene, camera));
       normalPass.setMRT(mrt({ output: normalView }));
       const gtao = resources.own(ao(normalPass.getTextureNode("depth"), normalPass.getTextureNode(), camera));
-      gtao.radius.value = Math.max(0.001, settings.renderer.gtaoRadius ?? 0.25);
-      gtao.thickness.value = Math.max(0.001, settings.renderer.gtaoThickness ?? 1);
-      gtao.scale.value = Math.max(0, settings.renderer.gtaoScale ?? 1);
-      gtao.samples.value = Math.max(1, Math.min(32, Math.floor(settings.renderer.gtaoSamples ?? 16)));
+      updates.push(({ renderer: r }) => {
+        gtao.radius.value = Math.max(0.001, r.gtaoRadius ?? 0.25);
+        gtao.thickness.value = Math.max(0.001, r.gtaoThickness ?? 1);
+        gtao.scale.value = Math.max(0, r.gtaoScale ?? 1);
+        gtao.samples.value = Math.max(1, Math.min(32, Math.floor(r.gtaoSamples ?? 16)));
+      });
       scenePass.contextNode = builtinAOContext(gtao.getTextureNode().sample(screenUV).r);
     }
 
@@ -477,17 +490,25 @@ export function createRenderPipeline(renderer: THREE.WebGPURenderer, scene: THRE
       outputNode = motionBlur(color, scenePass.getTextureNode("velocity"), int(Math.max(2, Math.min(32, Math.floor(settings.renderer.motionBlurSamples ?? 12)))));
     }
     if (settings.renderer.bloomStrength > 0) {
-      outputNode = outputNode.add(resources.own(bloom(scenePass.getTextureNode("emissive"), settings.renderer.bloomStrength, settings.renderer.bloomRadius, settings.renderer.bloomThreshold)));
+      const bloomNode = resources.own(bloom(scenePass.getTextureNode("emissive"), settings.renderer.bloomStrength, settings.renderer.bloomRadius, settings.renderer.bloomThreshold));
+      updates.push(({ renderer: r }) => { bloomNode.strength.value = r.bloomStrength; bloomNode.radius.value = r.bloomRadius; bloomNode.threshold.value = r.bloomThreshold; });
+      outputNode = outputNode.add(bloomNode);
     }
     if (settings.renderer.depthOfFieldEnabled) {
       const depth = scenePass.getTextureNode("depth");
+      const clippingCamera = camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+      const near = uniform(clippingCamera.near), far = uniform(clippingCamera.far);
+      const focus = uniform(10), focal = uniform(1), bokeh = uniform(1);
+      updates.push(({ renderer: r }) => { near.value = clippingCamera.near; far.value = clippingCamera.far; focus.value = Math.max(0, r.depthOfFieldFocusDistance ?? 10); focal.value = Math.max(0.001, r.depthOfFieldFocalLength ?? 1); bokeh.value = Math.max(0, r.depthOfFieldBokehScale ?? 1); });
       const viewZ = camera instanceof THREE.OrthographicCamera
-        ? orthographicDepthToViewZ(depth, float(camera.near), float(camera.far))
+        ? orthographicDepthToViewZ(depth, near, far)
         : scenePass.getViewZNode("depth");
-      outputNode = resources.own(dof(outputNode, viewZ, Math.max(0, settings.renderer.depthOfFieldFocusDistance ?? 10), Math.max(0.001, settings.renderer.depthOfFieldFocalLength ?? 1), Math.max(0, settings.renderer.depthOfFieldBokehScale ?? 1)));
+      outputNode = resources.own(dof(outputNode, viewZ, focus, focal, bokeh));
     }
     const antialiased = settings.renderer.fxaa ? resources.own(fxaa(renderOutput(outputNode))) : outputNode;
-    const pipeline = new THREE.RenderPipeline(renderer, antialiased);
+    const pipeline = new THREE.RenderPipeline(renderer, antialiased) as THREE.RenderPipeline & { updateSettings(settings: SceneSettings): void };
+    pipeline.updateSettings = (next) => { for (const update of updates) update(next); };
+    pipeline.updateSettings(settings);
     if (settings.renderer.fxaa) pipeline.outputColorTransform = false;
     const dispose = pipeline.dispose.bind(pipeline);
     pipeline.dispose = () => { try { resources.dispose(); } finally { dispose(); } };
@@ -499,9 +520,9 @@ export function renderPipelineSettingsSignature(settings: SceneSettings, cameraK
   const renderer = settings.renderer;
   return JSON.stringify([
     cameraKey, renderer.postProcessing, renderer.fxaa,
-    renderer.bloomStrength, renderer.bloomRadius, renderer.bloomThreshold,
-    renderer.gtaoEnabled, renderer.gtaoRadius, renderer.gtaoThickness, renderer.gtaoScale, renderer.gtaoSamples,
-    renderer.depthOfFieldEnabled, renderer.depthOfFieldFocusDistance, renderer.depthOfFieldFocalLength, renderer.depthOfFieldBokehScale,
+    renderer.bloomStrength > 0,
+    renderer.gtaoEnabled,
+    renderer.depthOfFieldEnabled,
     renderer.motionBlurEnabled, renderer.motionBlurSamples,
   ]);
 }
@@ -509,6 +530,7 @@ export function renderPipelineSettingsSignature(settings: SceneSettings, cameraK
 function rendererOptions(canvas: OffscreenCanvas, settings: SceneSettings) {
   return {
     canvas,
+    trackTimestamp: true,
     antialias: settings.renderer.antialias,
     samples: THREE.MathUtils.clamp(Math.floor(settings.renderer.samples), 0, MAX_PREVIEW_MSAA_SAMPLES),
     // Keep an alpha-capable swap chain so transparency can be toggled live.

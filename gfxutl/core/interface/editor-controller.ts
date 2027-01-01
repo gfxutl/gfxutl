@@ -227,9 +227,12 @@ export class EditorController {
   private registeredFontVariations = new Map<string, string>();
   private memoryClipboard: ClipboardPayload | null = null;
   private audioContext: AudioContext | null = null;
+  private audioPreparationTimer = 0;
+  private audioPreparationGeneration = 0;
   private audioVoices = new Map<string, PreviewAudioVoice>();
   private audioPreviewToken = 0;
-  private activeAudioSignature = "";
+  private audioVoiceRequests = new Map<string, { signature: string }>();
+  private reverbImpulses = new ByteLru<string, AudioBuffer>(8 * MiB, 8);
   private explorerFiles = new Map<string, { file?: File; handle?: FileSystemFileHandle; loadFile?: () => Promise<File> }>();
   private remoteFileReleases = new Map<string, () => void>();
   private runtimeFiles = new Map<string, File>();
@@ -287,6 +290,7 @@ export class EditorController {
       nextState.backgroundSelected = true;
     }
     this.state = nextState;
+    if (patch.clips) this.scheduleAudioPreparation();
     if (patch.clips && !this.fontRegistrationScheduled) {
       this.fontRegistrationScheduled = true;
       queueMicrotask(() => { this.fontRegistrationScheduled = false; void this.registerTimelineFonts(); });
@@ -828,23 +832,26 @@ export class EditorController {
     return request;
   }
 
+  private stopAudioVoice(clipId: string) {
+    this.audioVoiceRequests.delete(clipId);
+    const voice = this.audioVoices.get(clipId);
+    if (!voice) return;
+    for (const source of voice.sources) { try { source.stop(); } catch { /* Already stopped. */ } }
+    voice.sources.clear();
+    for (const node of voice.nodes) node.disconnect();
+    this.audioVoices.delete(clipId);
+  }
+
   private stopAudioPreview() {
     this.audioPreviewToken++;
-    this.activeAudioSignature = "";
-    for (const voice of this.audioVoices.values()) {
-      for (const source of voice.sources) { try { source.stop(); } catch { /* Already stopped. */ } }
-      voice.sources.clear();
-      for (const node of voice.nodes) node.disconnect();
-    }
-    this.audioVoices.clear();
+    for (const id of this.audioVoiceRequests.keys()) this.stopAudioVoice(id);
+    for (const id of this.audioVoices.keys()) this.stopAudioVoice(id);
     if (this.state.playingAudioObjects !== 0) this.update({ playingAudioObjects: 0 });
   }
 
   private syncAudioPlayback(shouldPlay = this.state.playing, force = false) {
-    if (!shouldPlay) {
-      this.stopAudioPreview();
-      return;
-    }
+    if (!shouldPlay) { this.stopAudioPreview(); return; }
+    if (force) this.stopAudioPreview();
     const audioSolo = this.state.clips.some((clip) => clip.solo && clipHasAudio(clip, this.state.assets));
     const active = this.state.clips.filter((clip) => {
       if (clip.muted || (audioSolo && !clip.solo)) return false;
@@ -852,14 +859,16 @@ export class EditorController {
       const asset = this.state.assets.find((item) => item.id === clip.assetId);
       return asset?.kind === "audio" || asset?.hasAudio === true;
     });
-    const signature = active.map((clip) => `${clip.id}:${clip.start}:${clip.duration}:${clip.offset}:${clip.speed ?? 100}`).join("|");
-    if (force || signature !== this.activeAudioSignature) {
-      this.stopAudioPreview();
-      this.activeAudioSignature = signature;
-      const token = this.audioPreviewToken;
-      for (const clip of active) void this.scheduleAudioPreview(clip, token);
-    } else {
-      for (const clip of active) this.applyAudioMix(clip, this.audioVoices.get(clip.id));
+    const ids = new Set(active.map((clip) => clip.id));
+    for (const id of this.audioVoiceRequests.keys()) if (!ids.has(id)) this.stopAudioVoice(id);
+    for (const clip of active) {
+      const processing = resolveAudioProcessing(clip.audioProcessing);
+      const signature = JSON.stringify([clip.assetId, clip.start, clip.duration, clip.offset, clip.speed, this.state.settings.audioChannels, processing.enabled, processing.reverbMix > 0, processing.reverbDecay]);
+      if (this.audioVoiceRequests.get(clip.id)?.signature !== signature) {
+        this.stopAudioVoice(clip.id);
+        this.audioVoiceRequests.set(clip.id, { signature });
+        void this.scheduleAudioPreview(clip, this.audioPreviewToken);
+      } else this.applyAudioMix(clip, this.audioVoices.get(clip.id));
     }
     if (this.state.playingAudioObjects !== active.length) this.update({ playingAudioObjects: active.length });
   }
@@ -898,8 +907,36 @@ export class EditorController {
     for (const source of voice.sources) source.playbackRate.value = speed;
   }
 
+  private scheduleAudioPreparation() {
+    window.clearTimeout(this.audioPreparationTimer);
+    const generation = ++this.audioPreparationGeneration;
+    // One pass over two nearby voices; do not repeatedly regenerate entries
+    // that a small LRU cannot retain together.
+    const candidates = this.state.clips.filter((clip) => {
+      const p = resolveAudioProcessing(clip.audioProcessing);
+      return clip.assetId && !clip.muted && clip.start <= this.state.currentTime + 5
+        && clip.start + clip.duration > this.state.currentTime && p.enabled && p.reverbMix > 0;
+    }).slice(0, 2);
+    let next = 0;
+    const prepare = () => {
+      if (generation !== this.audioPreparationGeneration || this.state.playing || typeof AudioContext === "undefined") return;
+      const clip = candidates[next++];
+      if (!clip) return;
+      try {
+        const context = this.audioContext ??= new AudioContext({ latencyHint: "interactive" });
+        const decay = resolveAudioProcessing(clip.audioProcessing).reverbDecay;
+        if (context.sampleRate * Math.max(0.1, Math.min(8, decay)) * 8 <= this.reverbImpulses.maxBytes) this.createReverbImpulse(context, decay);
+      } catch { /* Optional preparation retries on the next edit or playback. */ }
+      if (next < candidates.length) this.audioPreparationTimer = window.setTimeout(prepare, 200);
+    };
+    this.audioPreparationTimer = window.setTimeout(prepare, 200);
+  }
+
   private createReverbImpulse(context: AudioContext, decay: number) {
     const seconds = Math.max(0.1, Math.min(8, decay));
+    const key = `${context.sampleRate}:${seconds}`;
+    const cached = this.reverbImpulses.get(key);
+    if (cached) return cached;
     const length = Math.max(1, Math.floor(context.sampleRate * seconds));
     const impulse = context.createBuffer(2, length, context.sampleRate);
     for (let channel = 0; channel < impulse.numberOfChannels; channel++) {
@@ -912,14 +949,17 @@ export class EditorController {
         data[index] = ((noise >>> 0) / 0x80000000 - 1) * (1 - index / length) ** 2.4;
       }
     }
+    this.reverbImpulses.set(key, impulse, length * 2 * Float32Array.BYTES_PER_ELEMENT);
     return impulse;
   }
 
   private async scheduleAudioPreview(clip: TimelineClip, token: number) {
     if (!clip.assetId) return;
+    const request = this.audioVoiceRequests.get(clip.id);
+    const isCurrent = () => token === this.audioPreviewToken && this.state.playing && this.audioVoiceRequests.get(clip.id) === request;
     const context = this.audioContext ??= new AudioContext({ latencyHint: "interactive" });
     await context.resume();
-    if (token !== this.audioPreviewToken || !this.state.playing) return;
+    if (!isCurrent()) return;
     const speed = Math.max(0.25, Math.min(4, evaluateClipNumber(clip, "speed", this.state.currentTime, clip.speed ?? 100) / 100));
     const mediaStart = Math.max(0, clip.offset + (this.state.currentTime - clip.start) * speed);
     const mediaEnd = mediaStart + Math.max(0, clip.start + clip.duration - this.state.currentTime) * speed;
@@ -934,35 +974,36 @@ export class EditorController {
     const compressor = context.createDynamicsCompressor();
     compressor.knee.value = 0;
     const dry = context.createGain();
-    const convolver = context.createConvolver(); convolver.buffer = this.createReverbImpulse(context, processing.reverbDecay);
+    const convolver = processing.enabled && processing.reverbMix > 0 ? context.createConvolver() : undefined;
+    if (convolver) convolver.buffer = this.createReverbImpulse(context, processing.reverbDecay);
     const reverbWet = context.createGain();
     const delay = context.createDelay(2); const delayWet = context.createGain(); const delayFeedback = context.createGain();
     const gain = context.createGain();
     const panner = this.state.settings.audioChannels === "stereo" ? context.createStereoPanner() : undefined;
     input.connect(highPass).connect(lowPass).connect(lowShelf).connect(midPeak).connect(highShelf).connect(compressor);
     compressor.connect(dry).connect(gain);
-    compressor.connect(convolver).connect(reverbWet).connect(gain);
+    if (convolver) compressor.connect(convolver).connect(reverbWet).connect(gain);
     compressor.connect(delay).connect(delayWet).connect(gain);
     delay.connect(delayFeedback).connect(delay);
     if (panner) gain.connect(panner).connect(context.destination);
     else gain.connect(context.destination);
-    const nodes: AudioNode[] = [input, highPass, lowPass, lowShelf, midPeak, highShelf, compressor, dry, convolver, reverbWet, delay, delayWet, delayFeedback, gain, ...(panner ? [panner] : [])];
+    const nodes: AudioNode[] = [input, highPass, lowPass, lowShelf, midPeak, highShelf, compressor, dry, ...(convolver ? [convolver] : []), reverbWet, delay, delayWet, delayFeedback, gain, ...(panner ? [panner] : [])];
     const voice: PreviewAudioVoice = { token, sources: new Set(), input, gain, panner, highPass, lowPass, lowShelf, midPeak, highShelf, compressor, dry, reverbWet, delay, delayWet, delayFeedback, nodes };
     this.audioVoices.set(clip.id, voice);
     this.applyAudioMix(clip, voice);
     try {
       const windowDuration = 0.75 * speed;
-      for (let windowStart = mediaStart; windowStart < mediaEnd && token === this.audioPreviewToken && this.state.playing; windowStart += windowDuration) {
+      for (let windowStart = mediaStart; windowStart < mediaEnd && isCurrent(); windowStart += windowDuration) {
         const chunks = await this.engine.decodeAudioPreview(clip.assetId, windowStart, Math.min(mediaEnd, windowStart + windowDuration));
         for (const sample of chunks) {
-          if (token !== this.audioPreviewToken || !this.state.playing || sample.channels.length === 0) break;
+          if (!isCurrent() || sample.channels.length === 0) break;
           const sourceOffset = Math.max(0, mediaStart - sample.timestamp);
           if (sourceOffset >= sample.duration) continue;
           const when = contextStart + Math.max(0, (sample.timestamp - mediaStart) / speed);
-          while (when > context.currentTime + 1 && token === this.audioPreviewToken && this.state.playing) {
+          while (when > context.currentTime + 1 && isCurrent()) {
             await new Promise((resolve) => window.setTimeout(resolve, 80));
           }
-          if (token !== this.audioPreviewToken || !this.state.playing) break;
+          if (!isCurrent()) break;
           const frameCount = sample.channels[0].byteLength / Float32Array.BYTES_PER_ELEMENT;
           const mono = this.state.settings.audioChannels === "mono";
           const outputChannels = mono ? 1 : Math.min(2, sample.channels.length);
@@ -987,7 +1028,7 @@ export class EditorController {
         }
       }
     } catch {
-      if (token === this.audioPreviewToken) this.toast(t("音声プレビューをデコードできませんでした"));
+      if (isCurrent()) this.toast(t("音声プレビューをデコードできませんでした"));
     }
   }
 

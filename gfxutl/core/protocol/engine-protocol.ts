@@ -304,6 +304,7 @@ export interface PreviewPickResult { clipId?: string; handle?: TransformHandleKi
 
 export interface RendererSettings {
   occlusionCulling?: boolean;
+  adaptivePreview?: boolean;
   previewScale: number;
   toneMapping: ToneMappingKind;
   exposure: number;
@@ -392,7 +393,13 @@ export interface RendererStats {
   points: number;
   geometries: number;
   textures: number;
+  /** CPU submission time; excludes GPU completion. */
   frameMs: number;
+  preview?: {
+    samples: number; p95Ms: number; queueMs: number; sceneMs: number; decodeMs: number;
+    pluginMs: number; submitMs: number; cacheHitRate: number;
+    skippedFrames: number; lastFrame: number; scale: number; gpuMs?: number;
+  };
 }
 
 export interface RenderClip {
@@ -531,7 +538,8 @@ type EngineRequestPayload =
   | { type: "init"; canvas: OffscreenCanvas; port: MessagePort; width: number; height: number; dpr: number; previewCache?: { enabled: boolean; maxBytes: number }; mediaBufferMaxBytes?: number }
   | { type: "attach-canvas"; canvas: OffscreenCanvas; width: number; height: number; dpr: number }
   | { type: "resize"; width: number; height: number; dpr: number }
-  | { type: "render"; sequence: number; time: number; cache: boolean; mode: "realtime" | "playback"; fps: number; previewView: PreviewView; focusClipId?: string; sceneSettingsPatch?: SceneSettingsPatch }
+  | { type: "media-buffer-ready"; assetId: string }
+  | { type: "render"; sequence: number; requestedAt?: number; skippedFrames?: number; time: number; cache: boolean; mode: "realtime" | "playback"; fps: number; previewView: PreviewView; focusClipId?: string; sceneSettingsPatch?: SceneSettingsPatch }
   | { type: "timeline-sync"; snapshot: TimelineSnapshot }
   | { type: "timeline-patch"; patch: TimelinePatch }
   | { type: "inspect-media"; requestId: string; assetId: string; source: MediaFileSource; file: File; initFile?: File }

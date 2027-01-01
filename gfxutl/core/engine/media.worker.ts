@@ -13,6 +13,9 @@ import { MEDIA_READ_CACHE_BYTES } from "./resource-memory";
 import { collectExportAssetIds } from "../interface/export-resources";
 import { decodeRasterImage, fitImageSize } from "./image-resolution";
 import { OwnedResources } from "./owned-resources";
+import { DecodedPreviewQueue } from "./decoded-preview-queue";
+import { GpuFrameRetirement, submittedGpuWork } from "./gpu-frame-retirement";
+import { AdaptivePreviewQuality, PreviewPerformance, type PreviewFrameTiming } from "./preview-performance";
 import { RamPreviewCache } from "./ram-preview-cache";
 import { createRenderPipeline, renderPipelineSettingsSignature, shadowTypeFrom, ThreeRendererCore, toneMappingFrom } from "./three-renderer-core";
 import { ThreeSceneCore } from "./three-scene-core";
@@ -36,7 +39,7 @@ import { SequentialSampleCursor } from "./sequential-sample-cursor";
 import { previewTextBounds } from "./preview-text-bounds";
 import { ThreeTextCaret } from "./three-text-caret";
 import { previewTextCaretOffset } from "./preview-text-caret";
-import { EffectColorBindings, isShaderEffect, shaderEffectStructure } from "./effect-color-bindings";
+import { EffectColorBindings, isShaderEffect, maskStructure, shaderEffectStructure } from "./effect-color-bindings";
 
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 const canceledExports = new Set<string>();
@@ -112,9 +115,17 @@ interface PreviewAccessUnit {
   duration: number;
   codedWidth: number;
   codedHeight: number;
+  fps: number;
+  revision: number;
 }
 
 const cache = new RamPreviewCache<PreviewAccessUnit>(128 * 1024 * 1024);
+let previewContentRevision = 0;
+let encoderSession = 0;
+let previewEncodeSequence = 0;
+let encoderSize = "";
+const previewEncodeTickets = new Map<number, { key: string; revision: number; timestamp: number; fps: number }>();
+const decodedPreviewQueue = new DecodedPreviewQueue<VideoFrame>(3, (frame) => frame.displayWidth * frame.displayHeight * 4, 32 * 1024 * 1024);
 let ramPreviewEnabled = true;
 let requestedPreviewMaxBytes = 128 * 1024 * 1024;
 const WORKER_MEMORY_BUDGET = 384 * 1024 * 1024;
@@ -334,7 +345,19 @@ let activeSceneObjectCount = 0;
 let activeModelObjectCount = 0;
 let activeParticleObjectCount = 0;
 let cachedPreviewSurface: CachedPreviewSurface | null = null;
+const cachedPreviewScene = new THREE.Scene();
+const cachedPreviewCamera = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.01, 100);
+cachedPreviewCamera.position.z = 10;
 let deferredPreviewFrames: VideoFrame[] = [];
+const frameRetirement = new GpuFrameRetirement<VideoFrame>();
+const previewPerformance = new PreviewPerformance();
+const adaptivePreviewQuality = new AdaptivePreviewQuality();
+let frameTiming: PreviewFrameTiming | undefined;
+let latestGpuMs: number | undefined;
+let gpuTimingPending = false;
+let lastGpuTimingAt = -Infinity;
+let frameTimingLastSubmitMs = 0;
+let lastPreviewCaptureMs = 0;
 let previewDecoder: VideoDecoder | null = null;
 let previewDecoderSize = "";
 let pendingPreviewDecode: ((frame: VideoFrame | null) => void) | null = null;
@@ -351,14 +374,10 @@ function deferPreviewFrameRelease(frames: VideoFrame[]) {
 }
 
 function completePreviewPresentation(retiredFrames: VideoFrame[]) {
-  const releasable = deferredPreviewFrames;
-  deferredPreviewFrames = retiredFrames;
-  closeVideoFrames(releasable);
-}
-
-async function waitForPlaybackPresentation() {
-  if (!playbackActive || typeof worker.requestAnimationFrame !== "function") return;
-  await new Promise<void>((resolve) => worker.requestAnimationFrame(() => resolve()));
+  const frames = [...deferredPreviewFrames, ...retiredFrames];
+  deferredPreviewFrames = [];
+  if (graphics) frameRetirement.retire(frames, submittedGpuWork(graphics.renderer));
+  else closeVideoFrames(frames);
 }
 
 function resolveImageTexture(assetId: string, usage: "color" | "data" | "normal" | "background" | "environment") {
@@ -377,7 +396,15 @@ function resolveImageTexture(assetId: string, usage: "color" | "data" | "normal"
 }
 
 function previewFrameKey(time: number, fps = previewFps) {
-  return String(Math.max(0, Math.round(time * fps)));
+  return `${previewContentRevision}:${fps}:${canvas?.width ?? 0}x${canvas?.height ?? 0}:${Math.max(0, Math.floor(time * fps + 1e-6))}`;
+}
+
+function invalidatePreviewCache() {
+  previewContentRevision++;
+  lastPreviewCaptureMs = 0;
+  cache.clear();
+  decodedPreviewQueue.clear();
+  previewEncodeTickets.clear();
 }
 
 function send(message: EngineResponse, transfer: Transferable[] = []) {
@@ -386,7 +413,7 @@ function send(message: EngineResponse, transfer: Transferable[] = []) {
 
 const pluginRuntime = new RendererPluginRuntime({
   context: () => graphics ? { renderer: graphics.renderer, scene: graphics.scene, camera: graphics.camera } : undefined,
-  requestRender: () => graphics?.render(),
+  requestRender: () => { invalidatePreviewCache(); if (!playbackActive) scheduleStoppedPreview(); },
   state: (plugin) => send({ type: "plugin-state", plugin }),
 });
 
@@ -403,7 +430,8 @@ function rebalanceMemory(state = mediaBuffer.state()) {
   const waveformBytes = [...audioWaveformCache.values()].reduce((bytes, peaks) => bytes + peaks.length * 8, 0);
   const gpuBytes = OwnedResources.gpuBytes;
   // Reserve space for swap chains, shadow maps and opaque codec/driver overhead.
-  const otherBytes = state.usedBytes + gpuBytes + timelineThumbnailCacheBytes + waveformBytes + 64 * 1024 * 1024;
+  const decodedBytes = decodedPreviewQueue.usedBytes + (cachedPreviewSurface?.frame ? cachedPreviewSurface.frame.displayWidth * cachedPreviewSurface.frame.displayHeight * 4 : 0);
+  const otherBytes = state.usedBytes + gpuBytes + decodedBytes + timelineThumbnailCacheBytes + waveformBytes + 64 * 1024 * 1024;
   cache.setMaxBytes(Math.max(0, Math.min(requestedPreviewMaxBytes, WORKER_MEMORY_BUDGET - otherBytes)));
   if (!fullResolutionImages) {
     // Estimate full-resolution target cost to avoid oscillating as targets resize.
@@ -437,6 +465,9 @@ async function initialize(message: Extract<EngineRequest, { type: "init" }>) {
 }
 
 async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nextHeight: number, nextDpr: number) {
+  await frameRetirement.drain();
+  if (graphics) await submittedGpuWork(graphics.renderer);
+  decodedPreviewQueue.clear();
   resetPreviewDecoder();
   for (const id of [...videoSurfaces.keys()]) removeVideoSurface(id);
   for (const id of [...imageSurfaces.keys()]) removeImageSurface(id);
@@ -456,6 +487,7 @@ async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nex
   cameraHandles?.dispose();
   cameraHandles = null;
   timelineParkingRoot = null;
+  await frameRetirement.drain();
   await graphics?.dispose();
   closeVideoFrames(deferredPreviewFrames);
   deferredPreviewFrames = [];
@@ -487,7 +519,7 @@ async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nex
   activeModelObjectCount = 0;
   activeParticleObjectCount = 0;
   for (const object of standaloneObjects.values()) await sceneCore.upsert(object);
-  cache.clear();
+  invalidatePreviewCache();
   setupEncoder();
 }
 
@@ -508,25 +540,29 @@ async function recoverRenderer() {
 
 function setupEncoder() {
   const generation = projectGeneration;
+  const session = ++encoderSession;
+  previewEncodeTickets.clear();
   if (!ramPreviewEnabled || !("VideoEncoder" in worker) || !canvas) return;
   const codedWidth = Math.max(2, Math.floor(canvas.width / 2) * 2);
   const codedHeight = Math.max(2, Math.floor(canvas.height / 2) * 2);
+  encoderSize = `${canvas.width}x${canvas.height}`;
   try {
     encoder = new VideoEncoder({
       output(chunk) {
-        if (generation !== projectGeneration) return;
+        const ticket = previewEncodeTickets.get(chunk.timestamp);
+        if (generation !== projectGeneration || session !== encoderSession || !ticket) return;
+        previewEncodeTickets.delete(chunk.timestamp);
+        if (ticket.revision !== previewContentRevision) return;
         const bytes = new Uint8Array(chunk.byteLength);
         chunk.copyTo(bytes);
-        cache.set(previewFrameKey(chunk.timestamp / 1_000_000), {
-          data: bytes,
-          timestamp: chunk.timestamp,
-          duration: chunk.duration ?? Math.round(1_000_000 / previewFps),
-          codedWidth,
-          codedHeight,
+        cache.set(ticket.key, {
+          data: bytes, timestamp: ticket.timestamp,
+          duration: Math.round(1_000_000 / ticket.fps), codedWidth, codedHeight,
+          fps: ticket.fps, revision: ticket.revision,
         });
         cacheStatus();
       },
-      error() { encoder = null; },
+      error() { if (session === encoderSession) { encoder = null; previewEncodeTickets.clear(); } },
     });
     const configuration: VideoEncoderConfig = {
       codec: "avc1.42001f",
@@ -540,23 +576,30 @@ function setupEncoder() {
     try { encoder.configure(configuration); }
     catch { encoder.configure({ ...configuration, hardwareAcceleration: "no-preference" }); }
   } catch {
+    try { encoder?.close(); } catch { /* Configuration may already have closed it. */ }
     encoder = null;
   }
 }
 
 function encodePreviewFrame(source: OffscreenCanvas, time: number, fps: number) {
-  if (!encoder || encoder.encodeQueueSize >= 2) return false;
+  if (encoderSize !== `${source.width}x${source.height}`) {
+    encoder?.close(); encoder = null;
+    setupEncoder();
+  }
+  if (!encoder || encoder.encodeQueueSize >= 1 || previewEncodeTickets.size >= 2) return false;
+  const key = previewFrameKey(time, fps);
+  if (cache.get(key) || [...previewEncodeTickets.values()].some((ticket) => ticket.key === key)) return false;
+  const timestamp = ++previewEncodeSequence * 100_000;
+  let frame: VideoFrame | undefined;
   try {
-    const frame = new VideoFrame(source, {
-      timestamp: Math.round(time * 1_000_000),
-      duration: Math.round(1_000_000 / fps),
-    });
+    frame = new VideoFrame(source, { timestamp, duration: Math.round(1_000_000 / fps) });
+    previewEncodeTickets.set(timestamp, { key, revision: previewContentRevision, timestamp: Math.round(time * 1_000_000), fps });
     encoder.encode(frame, { keyFrame: true });
-    frame.close();
     return true;
   } catch {
+    previewEncodeTickets.delete(timestamp);
     return false;
-  }
+  } finally { frame?.close(); }
 }
 
 function ensureCachedPreviewSurface() {
@@ -568,7 +611,7 @@ function ensureCachedPreviewSurface() {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), material);
   mesh.position.z = 9;
   mesh.renderOrder = 100_000;
-  graphics?.scene.add(mesh);
+  cachedPreviewScene.add(mesh);
   cachedPreviewSurface = { mesh, texture, frame: null };
   return cachedPreviewSurface;
 }
@@ -644,18 +687,27 @@ function resetPreviewDecoder() {
 
 async function renderCachedPreview(time: number, fps: number) {
   if (!graphics || !ramPreviewEnabled) return false;
+  const cachedDecodeStartedAt = performance.now();
   const unit = cache.get(previewFrameKey(time, fps));
   if (!unit) return false;
-  const frame = await decodeCachedFrame(unit);
+  const frame = await decodedPreviewQueue.take(previewFrameKey(time, fps), () => decodeCachedFrame(unit));
   if (!frame) return false;
   const surface = ensureCachedPreviewSurface();
   const retired = surface.frame;
   surface.frame = frame;
   surface.texture.setFrame(frame);
   surface.mesh.visible = true;
-  await waitForPlaybackPresentation();
-  graphics.render("camera");
-  completePreviewPresentation(retired ? [retired] : []);
+  try {
+    await frameRetirement.waitForSlot();
+    const startedAt = performance.now();
+    graphics.renderCached(cachedPreviewScene, cachedPreviewCamera);
+    if (frameTiming) { frameTiming.submitMs = performance.now() - startedAt; frameTiming.decodeMs = startedAt - cachedDecodeStartedAt; }
+    for (let offset = 1; offset <= 2; offset++) {
+      const nextKey = previewFrameKey((Math.floor(time * fps + 1e-6) + offset) / fps, fps);
+      const next = cache.get(nextKey);
+      if (next) decodedPreviewQueue.prefetch(nextKey, () => decodeCachedFrame(next));
+    }
+  } finally { completePreviewPresentation(retired ? [retired] : []); }
   return true;
 }
 
@@ -688,55 +740,37 @@ function fittedPlaneSize(aspect: number) {
 
 function visualEffectSignature(clip: RenderClip) {
   return JSON.stringify([
-    isNeutralColorGrading(clip.colorGrading) ? null : clip.colorGrading,
+    isNeutralColorGrading(clip.colorGrading) ? null : true,
     shaderEffectStructure(clip.effects.filter((effect) => effect.kind !== "transform" && (effect.kind !== "opacity" || effect.filterRegion))),
-    clip.masks.filter((mask) => mask.enabled),
+    maskStructure(clip.masks),
     clip.propertyActionOrder,
   ]);
 }
 
-function applyColorGrading(input: any, grading: RenderClip["colorGrading"]) {
+function applyColorGrading(input: any, grading: RenderClip["colorGrading"], bindings: EffectColorBindings) {
   if (isNeutralColorGrading(grading)) return input;
-  const temperature = THREE.MathUtils.clamp(grading.temperature / 100, -1, 1);
-  const tint = THREE.MathUtils.clamp(grading.tint / 100, -1, 1);
-  const lift = vec3(grading.liftRed / 100 * 0.2, grading.liftGreen / 100 * 0.2, grading.liftBlue / 100 * 0.2);
-  const gamma = vec3(
-    1 / Math.max(0.1, 1 + grading.gammaRed / 100),
-    1 / Math.max(0.1, 1 + grading.gammaGreen / 100),
-    1 / Math.max(0.1, 1 + grading.gammaBlue / 100),
-  );
-  const gain = vec3(
-    Math.max(0, 1 + grading.gainRed / 100),
-    Math.max(0, 1 + grading.gainGreen / 100),
-    Math.max(0, 1 + grading.gainBlue / 100),
-  );
-  let rgb = input
-    .mul(2 ** THREE.MathUtils.clamp(grading.exposure, -10, 10))
-    .mul(vec3(1 + temperature * 0.18 + tint * 0.04, 1 - tint * 0.1, 1 - temperature * 0.18 + tint * 0.04))
-    .add(lift);
+  const scalar = (key: string) => bindings.resolveGrading(grading, key);
+  const temperature = scalar("temperature").div(100).clamp(-1, 1);
+  const tint = scalar("tint").div(100).clamp(-1, 1);
+  const lift = vec3(scalar("liftRed"), scalar("liftGreen"), scalar("liftBlue")).mul(0.002);
+  const gamma = vec3(float(1).div(scalar("gammaRed").div(100).add(1).max(0.1)), float(1).div(scalar("gammaGreen").div(100).add(1).max(0.1)), float(1).div(scalar("gammaBlue").div(100).add(1).max(0.1)));
+  const gain = vec3(scalar("gainRed"), scalar("gainGreen"), scalar("gainBlue")).div(100).add(1).max(0);
+  let rgb = input.mul(pow(2, scalar("exposure").clamp(-10, 10)))
+    .mul(vec3(float(1).add(temperature.mul(0.18)).add(tint.mul(0.04)), float(1).sub(tint.mul(0.1)), float(1).sub(temperature.mul(0.18)).add(tint.mul(0.04)))).add(lift);
   rgb = pow(max(rgb, vec3(0)), gamma).mul(gain);
-  rgb = rgb.sub(0.5).mul(Math.max(0, 1 + grading.contrast / 100)).add(0.5);
-
+  rgb = rgb.sub(0.5).mul(scalar("contrast").div(100).add(1).max(0)).add(0.5);
   const luma = luminance(rgb);
-  const shadowMask = float(1).sub(smoothstep(0.05, 0.55, luma));
-  const highlightMask = smoothstep(0.45, 0.95, luma);
-  const blackMask = float(1).sub(smoothstep(0, 0.22, luma));
-  const whiteMask = smoothstep(0.78, 1, luma);
-  rgb = rgb
-    .add(shadowMask.mul(grading.shadows / 100 * 0.28))
-    .add(highlightMask.mul(grading.highlights / 100 * 0.28))
-    .add(blackMask.mul(grading.blacks / 100 * 0.18))
-    .add(whiteMask.mul(grading.whites / 100 * 0.18));
-
-  rgb = saturation(rgb, Math.max(0, 1 + grading.saturation / 100));
+  rgb = rgb.add(float(1).sub(smoothstep(0.05, 0.55, luma)).mul(scalar("shadows").mul(0.0028)))
+    .add(smoothstep(0.45, 0.95, luma).mul(scalar("highlights").mul(0.0028)))
+    .add(float(1).sub(smoothstep(0, 0.22, luma)).mul(scalar("blacks").mul(0.0018)))
+    .add(smoothstep(0.78, 1, luma).mul(scalar("whites").mul(0.0018)));
+  rgb = saturation(rgb, scalar("saturation").div(100).add(1).max(0));
   const channelMax = max(rgb.r, max(rgb.g, rgb.b));
   const channelMin = min(rgb.r, min(rgb.g, rgb.b));
-  const vibrance = grading.vibrance / 100;
-  rgb = saturation(rgb, max(0, float(1).add(float(vibrance).mul(float(1).sub(channelMax.sub(channelMin))))));
-  rgb = hue(rgb, THREE.MathUtils.degToRad(grading.hue));
-  const fade = THREE.MathUtils.clamp(grading.fade / 100, 0, 1);
-  rgb = rgb.mul(1 - fade * 0.16).add(vec3(fade * 0.12));
-  return max(rgb, vec3(0));
+  rgb = saturation(rgb, max(0, float(1).add(scalar("vibrance").div(100).mul(float(1).sub(channelMax.sub(channelMin))))));
+  rgb = hue(rgb, scalar("hue").mul(Math.PI / 180));
+  const fade = scalar("fade").div(100).clamp(0, 1);
+  return max(rgb.mul(float(1).sub(fade.mul(0.16))).add(vec3(fade.mul(0.12))), vec3(0));
 }
 
 function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
@@ -755,7 +789,7 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
       material.userData.gfxOpacityNode = opacityNode;
       material.userData.gfxAlphaMasked = alphaMasked;
       material.userData.gfxEffectColors = effectColors;
-      material.positionNode = meshDeformedPosition(activeEffects, filterMasks);
+      material.positionNode = meshDeformedPosition(activeEffects, filterMasks, effectColors);
       return material;
     }
     const sampleTexture = (coordinates: any) => {
@@ -777,7 +811,7 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
         texel: vec2(float(1).div(sourceSize.x), float(1).div(sourceSize.y)),
         input: outputColor,
         resolveColor: effectColors.resolve,
-        resolveScalar: effectColors.resolveScalar,
+        resolveScalar: effectColors.resolveScalar, resolveRegion: effectColors.resolveRegion,
       });
     };
     const applyMasks = () => {
@@ -787,11 +821,11 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
         const node: any = textureNode(maskTexture, coordinates);
         node.setUpdateMatrix(true);
         return node;
-      });
+      }, effectColors.resolveMask);
     };
     const order = clip.propertyActionOrder ?? ["colorGrading", "effects", "masks"];
     for (const action of order) {
-      if (action === "colorGrading") outputColor = vec4(applyColorGrading(outputColor.rgb, clip.colorGrading), outputColor.a);
+      if (action === "colorGrading") outputColor = vec4(applyColorGrading(outputColor.rgb, clip.colorGrading, effectColors), outputColor.a);
       else if (action === "effects") applyEffects();
       else if (action === "masks") applyMasks();
     }
@@ -803,23 +837,23 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
     material.userData.gfxEffectColors = effectColors;
     material.addEventListener("dispose", resources.dispose);
     material.colorNode = outputColor;
-    material.positionNode = meshDeformedPosition(activeEffects, filterMasks);
+    material.positionNode = meshDeformedPosition(activeEffects, filterMasks, effectColors);
     return material;
   } catch (error) { resources.dispose(); throw error; }
 }
 
-function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = createFilterRegionNodeCache()) {
+function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = createFilterRegionNodeCache(), bindings = new EffectColorBindings()) {
   let displaced: any = positionLocal;
   let active = false;
   for (const effect of effects) {
     if (!effect.enabled || isNeutralClipEffect(effect) || effect.kind !== "meshDeform") continue;
     active = true;
-    const angle = THREE.MathUtils.degToRad(effect.params.angle ?? 0);
-    const coordinate = displaced.x.mul(Math.cos(angle)).add(displaced.y.mul(Math.sin(angle)));
-    const wave = sin(coordinate.mul(Math.max(0, effect.params.frequency ?? 2)).add(THREE.MathUtils.degToRad(effect.params.phase ?? 0)))
-      .mul((effect.params.amount ?? 25) / 100);
-    const regionMask = effect.filterRegion ? filterMasks.vertex(effect.filterRegion) : float(1);
-    displaced = displaced.add(vec3(-Math.sin(angle), Math.cos(angle), 0).mul(wave).mul(regionMask));
+    const angle = bindings.resolveScalar(effect, "angle", 0).mul(Math.PI / 180);
+    const coordinate = displaced.x.mul(angle.cos()).add(displaced.y.mul(angle.sin()));
+    const wave = sin(coordinate.mul(bindings.resolveScalar(effect, "frequency", 2).max(0)).add(bindings.resolveScalar(effect, "phase", 0).mul(Math.PI / 180)))
+      .mul(bindings.resolveScalar(effect, "amount", 25).div(100));
+    const regionMask = effect.filterRegion ? bindings.resolveRegion(effect, true) : float(1);
+    displaced = displaced.add(vec3(angle.sin().negate(), angle.cos(), 0).mul(wave).mul(regionMask));
   }
   return active ? displaced : null;
 }
@@ -847,7 +881,7 @@ function refreshVisualMaterial(surface: VideoSurface | ImageSurface, clip: Rende
   }
   const signature = visualEffectSignature(clip);
   if (surface.effectSignature === signature) {
-    (surface.mesh.material.userData.gfxEffectColors as EffectColorBindings | undefined)?.update(clip.effects);
+    (surface.mesh.material.userData.gfxEffectColors as EffectColorBindings | undefined)?.update(clip.effects, clip.masks, clip.colorGrading);
     return;
   }
   const previous = surface.mesh.material;
@@ -981,6 +1015,9 @@ async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, mode: 
     const runtime = mediaRuntimes.get(clip.assetId);
     if (!runtime?.videoSink || !runtime.width || !runtime.height) continue;
     const surface = ensureVideoSurface(clip, runtime.width / runtime.height);
+    // Playback warmup is submitted after the visible frame, never in its decode barrier.
+    if (mode === "playback" && !activeIds.has(clip.id)) continue;
+    if (mode === "playback" && !clip.visible) continue;
     const requestedTime = activeIds.has(clip.id)
       ? clip.offset + (time - clip.start) * THREE.MathUtils.clamp(clip.speed / 100, 0.01, 10)
       : Math.max(0, clip.offset);
@@ -2082,6 +2119,7 @@ async function preloadTimelineObjects() {
   const preloadTime = focusedClip
     ? THREE.MathUtils.clamp(lastTimelineTime, focusedClip.start, Math.max(focusedClip.start, focusedClip.start + focusedClip.duration - 1 / previewFps))
     : lastTimelineTime;
+  if (playbackActive) return;
   const clips = evaluateClipsAtTime(currentRenderTimeline(), preloadTime);
   const frame = createRenderFrameIndex(clips, preloadTime, previewFocusClipId);
   await updateTimelineSceneObjects(frame);
@@ -2101,6 +2139,7 @@ async function preloadTimelineObjects() {
 
 async function renderRealtime(time: number, _shouldCache: boolean, clips: RenderClip[] = [], focusClipId?: string) {
   if (!graphics) return { frameMs: 0, videoFramesReady: 0 };
+  const sceneStartedAt = performance.now();
   clips = evaluateClipsAtTime(clips, time);
   const frame = createRenderFrameIndex(clips, time, focusClipId);
   if (cachedPreviewSurface) cachedPreviewSurface.mesh.visible = false;
@@ -2108,7 +2147,10 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
   updateImageSurfaces(frame);
   updateModelSurfaces(time, frame);
   updateParticleSurfaces(time, frame);
+  if (frameTiming) frameTiming.sceneMs = performance.now() - sceneStartedAt;
+  const decodeStartedAt = performance.now();
   const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(time, frame, playbackActive ? "playback" : "seek");
+  if (frameTiming) frameTiming.decodeMs = performance.now() - decodeStartedAt;
   try {
     applyTimelineHierarchy(frame.activeClips);
     reportActiveSceneObjectCount();
@@ -2120,11 +2162,30 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
     );
     cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector", cameraHandlesVisible);
     syncTextCaret();
+    const pluginStartedAt = performance.now();
+    if (frameTiming) frameTiming.sceneMs += pluginStartedAt - decodeStartedAt - frameTiming.decodeMs;
     await pluginRuntime.runFrame({ time, fps: previewFps, mode: playbackActive ? "playback" : "realtime" });
-    await waitForPlaybackPresentation();
+    if (frameTiming) frameTiming.pluginMs = performance.now() - pluginStartedAt;
+    await frameRetirement.waitForSlot();
     const renderStartedAt = performance.now();
     graphics.render(previewView);
     const renderedAt = performance.now();
+    if (frameTiming) frameTiming.submitMs = renderedAt - renderStartedAt;
+    // Start at most two upcoming cursors after submitting visible work. Their
+    // internal queues own their samples and never mutate Three.js scene objects.
+    if (playbackActive) {
+      let warmed = 0;
+      for (const clip of frame.residentClips) {
+        if (warmed >= 2) break;
+        if (!clip.assetId || clip.start <= time || !clip.visible) continue;
+        const runtime = mediaRuntimes.get(clip.assetId);
+        const surface = videoSurfaces.get(clip.id);
+        if (!surface || !runtime?.videoSink) continue;
+        surface.playbackCursor ??= new SequentialSampleCursor<VideoSample>((start) => runtime.videoSink!.samples(start)[Symbol.asyncIterator]());
+        try { surface.playbackCursor.prime(Math.max(0, clip.offset)); } catch { surface.playbackCursor.close(); }
+        warmed++;
+      }
+    }
     for (const ready of readyClipIds) {
       reportedVideoClips.add(ready.clipId);
     }
@@ -2149,31 +2210,28 @@ async function render(time: number, shouldCache: boolean, mode: "realtime" | "pl
     }
   }
   graphics?.setObjectPreviewActive(Boolean(focusClipId));
+  graphics?.setPerformanceScale(adaptivePreviewQuality.update(sceneSettings.renderer.adaptivePreview === true, playbackActive, latestGpuMs ?? frameTimingLastSubmitMs, previewFps, performance.now()));
   if (playbackActive) {
     transformHandles?.sync();
     if (previewView !== "inspector") cameraHandles?.sync();
   }
-  if (previewView === "camera" && !focusClipId && mode === "playback" && ramPreviewEnabled && await renderCachedPreview(renderTime, previewFps)) {
+  if (previewView === "camera" && !focusClipId && mode === "playback" && ramPreviewEnabled && !pluginRuntime.hasFrameHooks && await renderCachedPreview(renderTime, previewFps)) {
+    if (frameTiming) frameTiming.cacheHit = true;
     return { previewSource: "cache" as const };
   }
   if (sceneSettings.keyframes?.length || sceneSettings.cameraCuts?.length) graphics?.applySettings(evaluateSceneSettingsAtTime(sceneSettings, renderTime));
   const { frameMs, videoFramesReady } = await renderRealtime(renderTime, false, clips, focusClipId);
-  // Populate the RAM cache from the frame already on screen. The old prefetcher
-  // rendered a future frame and then rendered the current frame again, doubling
-  // GPU work and video seeks precisely while the user was interacting.
-  if (previewView === "camera" && !focusClipId && !transformHandleClipId && !textCaretState?.clipId && ramPreviewEnabled && shouldCache && !playbackActive && canvas) encodePreviewFrame(canvas, renderTime, previewFps);
-  const statsTime = performance.now();
-  let rendererStats;
-  if (graphics && statsTime - lastRendererStatsAt >= 500) {
-    lastRendererStatsAt = statsTime;
-    rendererStats = { ...graphics.rendererInfo, frameMs };
-    sendMediaBufferState(mediaBuffer.reconcile());
+  // Capture only the completed frame, with spare CPU/decode budget. The encoder
+  // is independently bounded and never awaited by playback.
+  const cacheable = previewView === "camera" && !focusClipId && ramPreviewEnabled && !pluginRuntime.hasFrameHooks
+    && (playbackActive || (!transformHandleClipId && !textCaretState?.clipId));
+  const spentMs = (frameTiming?.submitMs ?? frameMs) + (frameTiming?.decodeMs ?? 0) + (frameTiming?.sceneMs ?? 0) + (frameTiming?.pluginMs ?? 0) + (frameTiming?.queueMs ?? 0);
+  const spareBudget = !playbackActive || Math.max(spentMs, latestGpuMs ?? 0) + lastPreviewCaptureMs < 1000 / previewFps * 0.65;
+  if (cacheable && spareBudget && (shouldCache || playbackActive) && canvas) {
+    const captureStartedAt = performance.now();
+    if (encodePreviewFrame(canvas, renderTime, previewFps)) lastPreviewCaptureMs = performance.now() - captureStartedAt;
   }
-  return {
-    previewSource: "realtime" as const,
-    ...(rendererStats ? { rendererStats } : {}),
-    ...(videoFramesReady ? { videoFramesReady } : {}),
-  };
+  return { previewSource: "realtime" as const, ...(videoFramesReady ? { videoFramesReady } : {}) };
 }
 
 function detachAssetInstances(assetId: string) {
@@ -2205,15 +2263,39 @@ function reconcileMediaBuffer() {
   sendMediaBufferState(mediaBuffer.reconcile());
 }
 
-async function hydrateBufferedAsset(assetId: string) {
+type AssetPublication = (publish: () => void) => void;
+const publishAssetNow: AssetPublication = (publish) => publish();
+const pendingAssetPublications = new Map<string, () => void>();
+const assetPreparationLane = new AsyncMessageLane<{ assetId: string; generation: number }>(async ({ assetId, generation }) => {
+  if (generation !== requestedGeneration || !mediaBuffer.has(assetId)) return;
+  const release = mediaBuffer.retain(assetId);
+  const operation = hydrateBufferedAsset(assetId, (publish) => {
+    pendingAssetPublications.set(assetId, () => {
+      if (generation !== requestedGeneration || !mediaBuffer.has(assetId)) return;
+      publish(); invalidatePreviewCache();
+    });
+  }).then(() => {
+    if (generation === requestedGeneration) enqueueMessage({ type: "media-buffer-ready", assetId, generation });
+  }).catch((error) => {
+    if (generation === requestedGeneration) send({ type: "error", message: String(error) });
+  }).finally(() => { release(); backgroundOperations.delete(operation); });
+  backgroundOperations.add(operation);
+  await operation;
+}, 2);
+function flushAssetPublications() {
+  for (const publish of pendingAssetPublications.values()) publish();
+  pendingAssetPublications.clear();
+}
+
+async function hydrateBufferedAsset(assetId: string, publish: AssetPublication = publishAssetNow) {
   const registration = bufferedAssets.get(assetId);
   if (!registration) throw new Error(`メディア ${assetId} の登録情報がありません`);
-  if (registration.kind === "media") await hydrateMedia(assetId);
+  if (registration.kind === "media") await hydrateMedia(assetId, publish);
   else if (registration.kind === "image") {
-    if (registration.svg) await hydrateSvgImage(assetId, registration.svg);
-    else await hydrateImage(assetId);
+    if (registration.svg) await hydrateSvgImage(assetId, registration.svg, publish);
+    else await hydrateImage(assetId, publish);
   }
-  else await hydrateModel(assetId);
+  else await hydrateModel(assetId, publish);
 }
 
 async function loadRequestedMediaBufferAsset(message: Extract<EngineRequest, { type: "media-buffer-load" }>) {
@@ -2222,12 +2304,10 @@ async function loadRequestedMediaBufferAsset(message: Extract<EngineRequest, { t
   registration.svg = message.svg;
   await mediaBuffer.load(message.assetId, message.source, message.file, message.initFile);
   bufferedAssets.set(message.assetId, registration);
-  await hydrateBufferedAsset(message.assetId);
-  reconcileMediaBuffer();
-  if (graphics) await render(lastTimelineTime, false, "realtime", previewFps);
+  assetPreparationLane.enqueue({ assetId: message.assetId, generation: requestedGeneration });
 }
 
-async function hydrateMedia(assetId: string) {
+async function hydrateMedia(assetId: string, publish: AssetPublication = publishAssetNow) {
   const runtime = await mediaBuffer.instantiate<MediaRuntime>(assetId, "mediabunny-input", async (workerSource) => {
     const { input, initInput } = createMediaInput(workerSource);
     try {
@@ -2259,7 +2339,7 @@ async function hydrateMedia(assetId: string) {
       throw error;
     }
   }, disposeMediaRuntime);
-  mediaRuntimes.set(assetId, runtime);
+  publish(() => { if (mediaBuffer.getInstance(assetId, "mediabunny-input") === runtime) mediaRuntimes.set(assetId, runtime); });
   return {
     duration: runtime.duration,
     width: runtime.width,
@@ -2345,7 +2425,16 @@ async function decodeAudioPreview(message: Extract<EngineRequest, { type: "decod
   const generation = requestedGeneration;
   const release = mediaBuffer.retain(message.assetId);
   try {
-    const sink = mediaRuntimes.get(message.assetId)?.audioSink;
+    let sink = mediaRuntimes.get(message.assetId)?.audioSink;
+    if (!sink && bufferedAssets.get(message.assetId)?.kind === "media") {
+      // Audio can arrive while a resident file is still being prepared. Share
+      // that pending input without publishing scene state from this background lane.
+      await hydrateMedia(message.assetId, (publish) => {
+        pendingAssetPublications.set(message.assetId, () => { if (generation === requestedGeneration) publish(); });
+      });
+      sink = mediaBuffer.getInstance<MediaRuntime>(message.assetId, "mediabunny-input")?.audioSink;
+    }
+    if (generation !== requestedGeneration) throw new DOMException("Project changed", "AbortError");
     if (!sink) throw new Error("このメディアに再生可能な音声トラックがありません");
     const chunks: Array<{ timestamp: number; duration: number; sampleRate: number; channels: ArrayBuffer[] }> = [];
     const transfers: ArrayBuffer[] = [];
@@ -2576,18 +2665,20 @@ function linearHdrToByte(value: number) {
   return Math.round(THREE.MathUtils.clamp(srgb, 0, 1) * 255);
 }
 
-async function hydrateImage(assetId: string) {
+async function hydrateImage(assetId: string, publish: AssetPublication = publishAssetNow) {
   const fullResolution = fullResolutionImages;
   const previous = imageRuntimes.get(assetId);
-  if (previous && previous.fullResolution !== fullResolution) {
+  if (publish === publishAssetNow && previous && previous.fullResolution !== fullResolution) {
     for (const [clipId, surface] of imageSurfaces) if (surface.assetId === assetId) removeImageSurface(clipId);
     imageRuntimes.delete(assetId); mediaBuffer.releaseInstance(assetId, "three-image");
   }
   const registration = bufferedAssets.get(assetId);
   if (!registration) throw new Error("画像の登録情報がありません");
-  for (const [clipId, surface] of modelSurfaces) if (surface.assetId === assetId) removeModelSurface(clipId);
-  modelRuntimes.delete(assetId);
-  mediaBuffer.releaseInstance(assetId, "three-svg");
+  if (publish === publishAssetNow) {
+    for (const [clipId, surface] of modelSurfaces) if (surface.assetId === assetId) removeModelSurface(clipId);
+    modelRuntimes.delete(assetId);
+    mediaBuffer.releaseInstance(assetId, "three-svg");
+  }
   const extension = registration.source.name.split(".").pop()?.toLowerCase();
   const runtime = await mediaBuffer.instantiate<ImageRuntime>(assetId, "three-image", async (workerSource) => {
     let bitmap: ImageBitmap;
@@ -2635,9 +2726,12 @@ async function hydrateImage(assetId: string) {
     value.bitmap.close();
     value.sourceTexture?.dispose();
   });
-  imageRuntimes.set(assetId, runtime);
-  graphics?.invalidateTextures();
-  graphics?.applySettings(sceneSettings);
+  publish(() => {
+    if (mediaBuffer.getInstance(assetId, "three-image") !== runtime) return;
+    imageRuntimes.set(assetId, runtime);
+    graphics?.invalidateTextures();
+    graphics?.applySettings(sceneSettings);
+  });
   return { duration: 0, width: runtime.width, height: runtime.height, codec: runtime.codec, sourceProfile: mediaBuffer.open(assetId).profile };
 }
 
@@ -2649,10 +2743,12 @@ async function inspectImage(message: Extract<EngineRequest, { type: "inspect-ima
   reconcileMediaBuffer();
 }
 
-async function hydrateSvgImage(assetId: string, svg: SvgAssetSpec) {
-  for (const [clipId, surface] of imageSurfaces) if (surface.assetId === assetId) removeImageSurface(clipId);
-  imageRuntimes.delete(assetId);
-  mediaBuffer.releaseInstance(assetId, "three-image");
+async function hydrateSvgImage(assetId: string, svg: SvgAssetSpec, publish: AssetPublication = publishAssetNow) {
+  if (publish === publishAssetNow) {
+    for (const [clipId, surface] of imageSurfaces) if (surface.assetId === assetId) removeImageSurface(clipId);
+    imageRuntimes.delete(assetId);
+    mediaBuffer.releaseInstance(assetId, "three-image");
+  }
   const runtime = await mediaBuffer.instantiate<ModelRuntime>(assetId, "three-svg", async () => {
     const scene = new THREE.Group();
     scene.name = `svg:${assetId}`;
@@ -2688,7 +2784,7 @@ async function hydrateSvgImage(assetId: string, svg: SvgAssetSpec) {
     scene.add(mesh);
     return { scene, animations: [], boneNames: [], duration: 0 };
   }, disposeModelRuntime);
-  modelRuntimes.set(assetId, runtime);
+  publish(() => { if (mediaBuffer.getInstance(assetId, "three-svg") === runtime) modelRuntimes.set(assetId, runtime); });
   graphics?.applySettings(sceneSettings);
   return { duration: 0, width: svg.width, height: svg.height, codec: "SVG", sourceProfile: mediaBuffer.open(assetId).profile };
 }
@@ -2711,7 +2807,7 @@ function disposeModelRuntime(runtime: ModelRuntime) {
   runtime.scene.clear();
 }
 
-async function hydrateModel(assetId: string) {
+async function hydrateModel(assetId: string, publish: AssetPublication = publishAssetNow) {
   const runtime = await mediaBuffer.instantiate<ModelRuntime>(assetId, "three-gltf", async (workerSource) => {
     const bytes = await workerSource.readAll();
     const first = bytes.find((value) => value > 0x20);
@@ -2731,7 +2827,7 @@ async function hydrateModel(assetId: string) {
     }
     return { scene, animations: gltf.animations, boneNames: collectModelBoneNames(scene), duration: gltf.animations.reduce((maximum, animation) => Math.max(maximum, animation.duration), 0) };
   }, disposeModelRuntime);
-  modelRuntimes.set(assetId, runtime);
+  publish(() => { if (mediaBuffer.getInstance(assetId, "three-gltf") === runtime) modelRuntimes.set(assetId, runtime); });
   return { duration: runtime.duration || 5, codec: "glTF 2.0", animationNames: runtime.animations.map((animation, index) => animation.name || `Animation ${index + 1}`), boneNames: runtime.boneNames, sourceProfile: mediaBuffer.open(assetId).profile };
 }
 
@@ -3104,6 +3200,7 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
         exportPipeline = frameSettings.renderer.postProcessing ? createRenderPipeline(exportRenderer, graphics.scene, exportCamera, frameSettings) : null;
         pipelineSignature = nextPipelineSignature;
       }
+      exportPipeline?.updateSettings(frameSettings);
       const frameClips = evaluateClipsAtTime(message.clips, timelineTime);
       await prepareExportAssets(frameClips, frameSettings, timelineTime);
       const frameIndex = createRenderFrameIndex(frameClips, timelineTime);
@@ -3166,7 +3263,9 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
 async function exportStill(message: Extract<EngineRequest, { type: "export-still" }>) {
   exclusiveMediaOperation = true;
   try {
+    await assetPreparationLane.idle();
     await Promise.allSettled([...backgroundOperations]);
+    flushAssetPublications();
     return await exportStillFrame(message);
   } finally {
     exclusiveMediaOperation = false; fullResolutionImages = false; setEffectResolutionLimit(2048);
@@ -3213,6 +3312,7 @@ async function exportStillFrame(message: Extract<EngineRequest, { type: "export-
       if (pipeline) pipeline.render();
       else renderer.render(graphics!.scene, camera);
     });
+    await submittedGpuWork(renderer);
     retiredFrames.forEach((frame) => frame.close());
     samplesToClose.forEach((sample) => sample?.close());
     const blob = await exportCanvas.convertToBlob({ type: "image/png" });
@@ -3272,10 +3372,7 @@ function applyTimelinePatch(patch: TimelinePatch) {
 
 function invalidateTimelineRanges(ranges: Array<{ start: number; end: number }>) {
   if (!ranges.length) return;
-  cache.deleteWhere((key) => {
-    const time = Number(key) / previewFps;
-    return ranges.some((range) => time >= range.start && time <= range.end);
-  });
+  invalidatePreviewCache();
   cacheStatus();
 }
 
@@ -3291,12 +3388,15 @@ function applySceneSettingsPatch(patch: NonNullable<Extract<EngineRequest, { typ
     keyframes: patch.keyframes === null ? undefined : patch.keyframes ?? sceneSettings.keyframes,
   };
   graphics?.applySettings(sceneSettings);
-  cache.clear();
+  invalidatePreviewCache();
   cacheStatus();
 }
 
 async function resetProjectResources(generation: number) {
+  assetPreparationLane.cancelAll(() => {});
+  await assetPreparationLane.idle();
   await Promise.allSettled([...backgroundOperations]);
+  pendingAssetPublications.clear();
   await pluginRuntime.clear();
   closeVideoSampleCursors();
   try { mediaBuffer.clear(); } catch (error) { console.error("Media disposal failed", error); }
@@ -3311,7 +3411,9 @@ async function resetProjectResources(generation: number) {
   if (graphics) { graphics.scene.background = null; graphics.scene.environment = null; graphics.invalidateTextures(); }
   timelineThumbnailCache.clear(); timelineThumbnailCacheBytes = 0; timelineThumbnailAssetRevisions.clear(); audioWaveformCache.clear();
   canceledThumbnailRequests.clear(); releaseLocalFonts();
-  resetPreviewDecoder(); cache.clear();
+  invalidatePreviewCache(); resetPreviewDecoder();
+  await frameRetirement.drain();
+  if (graphics) await submittedGpuWork(graphics.renderer);
   encoder?.close(); encoder = null;
   if (cachedPreviewSurface) {
     cachedPreviewSurface.frame?.close(); cachedPreviewSurface.texture.dispose();
@@ -3321,6 +3423,7 @@ async function resetProjectResources(generation: number) {
   closeVideoFrames(deferredPreviewFrames); deferredPreviewFrames = [];
   textCaretState = undefined; textCaret.sync(); transformHandleClipId = undefined; previewFocusClipId = undefined;
   memoryPreviewScale = 1; graphics?.setMemoryPressure(1);
+  previewPerformance.clear(); latestGpuMs = undefined; frameTimingLastSubmitMs = 0;
   playbackActive = false; lastTimelineTime = 0; lastMediaBufferStatus = ""; lastCacheStatus = "";
   reusableRenderFrameIndex.clips = []; reusableRenderFrameIndex.residentClips.length = 0; reusableRenderFrameIndex.activeClips.length = 0;
   projectGeneration = generation;
@@ -3343,7 +3446,7 @@ async function handleMessage(message: EngineRequest) {
       if (!graphics) throw new Error("Three.js scene is not initialized");
       send({ type: "ready", backend: graphics.backend, mediaBunnyReady: true, cameraProjection: sceneSettings.camera.projection });
       cacheStatus(true);
-      await render(lastTimelineTime, true, "realtime", previewFps);
+      await render(lastTimelineTime, true, playbackActive ? "playback" : "realtime", previewFps);
     }
     if (message.type === "resize" && graphics) {
       width = Math.max(1, message.width);
@@ -3352,23 +3455,51 @@ async function handleMessage(message: EngineRequest) {
       graphics.resize(width, height, dpr);
       encoder?.close();
       setupEncoder();
-      cache.clear();
+      invalidatePreviewCache();
       cacheStatus(true);
-      await render(lastTimelineTime, false, "realtime", previewFps);
+      await render(lastTimelineTime, false, playbackActive ? "playback" : "realtime", previewFps);
     }
     if (message.type === "render") {
+      flushAssetPublications();
       if (message.sceneSettingsPatch) applySceneSettingsPatch(message.sceneSettingsPatch);
       previewFocusClipId = message.focusClipId;
       previewView = message.previewView;
-      renderCompletion = await render(message.time, message.cache, message.mode, message.fps);
+      const startedAt = performance.now();
+      const queueMs = message.requestedAt === undefined ? 0 : Math.max(0, performance.timeOrigin + startedAt - message.requestedAt);
+      frameTiming = { frame: Math.floor(message.time * message.fps + 1e-6), queueMs, sceneMs: 0, decodeMs: 0, pluginMs: 0, submitMs: 0, totalMs: 0, cacheHit: false };
+      try {
+        renderCompletion = await render(message.time, message.cache, message.mode, message.fps);
+        frameTiming.totalMs = queueMs + performance.now() - startedAt;
+        frameTimingLastSubmitMs = frameTiming.submitMs;
+        previewPerformance.record(frameTiming);
+        const now = performance.now();
+        if (graphics && now - lastRendererStatsAt >= 500) {
+          lastRendererStatsAt = now;
+          renderCompletion = { ...renderCompletion, rendererStats: { ...graphics.rendererInfo, frameMs: frameTiming.submitMs, preview: { ...previewPerformance.snapshot(), skippedFrames: message.skippedFrames ?? 0, lastFrame: frameTiming.frame, scale: adaptivePreviewQuality.scale, ...(latestGpuMs === undefined ? {} : { gpuMs: latestGpuMs }) } } };
+          sendMediaBufferState(mediaBuffer.reconcile());
+        }
+        // Optional backend timestamp queries resolve asynchronously; never fence
+        // CPU frame timing on a GPU readback.
+        if (graphics && now - lastGpuTimingAt >= 500 && !gpuTimingPending && (graphics.renderer.backend as unknown as { trackTimestamp?: boolean }).trackTimestamp) {
+          gpuTimingPending = true; lastGpuTimingAt = now;
+          const renderer = graphics.renderer;
+          const generation = projectGeneration;
+          void renderer.resolveTimestampsAsync("render").then((ms) => { if (graphics?.renderer === renderer && generation === projectGeneration) latestGpuMs = ms; }).catch(() => { latestGpuMs = undefined; }).finally(() => { gpuTimingPending = false; });
+        }
+      } finally { frameTiming = undefined; }
     }
     if (message.type === "timeline-sync") {
       applyTimelineSnapshot(message.snapshot);
-      if (!messageQueue.some((queued) => queued.type === "render")) await preloadTimelineObjects();
+      if (!playbackActive && !messageQueue.some((queued) => queued.type === "render")) await preloadTimelineObjects();
     }
     if (message.type === "timeline-patch") {
       applyTimelinePatch(message.patch);
-      if (!messageQueue.some((queued) => queued.type === "render")) await preloadTimelineObjects();
+      if (!playbackActive && !messageQueue.some((queued) => queued.type === "render")) await preloadTimelineObjects();
+    }
+    if (message.type === "media-buffer-ready") {
+      flushAssetPublications();
+      reconcileMediaBuffer();
+      if (!playbackActive) scheduleStoppedPreview();
     }
     if (message.type === "media-buffer-plan") sendMediaBufferState(mediaBuffer.setGraph(message.graph));
     if (message.type === "media-buffer-load") await loadRequestedMediaBufferAsset(message);
@@ -3388,7 +3519,7 @@ async function handleMessage(message: EngineRequest) {
         try { encoder?.close(); } catch { /* Encoder may already be closed. */ }
         encoder = null;
         resetPreviewDecoder();
-        cache.clear();
+        invalidatePreviewCache();
         if (cachedPreviewSurface) cachedPreviewSurface.mesh.visible = false;
       } else if (!encoder) setupEncoder();
       cacheStatus(true);
@@ -3416,7 +3547,7 @@ async function handleMessage(message: EngineRequest) {
     }
     if (message.type === "inspector-camera" && graphics) {
       graphics.moveInspectorCamera(message.operation, message.deltaX, message.deltaY);
-      graphics.render("inspector");
+      if (!playbackActive) graphics.render("inspector");
     }
     if (message.type === "transform-handles" && graphics) {
       transformHandleClipId = message.clipId;
@@ -3426,12 +3557,12 @@ async function handleMessage(message: EngineRequest) {
         height,
         `${timelineRevision}:${lastTimelineTime}`,
       );
-      if (!messageQueue.some((queued) => queued.type === "render")) graphics.render(previewView);
+      if (!playbackActive && !messageQueue.some((queued) => queued.type === "render")) graphics.render(previewView);
     }
     if (message.type === "camera-handles" && graphics) {
       cameraHandlesVisible = message.visible;
       cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector", cameraHandlesVisible);
-      if (previewView === "inspector" && !messageQueue.some((queued) => queued.type === "render")) graphics.render("inspector");
+      if (!playbackActive && previewView === "inspector" && !messageQueue.some((queued) => queued.type === "render")) graphics.render("inspector");
     }
     if (message.type === "camera-handle-drag" && graphics) {
       let transform;
@@ -3447,7 +3578,7 @@ async function handleMessage(message: EngineRequest) {
     if (message.type === "text-caret") {
       textCaretState = message.clipId ? message : undefined;
       syncTextCaret();
-      if (!messageQueue.some((queued) => queued.type === "render")) graphics?.render(previewView);
+      if (!playbackActive && !messageQueue.some((queued) => queued.type === "render")) graphics?.render(previewView);
     }
     if (message.type === "pick") send({ type: "pick-result", requestId: message.requestId, ...pickSceneObject(message.ndcX, message.ndcY) });
     if (message.type === "plugin-load") {
@@ -3457,7 +3588,7 @@ async function handleMessage(message: EngineRequest) {
     if (message.type === "plugin-unload") await pluginRuntime.unload(message.pluginId);
     if (message.type === "clear-cache") {
       resetPreviewDecoder();
-      cache.clear();
+      invalidatePreviewCache();
       if (cachedPreviewSurface) {
         if (cachedPreviewSurface.frame) deferPreviewFrameRelease([cachedPreviewSurface.frame]);
         cachedPreviewSurface.texture.dispose(); cachedPreviewSurface.mesh.geometry.dispose(); cachedPreviewSurface.mesh.material.dispose(); cachedPreviewSurface.mesh.removeFromParent(); cachedPreviewSurface = null;
@@ -3470,10 +3601,20 @@ async function handleMessage(message: EngineRequest) {
     if (message.type === "media-buffer-load" || message.type === "media-buffer-plan") sendMediaBufferState();
   } finally {
     if (message.type === "media-thumbnail") canceledThumbnailRequests.delete(message.requestId);
-    if (message.type === "render") send({ type: "render-complete", sequence: message.sequence, ...renderCompletion });
+    if (message.type === "render" && message.sequence !== 0) send({ type: "render-complete", sequence: message.sequence, ...renderCompletion });
   }
 }
 
+let stoppedPreviewScheduled = false;
+function scheduleStoppedPreview() {
+  if (stoppedPreviewScheduled) return;
+  stoppedPreviewScheduled = true;
+  worker.setTimeout(() => {
+    stoppedPreviewScheduled = false;
+    if (playbackActive || messageQueue.some((message) => message.type === "render")) return;
+    enqueueMessage({ type: "render", sequence: 0, time: lastTimelineTime, cache: false, mode: "realtime", fps: previewFps, previewView, focusClipId: previewFocusClipId, generation: projectGeneration });
+  }, 0);
+}
 const messageQueue: EngineRequest[] = [];
 let drainingMessages = false;
 let activeQueuedMessage: EngineRequest | undefined;
@@ -3552,7 +3693,7 @@ function enqueueMessage(message: EngineRequest) {
   }
   if (message.type === "render") {
     for (let index = messageQueue.length - 1; index >= 0; index--) {
-      if (messageQueue[index].type === "render") messageQueue.splice(index, 1);
+      if (messageQueue[index].type === "render" && (messageQueue[index] as Extract<EngineRequest, { type: "render" }>).sequence === 0) messageQueue.splice(index, 1);
     }
     if (message.mode === "playback") {
       const index = messageQueue.findIndex((queued) => queued.type !== "timeline-sync"

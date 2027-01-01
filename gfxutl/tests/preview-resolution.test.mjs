@@ -38,7 +38,7 @@ test("worker resize preserves measured fractional dimensions through Three.js ca
   const errors = [];
   const graphics = { resize(width, height, dpr) { target.setPixelRatio(dpr); target.setSize(width, height, false); } };
   const code = stripTypeScriptTypes(match[0], { mode: "transform" });
-  const handleMessage = new Function("graphics", "encoder", "setupEncoder", "cache", "cacheStatus", "render", "send", `let width, height, dpr, lastTimelineTime = 0, previewFps = 30; ${code}\nreturn handleMessage;`)(graphics, null, () => {}, { clear() {} }, () => {}, async () => {}, (event) => errors.push(event));
+  const handleMessage = new Function("graphics", "encoder", "setupEncoder", "cache", "cacheStatus", "render", "send", "invalidatePreviewCache", "playbackActive", `let width, height, dpr, lastTimelineTime = 0, previewFps = 30; ${code}\nreturn handleMessage;`)(graphics, null, () => {}, { clear() {} }, () => {}, async () => {}, (event) => errors.push(event), () => {}, false);
   const viewport = nativePreviewViewport(801.2, 450.6, 1.25, { width: 1001, height: 564 });
   await handleMessage({ type: "resize", ...viewport });
   assert.deepEqual(errors, []);

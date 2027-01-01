@@ -232,7 +232,7 @@ test("preview handles composite after transparent content and post processing", 
     if (postProcessing) {
       // Stand in only for GPU post effects; execute the actual preview routing.
       core.renderPipelineSignature = renderPipelineSettingsSignature(settings, core.camera.uuid);
-      core.renderPipeline = { render() { renderer.render(scene, core.camera); draws.push({ postProcessed: true }); }, dispose() {} };
+      core.renderPipeline = { updateSettings() {}, render() { renderer.render(scene, core.camera); draws.push({ postProcessed: true }); }, dispose() {} };
     }
     try {
       core.render("camera");

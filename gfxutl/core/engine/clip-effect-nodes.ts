@@ -39,6 +39,7 @@ export interface ClipEffectNodeOptions {
   coordinates?: Node;
   input?: Node;
   resolveScalar?: (effect: ClipEffect, parameter: string, fallback: number) => Node;
+  resolveRegion?: (effect: ClipEffect) => Node;
   resolveColor?: (effect: ClipEffect, prefix: string, fallback: [number, number, number]) => Node;
 }
 
@@ -54,10 +55,10 @@ function average(samples: Node[]) {
   return result.div(samples.length);
 }
 
-function ringSamples(sample: TextureSampler, coordinates: Node, texel: Node, radius: number, includeCenter = true) {
+function ringSamples(sample: TextureSampler, coordinates: Node, texel: Node, radius: any, includeCenter = true) {
   const offsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.707, 0.707], [-0.707, 0.707], [0.707, -0.707], [-0.707, -0.707]];
   const values = includeCenter ? [sample(coordinates)] : [];
-  for (const [x, y] of offsets) values.push(sample(coordinates.add(texel.mul(vec2(x * radius, y * radius)))));
+  for (const [x, y] of offsets) values.push(sample(coordinates.add(texel.mul(vec2(x, y)).mul(radius))));
   return values;
 }
 
@@ -78,7 +79,7 @@ function lumaEdge(sample: TextureSampler, coordinates: Node, texel: Node, radius
  * same sampler abstraction, so preview and export compile identical TSL graphs.
  * This is also the compositing boundary used by future render-target passes.
  */
-export function applyClipEffectNodes({ resources, sample, effects, filterMasks, texel = vec2(1 / 1920, 1 / 1080), coordinates = uv(), input, resolveColor, resolveScalar }: ClipEffectNodeOptions) {
+export function applyClipEffectNodes({ resources, sample, effects, filterMasks, texel = vec2(1 / 1920, 1 / 1080), coordinates = uv(), input, resolveColor, resolveScalar, resolveRegion }: ClipEffectNodeOptions) {
   let rgba: Node = input ?? sample(coordinates);
   for (const effect of effects) {
     if (effect.kind === "transform" || effect.kind === "meshDeform") continue;
@@ -161,39 +162,39 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
       const neighbours = average(ringSamples(effectSample, coordinates, texel, Math.max(0.25, p.radius ?? 1), false));
       next = vec4(max(vec3(0), rgba.rgb.add(rgba.rgb.sub(neighbours.rgb).mul(amount))), rgba.a);
     } else if (effect.kind === "blur" || effect.kind === "boundaryBlur") {
-      const blurred = average(ringSamples(effectSample, coordinates, texel, Math.max(0.25, p.radius ?? 4)));
+      const blurred = average(ringSamples(effectSample, coordinates, texel, scalar("radius", 4).max(0.25)));
       const amount = scalar("amount", 100).div(100).clamp(0, 1);
-      const blend = effect.kind === "boundaryBlur" ? float(1).sub(rgba.a).add(lumaEdge(effectSample, coordinates, texel, Math.max(0.25, p.radius ?? 4))).mul(amount) : float(amount);
+      const blend = effect.kind === "boundaryBlur" ? float(1).sub(rgba.a).add(lumaEdge(effectSample, coordinates, texel, scalar("radius", 4).max(0.25))).mul(amount) : amount;
       next = mix(rgba, blurred, min(1, blend));
     } else if (effect.kind === "directionalBlur") {
-      const radius = Math.max(0.25, p.radius ?? 8);
-      const angle = THREE.MathUtils.degToRad(p.angle ?? 0);
-      const direction = texel.mul(vec2(Math.cos(angle), Math.sin(angle))).mul(radius);
+      const radius = scalar("radius", 8).max(0.25);
+      const angle = scalar("angle", 0).mul(Math.PI / 180);
+      const direction = texel.mul(vec2(angle.cos(), angle.sin())).mul(radius);
       next = average([-2, -1, 0, 1, 2].map((offset) => effectSample(coordinates.add(direction.mul(offset / 2)))));
     } else if (effect.kind === "radialBlur") {
-      const center = vec2((p.centerX ?? 50) / 100, 1 - (p.centerY ?? 50) / 100);
-      const direction = center.sub(coordinates).mul((p.amount ?? 12) / 100);
+      const center = vec2(scalar("centerX", 50).div(100), float(1).sub(scalar("centerY", 50).div(100)));
+      const direction = center.sub(coordinates).mul(scalar("amount", 12).div(100));
       next = average([0, 0.25, 0.5, 0.75, 1].map((offset) => effectSample(coordinates.add(direction.mul(offset)))));
     } else if (effect.kind === "lensBlur") {
-      next = average(ringSamples(effectSample, coordinates, texel, Math.max(0.25, p.radius ?? 6)));
+      next = average(ringSamples(effectSample, coordinates, texel, scalar("radius", 6).max(0.25)));
     } else if (effect.kind === "emission" || effect.kind === "glow") {
-      const radius = Math.max(0.25, p.radius ?? (effect.kind === "glow" ? 8 : 3));
+      const radius = scalar("radius", effect.kind === "glow" ? 8 : 3).max(0.25);
       const blurred = average(ringSamples(effectSample, coordinates, texel, radius));
-      const threshold = THREE.MathUtils.clamp((p.threshold ?? 55) / 100, 0, 1);
-      const light = smoothstep(threshold, Math.min(1, threshold + 0.2), luminance(blurred.rgb));
+      const threshold = scalar("threshold", 55).div(100).clamp(0, 1);
+      const light = smoothstep(threshold, threshold.add(0.2).min(1), luminance(blurred.rgb));
       const emitted = blurred.rgb.mul(rgb("", [100, 100, 100])).mul(light).mul(scalar("amount", 100).div(100).max(0));
       next = vec4(rgba.rgb.add(emitted), max(rgba.a, blurred.a.mul(light)));
     } else if (effect.kind === "outline") {
-      const alphaSamples = ringSamples(effectSample, coordinates, texel, Math.max(0.25, p.width ?? 2), false).map((value) => value.a);
+      const alphaSamples = ringSamples(effectSample, coordinates, texel, scalar("width", 2).max(0.25), false).map((value) => value.a);
       let expanded = alphaSamples[0];
       for (let index = 1; index < alphaSamples.length; index++) expanded = max(expanded, alphaSamples[index]);
-      const outlineAlpha = max(0, expanded.sub(rgba.a)).mul(Math.max(0, (p.opacity ?? 100) / 100));
+      const outlineAlpha = max(0, expanded.sub(rgba.a)).mul(scalar("opacity", 100).div(100).max(0));
       next = vec4(rgba.rgb.add(rgb("", [0, 0, 0]).mul(outlineAlpha).mul(float(1).sub(rgba.a))), max(rgba.a, outlineAlpha));
     } else if (effect.kind === "shadow") {
-      const angle = THREE.MathUtils.degToRad(p.angle ?? 45);
-      const offset = texel.mul(vec2(Math.cos(angle), -Math.sin(angle))).mul(Math.max(0, p.distance ?? 8));
-      const shadowSample = average(ringSamples(effectSample, coordinates.sub(offset), texel, Math.max(0.25, p.blur ?? 3)));
-      const shadowAlpha = shadowSample.a.mul(Math.max(0, (p.opacity ?? 60) / 100)).mul(float(1).sub(rgba.a));
+      const angle = scalar("angle", 45).mul(Math.PI / 180);
+      const offset = texel.mul(vec2(angle.cos(), angle.sin().negate())).mul(scalar("distance", 8).max(0));
+      const shadowSample = average(ringSamples(effectSample, coordinates.sub(offset), texel, scalar("blur", 3).max(0.25)));
+      const shadowAlpha = shadowSample.a.mul(scalar("opacity", 60).div(100).max(0)).mul(float(1).sub(rgba.a));
       next = vec4(rgba.rgb.add(rgb("", [0, 0, 0]).mul(shadowAlpha)), rgba.a.add(shadowAlpha));
     } else if (effect.kind === "wipe") {
       const angle = THREE.MathUtils.degToRad(p.angle ?? 0);
@@ -213,7 +214,7 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
       next = vec4(rgba.rgb.mul(float(1).sub(edge.mul(amount))), rgba.a);
     }
 
-    if (effect.filterRegion) rgba = mix(previous, next, filterMasks.fragment(effect.filterRegion));
+    if (effect.filterRegion) rgba = mix(previous, next, resolveRegion ? resolveRegion(effect) : filterMasks.fragment(effect.filterRegion));
     else rgba = next;
   }
   return rgba;

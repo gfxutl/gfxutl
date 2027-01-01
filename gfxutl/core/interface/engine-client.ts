@@ -29,8 +29,10 @@ export class EngineClient {
   private pickInFlight = false;
   private pickQueue: Array<{ ndcX: number; ndcY: number; coalescible: boolean; resolves: Array<(result: PreviewPickResult) => void> }> = [];
   private renderSequence = 0;
+  private skippedRenderFrames = 0;
+  private lastRequestedPlaybackFrame = -1;
   private renderInFlight = false;
-  private pendingRender: { time: number; cache: boolean; mode: "realtime" | "playback"; fps: number; sceneSettings: SceneSettings; previewView: PreviewView; focusClipId?: string } | null = null;
+  private pendingRender: { time: number; cache: boolean; mode: "realtime" | "playback"; fps: number; requestedAt: number; sceneSettings: SceneSettings; previewView: PreviewView; focusClipId?: string } | null = null;
   private pendingTimelinePatch: TimelinePatch | null = null;
   private lastSceneSettings: SceneSettings | null = null;
   private lastResize = "";
@@ -151,7 +153,7 @@ export class EngineClient {
     for (const resolve of this.pendingCameraHandleDrags.values()) resolve(undefined);
     this.pending.clear(); this.pendingThumbnails.clear(); this.pendingAudio.clear(); this.pendingExports.clear(); this.pendingPlugins.clear();
     this.pendingPicks.clear(); this.pendingCameraHandleDrags.clear();
-    this.pickInFlight = false; this.renderInFlight = false;
+    this.pickInFlight = false; this.renderInFlight = false; this.skippedRenderFrames = 0; this.lastRequestedPlaybackFrame = -1;
     this.pendingRender = null; this.pendingTimelinePatch = null; this.lastSceneSettings = null;
     this.mediaGraphRevision = 0; this.mediaGraphSignature = "";
     this.mediaFiles.clear(); this.mediaBufferLoads.clear(); this.requestedMediaAssets.clear();
@@ -218,7 +220,11 @@ export class EngineClient {
   render(time: number, cache: boolean, mode: "realtime" | "playback", fps: number, sceneSettings: SceneSettings, previewView: PreviewView, focusClipId?: string) {
     // Keep at most one GPU/decode operation in flight. During a slow frame the
     // newest playhead position supersedes every intermediate request.
-    this.pendingRender = { time, cache, mode, fps, sceneSettings, previewView, focusClipId };
+    const frame = Math.floor(time * fps + 1e-6);
+    if (mode === "playback" && this.lastRequestedPlaybackFrame >= 0 && frame > this.lastRequestedPlaybackFrame) this.skippedRenderFrames += Math.max(0, frame - this.lastRequestedPlaybackFrame - 1);
+    this.lastRequestedPlaybackFrame = mode === "playback" ? frame : -1;
+    if (this.pendingRender?.mode === "playback") this.skippedRenderFrames++;
+    this.pendingRender = { time, cache, mode, fps, requestedAt: performance.timeOrigin + performance.now(), sceneSettings, previewView, focusClipId };
     this.flushPendingRender();
   }
 
@@ -233,7 +239,7 @@ export class EngineClient {
     this.lastSceneSettings = next.sceneSettings;
     this.renderInFlight = true;
     this.post({
-      type: "render", sequence, time: next.time, cache: next.cache,
+      type: "render", sequence, requestedAt: next.requestedAt, skippedFrames: this.skippedRenderFrames, time: next.time, cache: next.cache,
       mode: next.mode, fps: next.fps, previewView: next.previewView,
       ...(next.focusClipId ? { focusClipId: next.focusClipId } : {}),
       ...(sceneSettingsPatch ? { sceneSettingsPatch } : {}),

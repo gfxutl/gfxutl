@@ -9,7 +9,7 @@ import { isNeutralClipEffect } from "./effect-optimization";
 import { applyClipEffectNodes, clipEffectChangesAlpha } from "./clip-effect-nodes";
 import { applyClipMaskNodes } from "./clip-mask-nodes";
 import { updateVisualOpacityControl } from "./visual-opacity";
-import { EffectColorBindings, isShaderEffect, shaderEffectStructure } from "./effect-color-bindings";
+import { EffectColorBindings, isShaderEffect, maskStructure, shaderEffectStructure } from "./effect-color-bindings";
 
 class MaterialEffects {
   signature = "";
@@ -405,9 +405,9 @@ function applyMaterialEffects(material: THREE.Material, spec: SceneMaterialSpec,
   const state = (material.userData.gfxMaterialEffects ??= new MaterialEffects()) as MaterialEffects;
   state.color.value.setHex(canvasText && colorMask ? canvasText.color ?? 0x202020 : spec.color ?? 0xffffff);
   state.outlineColor.value.setHex(canvasText?.outlineColor ?? 0xffffff);
-  state.effectColors.update(enabledEffects);
+  state.effectColors.update(enabledEffects, activeMasks);
   const signature = JSON.stringify([
-    shaderEffectStructure(enabledEffects), activeMasks, nodeMaterial.map?.uuid, colorMask,
+    shaderEffectStructure(enabledEffects), maskStructure(activeMasks), nodeMaterial.map?.uuid, colorMask,
     activeMasks.map((mask) => mask.sourceAssetId ? resolveTexture?.(mask.sourceAssetId, "data")?.uuid : null),
   ]);
   if (state.signature === signature) return;
@@ -421,7 +421,7 @@ function applyMaterialEffects(material: THREE.Material, spec: SceneMaterialSpec,
   state.effectColors = new EffectColorBindings();
   const filterMasks = createFilterRegionNodeCache();
   const previousPosition = nodeMaterial.positionNode;
-  nodeMaterial.positionNode = meshDeformedPosition(enabledEffects, filterMasks);
+  nodeMaterial.positionNode = meshDeformedPosition(enabledEffects, filterMasks, state.effectColors);
   const effects = enabledEffects.filter((effect) => effect.kind !== "transform" && effect.kind !== "meshDeform");
   if (!effects.length && !activeMasks.length && !colorMask) {
     const changed = nodeMaterial.colorNode !== null || previousPosition !== nodeMaterial.positionNode;
@@ -443,30 +443,30 @@ function applyMaterialEffects(material: THREE.Material, spec: SceneMaterialSpec,
   };
   const sourceSize: any = nodeMaterial.map ? textureSize(textureNode(nodeMaterial.map)) : null;
   const texel = sourceSize ? vec2(float(1).div(sourceSize.x), float(1).div(sourceSize.y)) : vec2(1 / 1024);
-  let rgba: any = applyClipEffectNodes({ resources: state.resources, sample, effects, filterMasks, texel, resolveColor: state.effectColors.resolve, resolveScalar: state.effectColors.resolveScalar });
+  let rgba: any = applyClipEffectNodes({ resources: state.resources, sample, effects, filterMasks, texel, resolveColor: state.effectColors.resolve, resolveScalar: state.effectColors.resolveScalar, resolveRegion: state.effectColors.resolveRegion });
   rgba = applyClipMaskNodes(rgba, activeMasks, uv(), (assetId, coordinates) => {
     const maskTexture = resolveTexture?.(assetId, "data");
     if (!maskTexture) return undefined;
     const node: any = textureNode(maskTexture, coordinates);
     node.setUpdateMatrix(true);
     return node;
-  });
+  }, state.effectColors.resolveMask);
   nodeMaterial.colorNode = rgba;
   material.needsUpdate = true;
 }
 
-function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = createFilterRegionNodeCache()) {
+function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = createFilterRegionNodeCache(), bindings = new EffectColorBindings()) {
   let displaced: any = positionLocal;
   let active = false;
   for (const effect of effects) {
     if (effect.kind !== "meshDeform") continue;
     active = true;
-    const angle = THREE.MathUtils.degToRad(effect.params.angle ?? 0);
-    const coordinate = displaced.x.mul(Math.cos(angle)).add(displaced.y.mul(Math.sin(angle)));
-    const wave = sin(coordinate.mul(Math.max(0, effect.params.frequency ?? 2)).add(THREE.MathUtils.degToRad(effect.params.phase ?? 0)))
-      .mul((effect.params.amount ?? 25) / 100);
-    const regionMask = effect.filterRegion ? filterMasks.vertex(effect.filterRegion) : float(1);
-    displaced = displaced.add(vec3(-Math.sin(angle), Math.cos(angle), 0).mul(wave).mul(regionMask));
+    const angle = bindings.resolveScalar(effect, "angle", 0).mul(Math.PI / 180);
+    const coordinate = displaced.x.mul(angle.cos()).add(displaced.y.mul(angle.sin()));
+    const wave = sin(coordinate.mul(bindings.resolveScalar(effect, "frequency", 2).max(0)).add(bindings.resolveScalar(effect, "phase", 0).mul(Math.PI / 180)))
+      .mul(bindings.resolveScalar(effect, "amount", 25).div(100));
+    const regionMask = effect.filterRegion ? bindings.resolveRegion(effect, true) : float(1);
+    displaced = displaced.add(vec3(angle.sin().negate(), angle.cos(), 0).mul(wave).mul(regionMask));
   }
   return active ? displaced : null;
 }

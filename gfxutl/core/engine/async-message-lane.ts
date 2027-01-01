@@ -2,6 +2,7 @@ export class AsyncMessageLane<T> {
   private pending: T[] = [];
   private active = 0;
   private activeItems = new Set<T>();
+  private idleWaiters: Array<() => void> = [];
 
   constructor(
     private readonly handler: (message: T) => void | Promise<void>,
@@ -29,6 +30,10 @@ export class AsyncMessageLane<T> {
     for (const message of this.activeItems) cancel(message);
   }
 
+  idle() {
+    return this.active === 0 && this.pending.length === 0 ? Promise.resolve() : new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+  }
+
   private drain() {
     while (this.active < this.concurrency && this.pending.length) {
       const message = this.pending.shift()!;
@@ -40,6 +45,7 @@ export class AsyncMessageLane<T> {
           this.activeItems.delete(message);
           this.active--;
           this.drain();
+          if (!this.active && !this.pending.length) for (const resolve of this.idleWaiters.splice(0)) resolve();
         });
     }
   }

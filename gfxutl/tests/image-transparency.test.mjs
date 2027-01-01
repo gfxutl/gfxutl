@@ -86,3 +86,22 @@ test("brightness edits update a scalar uniform without rebuilding the material g
   assert.equal(material.userData.gfxEffectColors.scalars.get("brightness:amount").node.value, 80);
   surface.mesh.geometry.dispose(); material.dispose(); texture.dispose();
 });
+
+
+test("animated grading, blur, mask and filter region retain the visual material", () => {
+  const current = clip();
+  current.colorGrading = { enabled: true, exposure: 1 };
+  current.masks = [{ id: "mask", enabled: true, shape: "ellipse", x: 50, y: 50, width: 50, height: 50, feather: 0, opacity: 100 }];
+  current.effects = [{ id: "blur", enabled: true, kind: "blur", params: { radius: 4 }, filterRegion: { centerX: 0.5, centerY: 0.5, width: 0.5, height: 0.5, rotation: 0, opacity: 1, aspect: 16 / 9 } }];
+  const texture = new THREE.VideoFrameTexture();
+  const material = functions.createVisualMaterial(texture, current);
+  const surface = { mesh: new THREE.Mesh(new THREE.PlaneGeometry(), material), texture, aspect: 1, effectSignature: functions.visualEffectSignature(current) };
+  const version = material.version;
+  current.colorGrading.exposure = 2;
+  current.masks = [{ ...current.masks[0], x: 75 }];
+  current.effects = [{ ...current.effects[0], params: { radius: 10 }, filterRegion: { ...current.effects[0].filterRegion, centerX: 0.6 } }];
+  functions.refreshVisualMaterial(surface, current);
+  assert.equal(surface.mesh.material, material); assert.equal(material.version, version);
+  assert.equal(material.userData.gfxEffectColors.scalars.get("blur:radius").node.value, 10);
+  surface.mesh.geometry.dispose(); material.dispose(); texture.dispose();
+});

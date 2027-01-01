@@ -64,6 +64,10 @@ export function SettingsPanel() {
     <section className="settings-group" aria-labelledby="rendering-settings">
       <div className="settings-group-title" id="rendering-settings"><Settings2 /> {t("描画")}</div>
       <label className="settings-switch">
+        <span><strong>{t("再生中の解像度を自動調整")}</strong><small>{t("負荷が高いときにプレビュー解像度を下げます。停止時と書き出しは元の解像度です。")}</small></span>
+        <Switch aria-label={t("再生中の解像度を自動調整")} checked={state.renderer.adaptivePreview === true} onChange={(_, data) => controller.updateSceneSettings({ renderer: { ...state.renderer, adaptivePreview: data.checked } })} />
+      </label>
+      <label className="settings-switch">
         <span><strong>{t("オクルージョンカリング")}</strong><small id="occlusion-culling-description">{t("他の物体に完全に隠れたメッシュの描画を省略します。インスペクタのマスターカメラにも適用されます。")}</small></span>
         <Switch aria-label={t("オクルージョンカリングを有効化")} aria-describedby="occlusion-culling-description" checked={state.renderer.occlusionCulling === true} onChange={(_, data) => controller.updateSceneSettings({ renderer: { ...state.renderer, occlusionCulling: data.checked } })} />
       </label>

@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { abs, cameraProjectionMatrix, float, max, modelViewMatrix, positionLocal, screenUV, step, vec2, vec4 } from "three/tsl";
+import { abs, cameraProjectionMatrix, float, max, modelViewMatrix, positionLocal, screenUV, step, uniform, vec2, vec4 } from "three/tsl";
 import type { FilterRegion } from "../protocol/engine-protocol";
 
 export function classifyFilterRegion(region: FilterRegion): "outside" | "full" | "partial" {
@@ -80,4 +80,24 @@ export function createFilterRegionNodeCache() {
       return mask;
     },
   };
+}
+
+/** Affine region uniforms retain shader graphs while the filter rectangle moves. */
+export function createAnimatedFilterRegion(region: FilterRegion) {
+  const rowX = uniform(new THREE.Vector3()), rowY = uniform(new THREE.Vector3());
+  const opacity = uniform(1);
+  const update = (next: FilterRegion) => {
+    const radians = THREE.MathUtils.degToRad(next.rotation);
+    const cosine = Math.cos(radians), sine = Math.sin(radians);
+    const halfWidth = Math.max(0.000001, next.width * next.aspect / 2);
+    const halfHeight = Math.max(0.000001, next.height / 2);
+    rowX.value.set(next.aspect * cosine / halfWidth, sine / halfWidth, (-next.centerX * next.aspect * cosine - next.centerY * sine) / halfWidth);
+    rowY.value.set(-next.aspect * sine / halfHeight, cosine / halfHeight, (next.centerX * next.aspect * sine - next.centerY * cosine) / halfHeight);
+    opacity.value = THREE.MathUtils.clamp(next.opacity, 0, 1);
+  };
+  const mask = (point: any) => float(1).sub(step(1, max(abs(point.x.mul(rowX.x).add(point.y.mul(rowX.y)).add(rowX.z)), abs(point.x.mul(rowY.x).add(point.y.mul(rowY.y)).add(rowY.z))))).mul(opacity);
+  const projected = cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionLocal, 1));
+  const ndc = projected.xy.div(projected.w);
+  update(region);
+  return { update, fragment: mask(screenUV).toVar(), vertex: mask(vec2(ndc.x.mul(0.5).add(0.5), float(0.5).sub(ndc.y.mul(0.5)))).toVar() };
 }

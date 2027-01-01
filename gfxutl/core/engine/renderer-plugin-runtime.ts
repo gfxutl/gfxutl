@@ -99,6 +99,8 @@ export class RendererPluginRuntime {
     for (const id of [...this.instances.keys()]) await this.unload(id, false);
   }
 
+  get hasFrameHooks() { for (const instance of this.instances.values()) if (instance.onFrame) return true; return false; }
+
   async runFrame(frame: RendererPluginFrame, context?: RendererContext) {
     this.frameContext = context;
     try {
