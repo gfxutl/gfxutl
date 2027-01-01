@@ -1,0 +1,176 @@
+/* Portrait phones and tablets share a preview above one tabbed editing pane. */
+@media (max-width: 1024px) and (orientation: portrait), (max-width: 680px) {
+  body:not(.about-route) {
+    min-width: 0;
+    min-height: 0;
+  }
+  body:not(.about-route) > #main {
+    height: 100dvh;
+    --pane-tab-h: 44px;
+    --mobile-tab-h: 33px;
+    --mobile-preview-h: min(40%, 420px);
+  }
+  .preview-panel {
+    --pane-tab-h: var(--mobile-tab-h);
+    top: env(safe-area-inset-top, 0px);
+    left: env(safe-area-inset-left, 0px);
+    right: env(safe-area-inset-right, 0px);
+    bottom: auto;
+    height: var(--mobile-preview-h);
+    border-width: 0 0 1px;
+  }
+  .preview-viewport {
+    padding: 8px;
+  }
+  .preview-panel .preview-tabs {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    touch-action: pan-x;
+    overscroll-behavior-x: contain;
+  }
+  /* Scroll every tab together so pinned views cannot cover object tabs on narrow screens. */
+  .preview-tabs .preview-tab-composite,
+  .preview-tabs .preview-tab-camera {
+    position: static;
+    left: auto;
+    z-index: auto;
+  }
+  .preview-tabs .preview-tab {
+    min-height: 0;
+    height: calc(var(--pane-tab-h) - 1px);
+    padding-block: 0;
+  }
+  .preview-tabs .preview-tab-object > .ui-button {
+    width: 32px;
+    min-width: 32px;
+    min-height: 0;
+    height: calc(var(--pane-tab-h) - 1px);
+    margin-right: 0;
+  }
+  .composite-panel {
+    position: absolute;
+    inset: calc(env(safe-area-inset-top, 0px) + var(--mobile-preview-h)) env(safe-area-inset-right, 0px) 0
+      env(safe-area-inset-left, 0px);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel);
+  }
+  .mobile-pane-header {
+    display: block;
+    flex: none;
+    min-width: 0;
+  }
+  .fui-Toolbar.mobile-editing-toolbar {
+    display: flex;
+    gap: 0;
+    height: 44px;
+    padding: 0 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel-low);
+  }
+  .mobile-editing-toolbar > .fui-Button {
+    flex: none;
+    min-width: 40px;
+    width: 40px;
+    height: 44px;
+    padding: 0;
+  }
+  .mobile-editing-toolbar > time {
+    flex: 1 0 auto;
+    padding: 0 8px;
+    text-align: center;
+    font:
+      10px "IBM Plex Mono",
+      monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .fui-TabList.composite-tabs {
+    display: flex;
+    flex: none;
+    min-height: var(--mobile-tab-h);
+    height: calc(var(--mobile-tab-h) + env(safe-area-inset-bottom, 0px));
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    border-top: 1px solid var(--line);
+  }
+  .composite-tabs > .fui-Tab {
+    flex: 1;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+    height: var(--mobile-tab-h);
+    padding: 0 8px;
+  }
+  .composite-content {
+    display: none;
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .composite-panel[data-active-pane="timeline"] > [data-pane="timeline"],
+  .composite-panel[data-active-pane="media"] > [data-pane="media"],
+  .composite-panel[data-active-pane="inspector"] > [data-pane="inspector"] {
+    display: block;
+  }
+  .composite-content > .panel {
+    inset: 0;
+    width: auto;
+    height: auto;
+    border-width: 0;
+  }
+  .panel-tabs,
+  .inspector-tabs {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .panel-tabs > .fui-Tab,
+  .inspector-tabs > .fui-Tab {
+    flex: none;
+    height: 44px;
+    padding-inline: 12px;
+  }
+  .inspector-panel {
+    --pane-tab-h: var(--mobile-tab-h);
+  }
+  .inspector-tabs > .fui-Tab {
+    min-height: 0;
+    height: calc(var(--pane-tab-h) - 1px);
+    padding-block: 0;
+  }
+  .timeline-panel > .timeline-transport-pill,
+  .panel-resizer,
+  .status-bar {
+    display: none;
+  }
+  .media-grid-page {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+  .media-toolbar {
+    height: 48px;
+    flex: none;
+  }
+  .media-toolbar .ui-button--icon {
+    min-width: 40px;
+    width: 40px;
+    height: 40px;
+  }
+  .media-tree-row,
+  .media-tree-row.file-row.media-card {
+    min-height: 40px;
+  }
+  .timeline-clip .clip-trim-handle {
+    width: 14px;
+  }
+  .notification-region {
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  }
+  .audio-processing-rack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

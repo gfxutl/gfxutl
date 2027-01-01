@@ -1,0 +1,152 @@
+/* Fluent slots inside the editor's compact layout. */
+.panel-tabs .fui-Tab,
+.inspector-tabs .fui-Tab {
+  min-width: 0;
+  padding-inline: 7px;
+}
+.panel-tabs .fui-Tab__content,
+.panel-tabs .fui-Tab__content--reserved-space,
+.inspector-tabs .fui-Tab__content,
+.inspector-tabs .fui-Tab__content--reserved-space {
+  font-size: var(--fontSizeBase100);
+}
+.preview-tabs .preview-tab {
+  flex: none;
+  height: calc(var(--pane-tab-h) - 1px);
+  min-width: 0;
+  max-width: 180px;
+  padding: 0 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.preview-tabs .preview-tab:has(.fui-Tab__icon) {
+  grid-template-columns: 16px minmax(0, 1fr);
+}
+.preview-tabs .fui-Tab__content,
+.preview-tabs .fui-Tab__content--reserved-space {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fontSizeBase200);
+  line-height: var(--lineHeightBase200);
+}
+.preview-tabs .fui-Tab__icon {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+}
+.preview-tabs .preview-tab-object {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  max-width: 200px;
+}
+.preview-tabs .preview-tab-object > .fui-Tab {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.preview-tabs .preview-tab-object > .ui-button {
+  flex: none;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  margin-right: 3px;
+}
+.preview-tab-object > .ui-button svg {
+  width: 12px;
+  height: 12px;
+}
+.preview-tabs .preview-tab-composite,
+.preview-tabs .preview-tab-camera {
+  position: sticky;
+  z-index: 2;
+  background-color: var(--panel);
+}
+.preview-tabs .preview-tab-composite {
+  left: 0;
+  width: 108px;
+}
+.preview-tabs .preview-tab-camera {
+  left: 108px;
+  width: 88px;
+}
+.bottom-pane-tab {
+  height: var(--status-h);
+  padding: 0 9px;
+}
+.bottom-pane-tab .fui-Tab__content {
+  font-size: var(--fontSizeBase100);
+}
+.search-box.ui-input {
+  display: flex;
+  margin: 0 10px 8px;
+}
+.s3-connection-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.s3-connection-fields > label,
+.s3-field-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.s3-connection-fields .s3-checkbox {
+  flex-direction: row;
+  align-items: center;
+}
+.s3-connection-fields .ui-input {
+  width: 100%;
+}
+.settings-switch > .fui-Switch {
+  flex: none;
+}
+.font-picker {
+  position: relative;
+  min-width: 0;
+}
+.font-picker .font-picker-trigger {
+  width: 100%;
+  min-width: 0;
+}
+.font-picker-options {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.font-picker-options .fui-Option {
+  min-width: 0;
+  gap: 6px;
+}
+.font-picker-options small {
+  margin-left: auto;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase100);
+}
+.font-picker-empty {
+  padding: 16px 8px;
+  color: var(--colorNeutralForeground3);
+}
+.font-variation-axis .ui-slider,
+.font-variation-axis .ui-input {
+  width: 100%;
+  min-width: 0;
+}
+.notification-region {
+  pointer-events: auto;
+}
+
+.audio-knob:focus-within .audio-knob-dial {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: 2px;
+}
+.scene-keyframes .fui-AccordionHeader__button,
+.camera-cuts .fui-AccordionHeader__button {
+  font-size: var(--fontSizeBase100);
+}
+.scene-keyframes .fui-AccordionHeader small,
+.camera-cuts .fui-AccordionHeader small {
+  margin-left: auto;
+  color: var(--colorNeutralForeground3);
+}

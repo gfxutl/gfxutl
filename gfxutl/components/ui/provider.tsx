@@ -1,11 +1,6 @@
+import { FluentProvider } from "@fluentui/react-components";
 import type { ReactNode } from "react";
-import {
-  FluentProvider,
-  createDarkTheme,
-  createLightTheme,
-  type BrandVariants,
-  type Theme,
-} from "@fluentui/react-components";
+import { createDarkTheme, createLightTheme, type BrandVariants, type Theme } from "@fluentui/react-components";
 import { useI18n } from "../../core/i18n";
 
 const whiteBrand: BrandVariants = {

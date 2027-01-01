@@ -9,11 +9,14 @@ import {
   FolderOpen16Regular,
   PlugConnected16Regular,
 } from "@fluentui/react-icons";
+import { Button } from "./ui/button";
+import { Input } from "./ui/fields";
+
 import { useId, useMemo, useState } from "react";
 import { shallowEqual, useEditor } from "../core/interface";
-import { Button } from "./ui/button";
+
 import { useI18n } from "../core/i18n";
-import { Input } from "./ui/fields";
+
 import { githubPluginBaseUrl, githubPluginId, resolveGitHubPluginSource } from "../core/plugins/plugin-cdn";
 
 function formatBytes(bytes?: number) {

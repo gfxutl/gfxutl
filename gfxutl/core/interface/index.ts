@@ -1,6 +1,7 @@
-export { editorController } from "../runtime";
+export type { EditorController } from "./editor-controller";
+export { EditorProvider } from "./editor-provider";
 export { shallowEqual, useEditor } from "./use-editor";
-export type * from "./types";
+export type * from "../domain/editor-types";
 export type * from "../plugins/plugin-types";
 export {
   timelineClipHeight,
@@ -23,12 +24,12 @@ export {
   accumulateAudioWaveformPeaks,
   audioWaveformPeakCount,
   clipWaveformPeaks,
-} from "./audio-waveform";
+} from "../domain/audio-waveform";
 export {
   MAX_TEXT_LETTER_SPACING,
   MIN_TEXT_LETTER_SPACING,
   clampTextLetterSpacing,
   textKeyframePropertyOptions,
   textLetterSpacingDistance,
-} from "./text-spacing";
+} from "../domain/text-spacing";
 export { shouldHandleEditorHistoryShortcut } from "./editor-history-shortcut";

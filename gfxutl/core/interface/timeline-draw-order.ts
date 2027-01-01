@@ -1,4 +1,4 @@
-import type { TimelineClip } from "./types";
+import type { TimelineClip } from "../domain/editor-types";
 
 /**
  * Returns visual clips from the back of the 3D scene to the front. Timeline

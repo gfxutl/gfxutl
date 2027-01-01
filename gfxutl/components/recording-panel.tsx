@@ -4,6 +4,9 @@ import {
   Record16Filled as Record,
   Stop16Filled as Stop,
 } from "@fluentui/react-icons";
+import { Button } from "./ui/button";
+import { Checkbox, Input, Select } from "./ui/fields";
+
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../core/i18n";
 import {
@@ -21,8 +24,6 @@ import {
   type RecordingDestination,
   type RecordingSession,
 } from "../core/interface/recording-session";
-import { Button } from "./ui/button";
-import { Checkbox, Input, Select } from "./ui/fields";
 
 type RecordingStatus = "idle" | "preparing" | "recording" | "finishing";
 type Props = {

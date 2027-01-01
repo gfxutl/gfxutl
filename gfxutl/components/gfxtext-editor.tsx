@@ -1,6 +1,9 @@
 import { Button } from "./ui/button";
 import { Checkbox, Input, Select, Textarea } from "./ui/fields";
 import { TextFont16Regular as TextFont } from "@fluentui/react-icons";
+import { FontPicker } from "./font-picker";
+import { ColorPickerField } from "./ui/color-picker-field";
+
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -18,13 +21,12 @@ import type {
 } from "../core/interface/gfxtext-document";
 import { serializeGfxTextDocument } from "../core/interface/gfxtext-document";
 import { useI18n } from "../core/i18n";
-import { FontPicker } from "./font-picker";
-import { ColorPickerField } from "./ui/color-picker-field";
+
 import {
   createGfxTextPreviewMaterial,
   updateGfxTextPreviewMaterial,
   type GfxTextPreviewMaterial,
-} from "../core/engine/gfxtext-preview-material";
+} from "./gfxtext/preview-material";
 
 const previewFont = new FontLoader().parse(helvetikerData);
 const AUTO_SAVE_DELAY = 450;

@@ -1,5 +1,5 @@
 import type { MediaReadGraph, MediaReadGraphEdge, MediaReadGraphNode } from "../protocol/engine-protocol";
-import type { MediaAsset, TimelineClip } from "./types";
+import type { MediaAsset, TimelineClip } from "../domain/editor-types";
 
 const enum NodeColor {
   Black,

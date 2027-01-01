@@ -1,30 +1,12 @@
+import { loadWorkerOperations } from "./helpers/worker-operations.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import test from "node:test";
+import test, { after } from "node:test";
 import { Quality } from "mediabunny";
 
-const workerSource = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-const cursorSource = await readFile(new URL("../core/engine/sequential-sample-cursor.ts", import.meta.url), "utf8");
-const { SequentialSampleCursor } = await import(
-  `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(cursorSource, { mode: "transform" })).toString("base64")}`
-);
-
-// Execute the worker's actual decoding and export loop in Node. Only the GPU,
-// codecs and surrounding editor state are replaced; no browser is launched.
-function workerFunctions(names, bindings) {
-  const source = names
-    .map((name) => {
-      const match = workerSource.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}`, "m"));
-      assert.ok(match, `worker function ${name} exists`);
-      return match[0];
-    })
-    .join("\n");
-  return new Function(
-    ...Object.keys(bindings),
-    `${stripTypeScriptTypes(source, { mode: "transform" })}\nreturn { ${names.join(", ")} };`,
-  )(...Object.values(bindings));
-}
+const worker = await loadWorkerOperations();
+after(() => worker.loader.close());
+const { SequentialSampleCursor } = await worker.loader.import("/core/engine/sequential-sample-cursor.ts");
+const workerFunctions = (names, context) => worker.bind(names, context);
 
 function fixture({
   duration = 2.2,
@@ -53,7 +35,7 @@ function fixture({
     audioConfig,
     abortAudio;
   const canceledExports = new Set();
-  const clip = { id: "clip", assetId: "asset", start: 0, offset: 0, speed: 100, visible: true };
+  const clip = { id: "clip", assetId: "asset", start: 0, duration: 10, offset: 0, speed: 100, visible: true };
   const surface = {
     assetId: "asset",
     mesh: {},

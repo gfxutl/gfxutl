@@ -2,7 +2,9 @@ import { Slider } from "./ui/slider";
 import { Button } from "./ui/button";
 import { Input } from "./ui/fields";
 import { Combobox, Option } from "@fluentui/react-components";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment } from "react";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FontFaceInfo } from "../core/interface";
 import { useI18n } from "../core/i18n";
 import {

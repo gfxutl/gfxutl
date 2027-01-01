@@ -1,9 +1,8 @@
+import { loadWorkerOperations } from "./helpers/worker-operations.mjs";
 import assert from "node:assert/strict";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import vm from "node:vm";
 import { before, after, test } from "node:test";
 import { createServer } from "vite";
 import * as THREE from "three/webgpu";
@@ -23,9 +22,9 @@ let server,
   createRenderPipeline,
   renderPipelineSettingsSignature,
   EngineClient,
-  resolveAudioProcessing;
+  resolveAudioProcessing,
+  AudioPreviewService;
 const worker = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-const controller = await readFile(new URL("../core/interface/editor-controller.ts", import.meta.url), "utf8");
 before(async () => {
   cacheDir = await mkdtemp(join(tmpdir(), "gfxutl-playback-"));
   server = await createServer({
@@ -48,7 +47,8 @@ before(async () => {
     "/core/engine/three-renderer-core.ts",
   ));
   ({ EngineClient } = await server.ssrLoadModule("/core/interface/engine-client.ts"));
-  ({ resolveAudioProcessing } = await server.ssrLoadModule("/core/interface/audio-processing.ts"));
+  ({ resolveAudioProcessing } = await server.ssrLoadModule("/core/domain/audio-processing.ts"));
+  ({ AudioPreviewService } = await server.ssrLoadModule("/core/interface/services/audio-preview-service.ts"));
 });
 after(async () => {
   await server?.close();
@@ -76,22 +76,15 @@ class Sample {
     assert.equal(this.closed++, 0, "sample ownership is released exactly once");
   }
 }
+const workerOperations = await loadWorkerOperations();
+after(() => workerOperations.loader.close());
 function functions(names, bindings) {
   bindings.presentedPreviewFrame ??= new PresentedPreviewFrame();
   bindings.previewFrameKey ??= (time) => String(time);
-  vm.createContext(bindings);
-  const source = names
-    .map((name) => {
-      const match = worker.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}`, "m"));
-      assert.ok(match, name);
-      return match[0];
-    })
-    .join("\n");
-  vm.runInContext(stripTypeScriptTypes(source, { mode: "transform" }), bindings);
-  return bindings;
+  return workerOperations.bind(names, bindings);
 }
 function previewSeekProbe(overrides = {}) {
-  const clip = { id: "video", assetId: "asset", start: 0, offset: 0, speed: 100, visible: true };
+  const clip = { id: "video", assetId: "asset", start: 0, duration: 10, offset: 0, speed: 100, visible: true };
   const surface = {
     mesh: { visible: true },
     frame: null,
@@ -164,19 +157,16 @@ function previewSeekProbe(overrides = {}) {
     },
   );
 }
-function audioProbe(names) {
-  const methods = names
-    .map((name) => {
-      const match = controller.match(new RegExp(`^  private (?:async )?${name}\\([\\s\\S]*?^  }`, "m"));
-      assert.ok(match, name);
-      return match[0];
-    })
-    .join("\n");
-  return new Function(
-    "resolveAudioProcessing",
-    "clipHasAudio",
-    stripTypeScriptTypes(`class Probe {${methods}}`, { mode: "transform" }) + "\nreturn new Probe();",
-  )(resolveAudioProcessing, (clip, assets) => assets.some((asset) => asset.id === clip.assetId && asset.hasAudio));
+function audioProbe() {
+  const probe = new AudioPreviewService({
+    getState: () => probe.state,
+    get engine() {
+      return probe.engine;
+    },
+    update: (patch) => probe.update(patch),
+    notify: (message) => probe.toast?.(message),
+  });
+  return probe;
 }
 
 test("current VFR sample returns while next decode is stalled; priming survives first presentation", async () => {
@@ -238,9 +228,9 @@ test("prefetch stays bounded, handles gaps and releases old-generation samples a
 test("a future or invisible video is excluded from the playback decode barrier", async () => {
   const calls = [];
   const clips = [
-    { id: "active", assetId: "a", start: 0, offset: 0, speed: 100, visible: true },
+    { id: "active", assetId: "a", start: 0, duration: 10, offset: 0, speed: 100, visible: true },
     { id: "future", assetId: "b", start: 4, offset: 0, speed: 100, visible: true },
-    { id: "hidden", assetId: "c", start: 0, offset: 0, speed: 100, visible: false },
+    { id: "hidden", assetId: "c", start: 0, duration: 10, offset: 0, speed: 100, visible: false },
   ];
   const f = functions(["updateVideoSurfaces"], {
     THREE,
@@ -965,8 +955,6 @@ test("playback captures a completed frame only when spare budget is available", 
 });
 
 test("zero reverb skips convolution and impulse generation", async () => {
-  const match = controller.match(/^  private async scheduleAudioPreview\([\s\S]*?^  }/m);
-  const source = stripTypeScriptTypes(`class Probe {${match[0]}}`, { mode: "transform" });
   let convolvers = 0;
   const node = () => ({
     connect() {
@@ -990,11 +978,7 @@ test("zero reverb skips convolution and impulse generation", async () => {
       return node();
     },
   };
-  const Probe = new Function("resolveAudioProcessing", "evaluateClipNumber", source + "\nreturn Probe;")(
-    resolveAudioProcessing,
-    (_clip, _key, _time, fallback) => fallback,
-  );
-  const p = new Probe();
+  const p = audioProbe();
   const clip = { id: "a", assetId: "a", start: 0, duration: 0.1, offset: 0 };
   Object.assign(p, {
     audioContext: context,

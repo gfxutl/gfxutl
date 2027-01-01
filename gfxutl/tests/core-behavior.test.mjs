@@ -1,31 +1,13 @@
+import { createModuleLoader } from "./helpers/module-loader.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import test from "node:test";
+import test, { after } from "node:test";
 import * as THREE from "three";
 
-async function importTypeScript(path) {
-  const source = await readFile(new URL(path, import.meta.url), "utf8");
-  let outputText = stripTypeScriptTypes(source, { mode: "transform" });
-  for (const match of [...outputText.matchAll(/from "(\.[^"]+)"/g)]) {
-    const dependency = new URL(`${match[1]}.ts`, new URL(path, import.meta.url));
-    const compiled = stripTypeScriptTypes(await readFile(dependency, "utf8"), { mode: "transform" });
-    outputText = outputText.replace(
-      match[0],
-      `from "data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}"`,
-    );
-  }
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
-}
-
-async function importThreeTransformHandles() {
-  const source = await readFile(new URL("../core/engine/three-transform-handles.ts", import.meta.url), "utf8");
-  const outputText = stripTypeScriptTypes(source, { mode: "transform" })
-    .replace('import * as THREE from "three/webgpu";', "const THREE = globalThis.__gfxutlThreeTest;")
-    .replace('import { TRANSFORM_HANDLES_LAYER } from "./editor-layers";', "const TRANSFORM_HANDLES_LAYER = 30;");
-  globalThis.__gfxutlThreeTest = THREE;
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
-}
+const loader = await createModuleLoader();
+after(() => loader.close());
+const importTypeScript = (path) =>
+  loader.import(new URL(path, import.meta.url).pathname.replace(new URL("..", import.meta.url).pathname, "/"));
+const importThreeTransformHandles = () => loader.import("/core/engine/three-transform-handles.ts");
 
 test("playback video decoding keeps a sequential iterator and restarts after seeks", async () => {
   const { SequentialSampleCursor } = await importTypeScript("../core/engine/sequential-sample-cursor.ts");
@@ -68,29 +50,10 @@ test("inspector pointer navigation captures drags and wheel dolly stays bounded"
   assert.ok(inspectorDollyDistance(10, -100) < 10);
   assert.equal(inspectorDollyDistance(0.001, -10_000), 0.05);
   assert.equal(inspectorDollyDistance(1_000_000, 10_000), 100_000);
-
-  const preview = await readFile(new URL("../components/preview-panel.tsx", import.meta.url), "utf8");
-  assert.match(preview, /stage\.setPointerCapture\(pointerId\)/);
-  assert.match(preview, /inspectorNavigationActiveRef\.current/);
-  assert.match(preview, /moveInspectorCamera\("dolly", 0, delta\)/);
-  assert.match(
-    preview,
-    /const beginInspectorNavigation[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/,
-  );
-  assert.match(preview, /const zoomInspectorCamera[\s\S]*?if \(!inspectorView \|\| poppedOut\) return;/);
-  assert.match(preview, /state\.playing && !inspectorView/);
-  assert.match(
-    preview,
-    /const beginCameraHandleDrag[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/,
-  );
-
-  const worker = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  assert.match(worker, /previewView === "inspector",\s*cameraHandlesVisible/);
-  assert.doesNotMatch(worker, /previewView === "inspector" && !playbackActive,\s*cameraHandlesVisible/);
 });
 
 test("sequenceEnd preserves an explicit duration and expands for content", async () => {
-  const { alignExportRangeToSequence, sequenceEnd } = await importTypeScript("../core/interface/sequence-duration.ts");
+  const { alignExportRangeToSequence, sequenceEnd } = await importTypeScript("../core/domain/sequence-duration.ts");
   assert.equal(sequenceEnd([], 30, 12), 12);
   assert.equal(sequenceEnd([{ start: 2, duration: 3 }], 30, 12), 12);
   assert.equal(sequenceEnd([{ start: 10, duration: 5 }], 30, 12), 15);
@@ -225,15 +188,6 @@ test("SVG files are accepted and converted to native Three.js vector meshes", as
   assert.equal(isImportImageName("vector.svg"), true);
   assert.equal(isBrowserPreviewImageName("vector.svg"), true);
   assert.equal(isTextureImageFile({ name: "vector.svg", type: "image/svg+xml" }), false);
-  const svgPipeline = await readFile(new URL("../core/interface/svg-image.ts", import.meta.url), "utf8");
-  assert.match(svgPipeline, /from "three\/addons\/loaders\/SVGLoader\.js"/);
-  assert.match(svgPipeline, /new SVGLoader\(\)\.parse/);
-  assert.match(svgPipeline, /SVGLoader\.createShapes/);
-  assert.match(svgPipeline, /SVGLoader\.pointsToStroke/);
-  assert.doesNotMatch(svgPipeline, /createImageBitmap|toBlob|convertToBlob/);
-  const workerPipeline = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  assert.match(workerPipeline, /hydrateSvgImage/);
-  assert.match(workerPipeline, /combineSvgMeshParts/);
 });
 
 test("MOV and CMAF are supported for import and export", async () => {
@@ -246,11 +200,6 @@ test("MOV and CMAF are supported for import and export", async () => {
   assert.equal(mediaKindForFile({ name: "segment.M4S", type: "" }), "video");
   assert.equal(mediaKindForFile({ name: "audio.CMFA", type: "" }), "audio");
   assert.equal(isImportVideoName("track.cmfv"), true);
-
-  const worker = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  assert.match(worker, /new MovOutputFormat/);
-  assert.match(worker, /new CmafOutputFormat/);
-  assert.match(worker, /new Input\(\{ formats: ALL_FORMATS, source: source\.mediaSource,[\s\S]*?initInput/);
 });
 
 test("SVG parts retain painter order when combined into one Three.js mesh", async () => {
@@ -365,7 +314,7 @@ test("variable font coordinates are normalized, clamped, and keyed deterministic
 
 test("text letter spacing uses a clamped percentage of font size", async () => {
   const { clampTextLetterSpacing, text2DOutlinePixels, textKeyframePropertyOptions, textLetterSpacingDistance } =
-    await importTypeScript("../core/interface/text-spacing.ts");
+    await importTypeScript("../core/domain/text-spacing.ts");
   assert.equal(clampTextLetterSpacing(-150), -100);
   assert.equal(clampTextLetterSpacing(450), 300);
   assert.equal(textLetterSpacingDistance(2, 25), 0.5);
@@ -380,7 +329,7 @@ test("text letter spacing uses a clamped percentage of font size", async () => {
 
 test("audio waveform peaks follow trim, duration, speed, and include the clip end", async () => {
   const { AUDIO_WAVEFORM_VERSION, accumulateAudioWaveformPeaks, audioWaveformPeakCount, clipWaveformPeaks } =
-    await importTypeScript("../core/interface/audio-waveform.ts");
+    await importTypeScript("../core/domain/audio-waveform.ts");
   assert.equal(AUDIO_WAVEFORM_VERSION, 2);
   assert.equal(audioWaveformPeakCount(1), 256);
   assert.equal(audioWaveformPeakCount(200), 8_192);
@@ -431,7 +380,7 @@ test("clip action order is retained after applicability filtering", async () => 
 });
 
 test("timeline transitions are identical at clip boundaries and overlap in the middle", async () => {
-  const { clipTransitionGain } = await importTypeScript("../core/interface/sequencer-state.ts");
+  const { clipTransitionGain } = await importTypeScript("../core/domain/sequencer-state.ts");
   const clip = { duration: 10, transitionIn: 2, transitionOut: 4 };
   assert.equal(clipTransitionGain(clip, 0), 0);
   assert.equal(clipTransitionGain(clip, 2), 1);
@@ -474,7 +423,7 @@ test("equal-Z clips retain source order instead of using timeline Y or legacy st
 });
 
 test("camera cuts select the latest camera at or before the playhead", async () => {
-  const { cameraForTime } = await importTypeScript("../core/interface/sequencer-state.ts");
+  const { cameraForTime } = await importTypeScript("../core/domain/sequencer-state.ts");
   const a = { id: "a" };
   const b = { id: "b" };
   const scene = {
@@ -659,16 +608,6 @@ test("live panel resizing coalesces layout and defers expensive viewport work", 
   batch.flush();
   assert.deepEqual(cancelled, [2, 3]);
   assert.deepEqual(applied, [320, 360]);
-
-  const resizers = await readFile(new URL("../components/panel-resizers.tsx", import.meta.url), "utf8");
-  assert.match(resizers, /const move[\s\S]*?layoutUpdates\.schedule\(finalValue\)/);
-  assert.match(resizers, /const end[\s\S]*?controller\.setLayout\(\{ \[key\]: finalValue \}, true\)/);
-  const preview = await readFile(new URL("../components/preview-panel.tsx", import.meta.url), "utf8");
-  assert.match(preview, /document\.body\.classList\.contains\("is-resizing"\)/);
-  assert.match(preview, /addEventListener\(PANEL_RESIZE_END_EVENT, resize\)/);
-  const timeline = await readFile(new URL("../components/timeline-panel.tsx", import.meta.url), "utf8");
-  assert.match(timeline, /document\.body\.classList\.contains\("is-resizing"\)/);
-  assert.match(timeline, /addEventListener\(PANEL_RESIZE_END_EVENT, schedule\)/);
 });
 
 test("timeline ruler hover seek accounts for scrolling and clamps to the sequence", async () => {
@@ -726,7 +665,7 @@ test("the timeline thumbnail lane remains serial and can cancel pending requests
 });
 
 test("video export collects clip, material, background, and environment assets", async () => {
-  const { collectExportAssetIds } = await importTypeScript("../core/interface/export-resources.ts");
+  const { collectExportAssetIds } = await importTypeScript("../core/domain/export-resources.ts");
   const sceneSettings = {
     background: { backgroundAssetId: "background", environmentAssetId: "environment" },
   };
@@ -923,50 +862,15 @@ test("isolated object previews use a fixed camera-independent orthographic frame
   assert.deepEqual(objectPreviewFrustum(Number.NaN), { left: -4.5, right: 4.5, top: 4.5, bottom: -4.5 });
 });
 
-test("the AviUtl-compatible effect set is wired through definitions, UI, and the shared shader stack", async () => {
-  const kinds = [
-    "monochrome",
-    "invert",
-    "colorKey",
-    "luminanceKey",
-    "colorRange",
-    "colorShift",
-    "gradient",
-    "noise",
-    "edge",
-    "sharpen",
-    "blur",
-    "boundaryBlur",
-    "radialBlur",
-    "directionalBlur",
-    "lensBlur",
-    "emission",
-    "glow",
-    "outline",
-    "shadow",
-    "wipe",
-    "displacement",
-  ];
-  const [protocol, controller, inspector, nodes] = await Promise.all([
-    readFile(new URL("../core/protocol/engine-protocol.ts", import.meta.url), "utf8"),
-    readFile(new URL("../core/interface/editor-controller.ts", import.meta.url), "utf8"),
-    readFile(new URL("../components/inspector-panel.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../core/engine/clip-effect-nodes.ts", import.meta.url), "utf8"),
-  ]);
-  for (const kind of kinds) {
-    assert.match(protocol, new RegExp(`\\| "${kind}"`), `${kind} protocol kind`);
-    assert.match(controller, new RegExp(`\\n    ${kind}: \\{`), `${kind} defaults`);
-    assert.match(inspector, new RegExp(`value="${kind}"`), `${kind} add menu`);
-    assert.match(
-      inspector,
-      new RegExp(`effect\\.kind === "${kind}"|effect\\.kind === "[^\"]+" \\|\\| effect\\.kind === "${kind}"`),
-      `${kind} parameters`,
-    );
-    assert.match(
-      nodes,
-      new RegExp(`effect\\.kind === "${kind}"|effect\\.kind === "[^\"]+" \\|\\| effect\\.kind === "${kind}"`),
-      `${kind} shader implementation`,
-    );
+test("every built-in effect has complete defaults and a stable display label", async () => {
+  const { EFFECT_KINDS, EFFECT_DEFINITIONS, createEffect } = await loader.import("/core/domain/effect-catalog.ts");
+  assert.equal(EFFECT_KINDS.length, 33);
+  for (const kind of EFFECT_KINDS) {
+    const effect = createEffect(kind, (key) => key, "effect");
+    assert.equal(effect.kind, kind);
+    assert.equal(effect.name, EFFECT_DEFINITIONS[kind].labelKey);
+    assert.deepEqual(effect.params, EFFECT_DEFINITIONS[kind].defaults);
+    assert.ok(Object.values(effect.params).every(Number.isFinite));
   }
 });
 

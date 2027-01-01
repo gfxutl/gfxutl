@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { Toolbar, ToolbarButton, ToolbarDivider } from "@fluentui/react-components";
 import {
   ArrowRepeatAll16Regular,
@@ -11,6 +10,8 @@ import {
   Play16Regular,
   Previous16Regular,
 } from "@fluentui/react-icons";
+import type { ReactNode } from "react";
+
 import { useI18n } from "../core/i18n";
 
 type TimelineTransportProps = {

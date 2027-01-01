@@ -1,0 +1,159 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap");
+
+:root {
+  color-scheme: dark;
+  font-family: "DM Sans", "Noto Sans JP", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  --bg: #000;
+  --panel: #080808;
+  --panel-high: #101010;
+  --panel-low: #030303;
+  --line: #282828;
+  --line-soft: #1c1c1c;
+  --text: #d8d9db;
+  --muted: #83878c;
+  --dim: #5c6065;
+  --accent: #fff;
+  --accent-soft: #ffffff38;
+  --green: #6aa18d;
+  --title-h: 0px;
+  --status-h: 27px;
+  --rail-w: 0px;
+  --left-w: 286px;
+  --right-w: 294px;
+  --timeline-h: 309px;
+  --pane-tab-h: 32px;
+  --wco-left-inset: 0px;
+  --wco-right-inset: 0px;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#main {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  background: var(--bg);
+  min-width: 1080px;
+  min-height: 680px;
+}
+body > div#main {
+  position: relative;
+  isolation: isolate;
+}
+body.is-resizing,
+body.is-resizing * {
+  user-select: none !important;
+}
+body.is-resizing-ew,
+body.is-resizing-ew * {
+  cursor: col-resize !important;
+}
+body.is-resizing-ns,
+body.is-resizing-ns * {
+  cursor: row-resize !important;
+}
+button {
+  color: inherit;
+}
+svg {
+  width: 16px;
+  height: 16px;
+}
+
+.panel {
+  position: absolute;
+  background: var(--panel);
+  border-color: var(--line);
+  border-style: solid;
+}
+.composite-panel,
+.composite-content {
+  display: contents;
+}
+.mobile-pane-header,
+.fui-TabList.composite-tabs {
+  display: none;
+}
+.spacer {
+  flex: 1;
+}
+.divider {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  display: inline-block;
+}
+
+/* Fluent owns control appearance, focus rings, and interaction states. */
+.app-provider {
+  --bg: var(--colorNeutralBackground3);
+  --panel: var(--colorNeutralBackground1);
+  --panel-high: var(--colorNeutralBackground2);
+  --panel-low: var(--colorNeutralBackground4);
+  --line: var(--colorNeutralStroke2);
+  --line-soft: var(--colorNeutralStroke3);
+  --text: var(--colorNeutralForeground1);
+  --muted: var(--colorNeutralForeground3);
+  --dim: var(--colorNeutralForeground4);
+  --accent: var(--colorBrandForeground1);
+  --accent-soft: var(--colorBrandBackground2);
+}
+/* Fluent copies provider classes to portals; viewport sizing belongs only here. */
+#main > .app-provider {
+  width: 100%;
+  height: 100%;
+}
+.fui-Button.ui-button {
+  min-width: 0;
+  gap: 5px;
+  white-space: nowrap;
+}
+.fui-Button.ui-button--icon {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.ui-button--destructive {
+  background-color: var(--colorPaletteRedBackground3);
+  color: var(--colorNeutralForegroundStaticInverted);
+}
+.ui-button--destructive:hover {
+  background-color: var(--colorPaletteRedBackground3);
+  filter: brightness(1.1);
+}
+.ui-button.active {
+  background-color: var(--colorNeutralBackground1Selected);
+  color: var(--colorBrandForeground1);
+}
+.ui-slider {
+  min-width: 0;
+  margin: 0;
+}
+.ui-input,
+.ui-select,
+.ui-textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+.ui-input input,
+.ui-select select,
+.ui-textarea textarea {
+  min-width: 0;
+}
+.ui-checkbox {
+  flex: none;
+}
+.geometry-menu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}

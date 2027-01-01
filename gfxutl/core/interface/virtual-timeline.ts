@@ -29,7 +29,7 @@ export class VirtualTimeline {
     const upserts: RenderClip[] = [];
     const removes: string[] = [];
 
-    for (const [id, node] of this.nodes) {
+    for (const id of this.nodes.keys()) {
       if (nextIds.has(id)) continue;
       removes.push(id);
       this.nodes.delete(id);

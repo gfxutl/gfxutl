@@ -34,7 +34,7 @@ export async function bundleRendererPlugin(
       format: "iife",
       name: "__gfxutlPluginExports",
       exports: "named",
-      inlineDynamicImports: true,
+      codeSplitting: false,
       sourcemap: false,
     });
     const chunk = generated.output.find((item): item is OutputChunk => item.type === "chunk" && item.isEntry);

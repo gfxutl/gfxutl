@@ -1,7 +1,6 @@
+import { createModuleLoader } from "./helpers/module-loader.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import * as THREE from "three/webgpu";
 import { texture as textureNode, textureSize, uv, vec4 } from "three/tsl";
 import Textures from "three/src/renderers/common/Textures.js";
@@ -9,10 +8,9 @@ import Bindings from "three/src/renderers/common/Bindings.js";
 import BindGroup from "three/src/renderers/common/BindGroup.js";
 import { NodeSampledTexture } from "three/src/renderers/common/nodes/NodeSampledTexture.js";
 
-const source = await readFile(new URL("../core/engine/external-video-textures.ts", import.meta.url), "utf8");
-const { enableExternalVideoTextures } = await import(
-  `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString("base64")}`
-);
+const loader = await createModuleLoader();
+after(() => loader.close());
+const { enableExternalVideoTextures } = await loader.import("/core/engine/external-video-textures.ts");
 
 function setup() {
   const renderer = new THREE.WebGPURenderer({ canvas: { width: 16, height: 9, style: {} } });

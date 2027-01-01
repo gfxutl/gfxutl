@@ -1,5 +1,5 @@
 import { get, set } from "idb-keyval";
-import type { FontFaceInfo } from "../interface/types";
+import type { FontFaceInfo } from "../domain/editor-types";
 
 const FONT_CATALOG_KEY = "gfxutl:local-fonts:catalog:v1";
 const FONT_DATA_PREFIX = "gfxutl:local-fonts:data:v1:";

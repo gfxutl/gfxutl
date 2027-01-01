@@ -1,5 +1,7 @@
+import { writeIndexedRecord, writeAutosave } from "./atomic-records";
+import { decodeProjectDocument } from "../project/project-document";
 import { del, get, set } from "idb-keyval";
-import type { MediaAsset, TimelineClip } from "../interface/types";
+import type { MediaAsset, TimelineClip } from "../domain/editor-types";
 import type { ProjectDocument } from "../project/project-document";
 
 const INDEX_KEY = "gfxutl:file-handles:index:v1";
@@ -26,11 +28,7 @@ export async function loadHandleProjects() {
   return records.filter((record): record is HandleProjectRecord => Boolean(record?.handle && record.asset));
 }
 
-export async function saveHandleProject(
-  asset: MediaAsset,
-  clips: TimelineClip[],
-  project?: Omit<ProjectDocument, "assets" | "clips">,
-) {
+export async function saveHandleProject(asset: MediaAsset) {
   if (!asset.handle) return;
   const { handle, initHandle, ...serializableAsset } = asset;
   const record: HandleProjectRecord = {
@@ -43,18 +41,11 @@ export async function saveHandleProject(
     // both asset count and project size.
     savedAt: Date.now(),
   };
-  await set(`${RECORD_PREFIX}${asset.id}`, record);
-  const ids = (await get<string[]>(INDEX_KEY)) ?? [];
-  if (!ids.includes(asset.id)) await set(INDEX_KEY, [...ids, asset.id]);
+  await writeIndexedRecord(INDEX_KEY, `${RECORD_PREFIX}${asset.id}`, asset.id, record);
 }
 
 export async function removeHandleProject(assetId: string) {
-  await del(`${RECORD_PREFIX}${assetId}`);
-  const ids = (await get<string[]>(INDEX_KEY)) ?? [];
-  await set(
-    INDEX_KEY,
-    ids.filter((id) => id !== assetId),
-  );
+  await writeIndexedRecord(INDEX_KEY, `${RECORD_PREFIX}${assetId}`, assetId, undefined, true);
 }
 
 export async function saveMediaDirectory(handle: FileSystemDirectoryHandle) {
@@ -70,15 +61,12 @@ export async function clearMediaDirectory() {
 }
 
 export async function saveAutosaveProject(project: ProjectDocument) {
-  await set(AUTOSAVE_KEY, project);
-  const history = (await get<ProjectDocument[]>(AUTOSAVE_HISTORY_KEY)) ?? [];
-  const previous = history[0];
-  const signature = (value?: ProjectDocument) => (value ? JSON.stringify({ ...value, savedAt: undefined }) : "");
-  if (signature(previous) !== signature(project)) await set(AUTOSAVE_HISTORY_KEY, [project, ...history].slice(0, 10));
+  await writeAutosave(AUTOSAVE_KEY, AUTOSAVE_HISTORY_KEY, project);
 }
 
 export async function loadAutosaveProject() {
-  return await get<ProjectDocument>(AUTOSAVE_KEY);
+  const value = await get<unknown>(AUTOSAVE_KEY);
+  return value === undefined ? undefined : decodeProjectDocument(value);
 }
 
 export async function loadAutosaveHistory() {
@@ -86,9 +74,7 @@ export async function loadAutosaveHistory() {
 }
 
 export async function savePluginDirectory(pluginId: string, handle: FileSystemDirectoryHandle) {
-  await set(`${PLUGIN_PREFIX}${pluginId}`, handle);
-  const ids = (await get<string[]>(PLUGIN_INDEX_KEY)) ?? [];
-  if (!ids.includes(pluginId)) await set(PLUGIN_INDEX_KEY, [...ids, pluginId]);
+  await writeIndexedRecord(PLUGIN_INDEX_KEY, `${PLUGIN_PREFIX}${pluginId}`, pluginId, handle);
 }
 
 export async function loadPluginDirectory(pluginId: string) {
@@ -96,10 +82,5 @@ export async function loadPluginDirectory(pluginId: string) {
 }
 
 export async function removePluginDirectory(pluginId: string) {
-  await del(`${PLUGIN_PREFIX}${pluginId}`);
-  const ids = (await get<string[]>(PLUGIN_INDEX_KEY)) ?? [];
-  await set(
-    PLUGIN_INDEX_KEY,
-    ids.filter((id) => id !== pluginId),
-  );
+  await writeIndexedRecord(PLUGIN_INDEX_KEY, `${PLUGIN_PREFIX}${pluginId}`, pluginId, undefined, true);
 }

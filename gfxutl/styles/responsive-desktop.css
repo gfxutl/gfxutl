@@ -1,0 +1,30 @@
+@media (prefers-reduced-motion: reduce) {
+  .plugin-spinner {
+    animation: none;
+  }
+}
+
+@media (max-width: 1240px) {
+  :root {
+    --left-w: 248px;
+    --right-w: 260px;
+  }
+  .menu-links {
+    display: none;
+  }
+  .media-grid {
+    grid-template-columns: 1fr;
+  }
+  .project-title {
+    left: 41%;
+  }
+}
+
+@media (max-height: 760px) {
+  :root {
+    --timeline-h: 260px;
+  }
+  .preview-viewport {
+    padding-block: 8px;
+  }
+}

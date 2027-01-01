@@ -1,5 +1,7 @@
-import { ColorEditor, ColorPicker, parseColor, type Color } from "@adobe/react-spectrum/ColorPicker";
+import { ColorEditor, ColorPicker } from "@adobe/react-spectrum/ColorPicker";
 import { Provider } from "@adobe/react-spectrum/Provider";
+import { parseColor, type Color } from "@adobe/react-spectrum/ColorPicker";
+
 import { defaultTheme } from "@adobe/react-spectrum/defaultTheme";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createAnimationFrameBatch } from "../../core/interface/panel-resize-session";

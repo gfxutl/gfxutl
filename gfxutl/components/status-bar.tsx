@@ -5,9 +5,11 @@ import {
   Gauge16Regular as Gauge,
   Timeline20Regular as Timeline,
 } from "@fluentui/react-icons";
-import { shallowEqual, useEditor } from "../core/interface";
 import { Button } from "./ui/button";
 import { Tooltip } from "./ui/tooltip";
+
+import { shallowEqual, useEditor } from "../core/interface";
+
 import { useI18n } from "../core/i18n";
 
 export function StatusBar() {

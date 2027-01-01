@@ -1,3 +1,5 @@
+import { loadWorkerOperations } from "./helpers/worker-operations.mjs";
+const workerOperations = await loadWorkerOperations();
 import assert from "node:assert/strict";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -39,6 +41,7 @@ before(async () => {
   ({ createRenderPipeline } = await server.ssrLoadModule("/core/engine/three-renderer-core.ts"));
 });
 after(async () => {
+  await workerOperations.loader.close();
   await server?.close();
   if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
 });
@@ -372,9 +375,6 @@ test("loading another asset never evicts an active oversized layer", async () =>
 });
 
 test("new-generation background requests wait behind project reset", async () => {
-  const { stripTypeScriptTypes } = await import("node:module");
-  const source = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  const code = source.match(/^function enqueueMessage\([\s\S]*?^}/m)[0];
   const queue = [{ type: "inspect-image", generation: 0 }];
   let background = 0;
   const lane = {
@@ -383,12 +383,18 @@ test("new-generation background requests wait behind project reset", async () =>
       background++;
     },
   };
-  const enqueue = new Function(
-    "messageQueue",
-    "timelineThumbnailLane",
-    "audioWaveformLane",
-    `let projectGeneration = 0, requestedGeneration = 0, previewRenderRevision = 0, appliedPreviewRenderRevision = 0, drainingMessages = true, exclusiveMediaOperation = false, activeQueuedMessage; const canceledThumbnailRequests = new Set(); ${stripTypeScriptTypes(code, { mode: "transform" })}; return enqueueMessage;`,
-  )(queue, lane, lane);
+  const { enqueueMessage: enqueue } = workerOperations.bind(["enqueueMessage"], {
+    messageQueue: queue,
+    timelineThumbnailLane: lane,
+    audioWaveformLane: lane,
+    projectGeneration: 0,
+    requestedGeneration: 0,
+    previewRenderRevision: 0,
+    appliedPreviewRenderRevision: 0,
+    drainingMessages: true,
+    exclusiveMediaOperation: false,
+    canceledThumbnailRequests: new Set(),
+  });
   enqueue({ type: "project-reset", generation: 1 });
   enqueue({ type: "media-thumbnail", generation: 1, requestId: "new", timeline: { width: 100, height: 100 } });
   assert.deepEqual(
@@ -399,10 +405,7 @@ test("new-generation background requests wait behind project reset", async () =>
 });
 
 test("export hydrates current assets lazily and retires old decoded working sets", async () => {
-  const { stripTypeScriptTypes } = await import("node:module");
-  const { collectExportAssetIds } = await server.ssrLoadModule("/core/interface/export-resources.ts");
-  const sourceText = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  const code = sourceText.match(/^async function prepareExportAssets\([\s\S]*?^}/m)[0];
+  const { collectExportAssetIds } = await server.ssrLoadModule("/core/domain/export-resources.ts");
   const buffer = new MediaBuffer(128),
     registrations = new Map(),
     hydrated = [],
@@ -413,21 +416,23 @@ test("export hydrates current assets lazily and retires old decoded working sets
     registrations.set(id, { file, source: source(file), kind: "video" });
     return { id, assetId: id, start: index * 10, duration: 10, masks: [] };
   });
-  const prepare = new Function(
-    "collectExportAssetIds",
-    "mediaBuffer",
-    "exportMediaFiles",
-    "bufferedAssets",
-    "hydrateBufferedAsset",
-    `let exportAssetSignature = ""; const standaloneObjects = new Map(), graphics = { applySettings() {} }; ${stripTypeScriptTypes(code, { mode: "transform" })}; return prepareExportAssets;`,
-  )(collectExportAssetIds, buffer, registrations, registry, async (id) => {
-    hydrated.push(id);
-    buffer.instantiateSync(
-      id,
-      "decoded",
-      () => new Uint8Array(96),
-      () => {},
-    );
+  const { prepareExportAssets: prepare } = workerOperations.bind(["prepareExportAssets"], {
+    collectExportAssetIds,
+    mediaBuffer: buffer,
+    exportMediaFiles: registrations,
+    bufferedAssets: registry,
+    exportAssetSignature: "",
+    standaloneObjects: new Map(),
+    graphics: { applySettings() {} },
+    hydrateBufferedAsset: async (id) => {
+      hydrated.push(id);
+      buffer.instantiateSync(
+        id,
+        "decoded",
+        () => new Uint8Array(96),
+        () => {},
+      );
+    },
   });
   const settings = { background: {} };
   await prepare(clips, settings, 0);

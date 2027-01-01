@@ -1,21 +1,21 @@
 {
-  "compilerOptions": {
-    "target": "ES2022",
-    "useDefineForClassFields": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
-    "allowJs": false,
-    "skipLibCheck": true,
-    "esModuleInterop": true,
-    "allowSyntheticDefaultImports": true,
-    "strict": true,
-    "forceConsistentCasingInFileNames": true,
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-    "jsx": "react-jsx"
-  },
-  "include": ["**/*.ts", "**/*.tsx"],
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2022", "DOM", "DOM.Iterable"] },
+  "include": [
+    "main.tsx",
+    "EditorRoot.tsx",
+    "App.tsx",
+    "components",
+    "core/interface",
+    "core/domain",
+    "core/project",
+    "core/fonts",
+    "core/persistence",
+    "core/plugins",
+    "core/i18n.tsx",
+    "core/runtime.ts",
+    "lib",
+    "*.d.ts"
+  ],
   "exclude": ["dist", "node_modules"]
 }

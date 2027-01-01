@@ -10,7 +10,9 @@
     "test": "node --test tests/*.test.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "format": "prettier --write .. --ignore-path ../.prettierignore --ignore-path ../.gitignore",
-    "format:check": "prettier --check .. --ignore-path ../.prettierignore --ignore-path ../.gitignore"
+    "format:check": "prettier --check .. --ignore-path ../.prettierignore --ignore-path ../.gitignore",
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "verify": "npm run format:check && npm run check:architecture && npm test && npm run build"
   },
   "dependencies": {
     "@adobe/react-spectrum": "^3.47.8",
@@ -35,6 +37,7 @@
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "@types/three": "0.186.0",
+    "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "prettier": "3.10.3",
     "typescript": "latest",

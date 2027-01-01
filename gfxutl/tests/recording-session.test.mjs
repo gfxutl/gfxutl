@@ -1,13 +1,12 @@
+import { createModuleLoader } from "./helpers/module-loader.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import test from "node:test";
+import test, { after } from "node:test";
 import { Mp4OutputFormat, Quality, WebMOutputFormat } from "mediabunny";
 
-const settingsSource = await readFile(new URL("../core/interface/recording-settings.ts", import.meta.url), "utf8");
-const settingsModule = await import(
-  `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(settingsSource, { mode: "transform" })).toString("base64")}`
-);
+const loader = await createModuleLoader();
+after(() => loader.close());
+const settingsModule = await loader.import("/core/interface/recording-settings.ts");
+const { startRecordingSession } = await loader.import("/core/interface/recording-session.ts");
 const {
   DEFAULT_RECORDING_SETTINGS,
   recordingAudioCodec,
@@ -18,13 +17,6 @@ const {
   restoreRecordingSettings,
   recordingFileName,
 } = settingsModule;
-const source = stripTypeScriptTypes(
-  await readFile(new URL("../core/interface/recording-session.ts", import.meta.url), "utf8"),
-  { mode: "transform" },
-)
-  .replace(/^import .*;\n/gm, "")
-  .replace(/^export /gm, "");
-
 function fixture({
   missingSharedAudio = false,
   unsupportedVideo = false,
@@ -210,10 +202,6 @@ function fixture({
       return !unsupportedAudio;
     },
   };
-  const { startRecordingSession } = new Function(
-    ...Object.keys(bindings),
-    `${source}\nreturn { startRecordingSession };`,
-  )(...Object.values(bindings));
   const destination = {
     name: "recording.webm",
     target: {},
@@ -246,6 +234,7 @@ function fixture({
           sourceError = error;
         },
         signal,
+        bindings,
       ),
     resolveDisplay: () => displayResolve(),
     state: () => ({ userConstraints, displayConstraints, videoConfig, audioConfig, outputOptions, ended, sourceError }),

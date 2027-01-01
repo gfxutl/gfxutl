@@ -1,3 +1,4 @@
+import { shallowEqual } from "../core/interface/use-editor";
 import { Slider } from "./ui/slider";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/fields";
@@ -7,6 +8,7 @@ import {
   Pause16Regular as Pause,
   Play16Regular as Play,
 } from "@fluentui/react-icons";
+
 import {
   useEffect,
   useLayoutEffect,
@@ -17,7 +19,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { resolveAudioProcessing } from "../core/interface/audio-processing";
+import { resolveAudioProcessing } from "../core/domain/audio-processing";
 import {
   AUDIO_WAVEFORM_VERSION,
   clipWaveformPeaks,
@@ -34,7 +36,14 @@ import {
 import { useI18n } from "../core/i18n";
 
 export function AudioWaveformEditor({ clip, asset }: { clip: TimelineClip; asset?: MediaAsset }) {
-  const { state, controller } = useEditor();
+  const { state, controller } = useEditor(
+    (value) => ({
+      currentTime: value.currentTime,
+      playing: value.playing,
+      playingAudioObjects: value.playingAudioObjects,
+    }),
+    shallowEqual,
+  );
   const { t } = useI18n();
   const processing = resolveAudioProcessing(clip.audioProcessing);
   const [selection, setSelection] = useState<[number, number]>([0, Math.min(clip.duration, 1)]);

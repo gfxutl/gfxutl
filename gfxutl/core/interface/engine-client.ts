@@ -20,7 +20,7 @@ import type {
 } from "../protocol/engine-protocol";
 import type { RendererPluginBundle, RendererPluginInfo } from "../plugins/plugin-types";
 import type { FontVariationSettings } from "../fonts/font-variation";
-import { collectExportAssetIds } from "./export-resources";
+import { collectExportAssetIds } from "../domain/export-resources";
 
 type MediaInfo = Extract<EngineResponse, { type: "media-info" }>;
 type ExportResult = { buffer: ArrayBuffer; mimeType: string; initBuffer?: ArrayBuffer; file?: Blob; initFile?: Blob };
@@ -263,6 +263,16 @@ export class EngineClient {
     this.post({ type: "project-reset" });
   }
 
+  dispose() {
+    this.resetProject();
+    this.port?.close();
+    this.worker?.terminate();
+    this.port = null;
+    this.worker = null;
+    this.outbox.length = 0;
+    this.initializing = false;
+  }
+
   releaseFonts(fontIds: string[]) {
     for (const id of fontIds) {
       this.exportFontBuffers.delete(id);
@@ -397,7 +407,7 @@ export class EngineClient {
     this.post({ type: "timeline-patch", patch });
   }
 
-  inspectMedia(file: File, assetId: string, handle?: FileSystemFileHandle, initFile?: File) {
+  inspectMedia(file: File, assetId: string, _handle?: FileSystemFileHandle, initFile?: File) {
     const requestId = crypto.randomUUID();
     this.mediaFiles.set(assetId, { file, initFile, kind: "video" });
     return new Promise<MediaInfo>((resolve, reject) => {
@@ -411,7 +421,7 @@ export class EngineClient {
     });
   }
 
-  inspectImage(file: File, assetId: string, handle?: FileSystemFileHandle, svg?: SvgAssetSpec) {
+  inspectImage(file: File, assetId: string, _handle?: FileSystemFileHandle, svg?: SvgAssetSpec) {
     const requestId = crypto.randomUUID();
     this.mediaFiles.set(assetId, { file, kind: "image", svg });
     return new Promise<MediaInfo>((resolve, reject) => {
@@ -421,7 +431,7 @@ export class EngineClient {
     });
   }
 
-  inspectModel(file: File, assetId: string, handle?: FileSystemFileHandle) {
+  inspectModel(file: File, assetId: string, _handle?: FileSystemFileHandle) {
     const requestId = crypto.randomUUID();
     this.mediaFiles.set(assetId, { file, kind: "model" });
     return new Promise<MediaInfo>((resolve, reject) => {

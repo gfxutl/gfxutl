@@ -1,5 +1,6 @@
-import * as React from "react";
 import { Button as FluentButton } from "@fluentui/react-components";
+import * as React from "react";
+
 import { cn } from "../../lib/utils";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {

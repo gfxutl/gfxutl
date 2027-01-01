@@ -1,4 +1,4 @@
-import type { MediaAsset, TimelineClip } from "./types";
+import type { MediaAsset, TimelineClip } from "../domain/editor-types";
 
 export function resolveTimelineKeyframeTime(
   requestedTime: number,

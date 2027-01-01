@@ -3,7 +3,6 @@ import * as THREE from "three/webgpu";
 import {
   builtinAOContext,
   emissive,
-  float,
   int,
   mrt,
   normalView,

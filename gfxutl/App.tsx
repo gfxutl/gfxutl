@@ -2,14 +2,8 @@ import { CompositePanel } from "./components/composite-panel";
 import { PreviewPanel } from "./components/preview-panel";
 import { StatusBar } from "./components/status-bar";
 import { PanelResizers } from "./components/panel-resizers";
-import { shallowEqual, useEditor } from "./core/interface";
-import { useEffect } from "react";
 import { EditorContextMenu } from "./components/editor-context-menu";
-import { observeWindowControlsOverlay } from "./core/interface/window-controls-overlay";
-import { useI18n } from "./core/i18n";
 import { Button } from "./components/ui/button";
-import { resolvePreviewTabShortcut } from "./core/interface/preview-tab-shortcut";
-import { shouldHandleEditorHistoryShortcut } from "./core/interface/editor-history-shortcut";
 import {
   Dialog,
   DialogActions,
@@ -21,6 +15,15 @@ import {
   MessageBarBody,
 } from "@fluentui/react-components";
 import { Input } from "./components/ui/fields";
+
+import { shallowEqual, useEditor } from "./core/interface";
+import { useEffect } from "react";
+
+import { observeWindowControlsOverlay } from "./core/interface/window-controls-overlay";
+import { useI18n } from "./core/i18n";
+
+import { resolvePreviewTabShortcut } from "./core/interface/preview-tab-shortcut";
+import { shouldHandleEditorHistoryShortcut } from "./core/interface/editor-history-shortcut";
 
 export function App() {
   const { state, controller } = useEditor(

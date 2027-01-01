@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2022", "WebWorker"] },
+  "include": ["core/engine", "core/domain", "core/protocol", "three-fonts.d.ts"],
+  "exclude": ["dist", "node_modules"]
+}

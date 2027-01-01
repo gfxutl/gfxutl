@@ -1,6 +1,7 @@
+import { loadWorkerOperations } from "./helpers/worker-operations.mjs";
+const workerOperations = await loadWorkerOperations();
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -44,33 +45,25 @@ before(async () => {
   }
   // Execute the worker's real surface and material lifecycle with Three.js
   // textures and shader nodes. No GPU, browser or codec is needed.
-  const source = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  const names = [
-    "fittedPlaneSize",
-    "visualEffectSignature",
-    "applyColorGrading",
-    "createVisualMaterial",
-    "meshDeformedPosition",
-    "needsDenseVisualGeometry",
-    "createVisualPlaneGeometry",
-    "refreshVisualMaterial",
-    "applyVisualTransform",
-    "ensureImageSurface",
-  ];
-  const selected = names
-    .map((name) => {
-      const match = source.match(new RegExp(`^function ${name}\\([\\s\\S]*?^}`, "m"));
-      assert.ok(match, `${name} exists`);
-      return match[0];
-    })
-    .join("\n");
-  functions = new Function(
-    ...Object.keys(bindings),
-    `${stripTypeScriptTypes(selected, { mode: "transform" })}\nreturn { ${names.join(", ")} };`,
-  )(...Object.values(bindings));
+  functions = workerOperations.bind(
+    [
+      "fittedPlaneSize",
+      "visualEffectSignature",
+      "applyColorGrading",
+      "createVisualMaterial",
+      "meshDeformedPosition",
+      "needsDenseVisualGeometry",
+      "createVisualPlaneGeometry",
+      "refreshVisualMaterial",
+      "applyVisualTransform",
+      "ensureImageSurface",
+    ],
+    bindings,
+  );
 });
 
 after(async () => {
+  await workerOperations.loader.close();
   for (const surface of imageSurfaces.values()) {
     surface.texture.dispose();
     surface.mesh.material.dispose();

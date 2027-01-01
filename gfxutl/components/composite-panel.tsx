@@ -1,4 +1,3 @@
-import { useId, useState, type DragEvent } from "react";
 import { Tab, TabList, Toolbar, ToolbarButton } from "@fluentui/react-components";
 import {
   ArrowRedo16Regular,
@@ -10,11 +9,13 @@ import {
   ZoomIn16Regular,
   ZoomOut16Regular,
 } from "@fluentui/react-icons";
-import { shallowEqual, useEditor } from "../core/interface";
-import { useI18n } from "../core/i18n";
 import { InspectorPanel } from "./inspector-panel";
 import { MediaPanel } from "./media-panel";
 import { TimelinePanel } from "./timeline-panel";
+import { useId, useState, type DragEvent } from "react";
+
+import { shallowEqual, useEditor } from "../core/interface";
+import { useI18n } from "../core/i18n";
 
 const panes = [
   { value: "timeline", label: "タイムライン" },

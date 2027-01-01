@@ -1,14 +1,11 @@
-import { forwardRef } from "react";
 import {
   Checkbox as FluentCheckbox,
   Input as FluentInput,
   Select as FluentSelect,
   Textarea as FluentTextarea,
-  type CheckboxProps,
-  type InputProps,
-  type SelectProps,
-  type TextareaProps,
 } from "@fluentui/react-components";
+import { forwardRef } from "react";
+import { type CheckboxProps, type InputProps, type SelectProps, type TextareaProps } from "@fluentui/react-components";
 import { cn } from "../../lib/utils";
 
 // Keep refs on the native controls for focus, selection, and editor shortcuts.

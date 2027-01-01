@@ -6,9 +6,11 @@ import {
   Settings16Regular as Settings2,
   VideoClip16Regular as FileVideo2,
 } from "@fluentui/react-icons";
-import { shallowEqual, useEditor } from "../core/interface";
-import { COMPOSITION_SIZE_PRESETS } from "../core/interface/composition-size";
 import { Button } from "./ui/button";
+
+import { shallowEqual, useEditor } from "../core/interface";
+import { COMPOSITION_SIZE_PRESETS } from "../core/domain/composition-size";
+
 import { useI18n } from "../core/i18n";
 
 export function ExportPanel() {

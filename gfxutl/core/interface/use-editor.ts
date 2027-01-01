@@ -1,35 +1,40 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
-import { editorController } from "../runtime";
-import type { EditorState } from "./types";
+import { useEditorController } from "./editor-provider";
+import type { EditorController } from "./editor-controller";
+import type { EditorState } from "../domain/editor-types";
 
-export function useEditor(): { state: EditorState; controller: typeof editorController };
+export function useEditor(): { state: EditorState; controller: EditorController };
 export function useEditor<T>(
   selector: (state: EditorState) => T,
   isEqual?: (left: T, right: T) => boolean,
-): { state: T; controller: typeof editorController };
+): { state: T; controller: EditorController };
 export function useEditor<T = EditorState>(
   selector?: (state: EditorState) => T,
   isEqual: (left: T, right: T) => boolean = Object.is,
 ) {
+  const controller = useEditorController();
   const selectorRef = useRef(selector ?? ((state: EditorState) => state as T));
   const equalityRef = useRef(isEqual);
-  const cacheRef = useRef<{ source: EditorState; value: T } | undefined>(undefined);
+  const cacheRef = useRef<{ source: EditorState; value: T; selector: (state: EditorState) => T } | undefined>(
+    undefined,
+  );
   selectorRef.current = selector ?? ((state: EditorState) => state as T);
   equalityRef.current = isEqual;
   const getSelectedSnapshot = useCallback(() => {
-    const source = editorController.getSnapshot();
+    const source = controller.getSnapshot();
     const cache = cacheRef.current;
-    if (cache?.source === source) return cache.value;
+    if (cache?.source === source && cache.selector === selectorRef.current) return cache.value;
     const next = selectorRef.current(source);
     if (cache && equalityRef.current(cache.value, next)) {
       cache.source = source;
+      cache.selector = selectorRef.current;
       return cache.value;
     }
-    cacheRef.current = { source, value: next };
+    cacheRef.current = { source, value: next, selector: selectorRef.current };
     return next;
-  }, []);
-  const state = useSyncExternalStore(editorController.subscribe, getSelectedSnapshot, getSelectedSnapshot);
-  return { state, controller: editorController };
+  }, [controller]);
+  const state = useSyncExternalStore(controller.subscribe, getSelectedSnapshot, getSelectedSnapshot);
+  return { state, controller };
 }
 
 export function shallowEqual<T extends Record<string, unknown>>(left: T, right: T) {

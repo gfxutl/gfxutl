@@ -648,7 +648,7 @@ function applyMaterialEffects(
 
 function meshDeformedPosition(
   effects: readonly ClipEffect[],
-  filterMasks = createFilterRegionNodeCache(),
+  _filterMasks = createFilterRegionNodeCache(),
   bindings = new EffectColorBindings(),
 ) {
   let displaced: any = positionLocal;

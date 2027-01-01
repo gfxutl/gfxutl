@@ -21,7 +21,6 @@ import {
   Target16Regular as Magnet,
   TextFont16Regular as Type,
 } from "@fluentui/react-icons";
-import { useEffect, type MouseEvent } from "react";
 import {
   Menu,
   MenuDivider,
@@ -33,6 +32,9 @@ import {
   MenuPopover,
   MenuTrigger,
 } from "@fluentui/react-components";
+
+import { useEffect, type MouseEvent } from "react";
+
 import { shallowEqual, useEditor } from "../core/interface";
 import { useI18n } from "../core/i18n";
 import { THREE_GEOMETRY_CATALOG } from "../core/protocol/three-geometry-catalog";

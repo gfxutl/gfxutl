@@ -1,4 +1,4 @@
-import type { ClipPropertyAction, ClipPropertyActionKind, TimelineClip } from "./types";
+import type { ClipPropertyAction, ClipPropertyActionKind, TimelineClip } from "../domain/editor-types";
 import type { ColorGradingSpec } from "../protocol/engine-protocol";
 
 export const CLIP_ACTION_LABELS: Record<ClipPropertyActionKind, string> = {

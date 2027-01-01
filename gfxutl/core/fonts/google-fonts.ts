@@ -1,5 +1,5 @@
 import { ByteLru } from "../byte-lru";
-import type { FontFaceInfo } from "../interface/types";
+import type { FontFaceInfo } from "../domain/editor-types";
 
 const GOOGLE_FONTS_CDN_ROOT = "https://cdn.jsdelivr.net/gh/google/fonts@main/";
 export const GOOGLE_FONTS_CATALOG_URL = `${GOOGLE_FONTS_CDN_ROOT}.ci/family_features.json`;

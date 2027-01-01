@@ -1,4 +1,4 @@
-import type { TimelineClip } from "./types";
+import type { TimelineClip } from "../domain/editor-types";
 
 export const TIMELINE_CLIP_HEIGHT = 32;
 export const MIN_GROUP_HEIGHT = 52;

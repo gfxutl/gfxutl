@@ -3,7 +3,7 @@ import type * as OpenType from "opentype.js";
 import helvetikerData from "three.regular.helvetiker";
 import type { GeometrySpec } from "../protocol/engine-protocol";
 import { fontVariationId, normalizeFontVariations, type FontVariationSettings } from "../fonts/font-variation";
-import { textLetterSpacingDistance } from "../interface/text-spacing";
+import { textLetterSpacingDistance } from "../domain/text-spacing";
 
 type GlyphCommand =
   | { type: "M" | "L"; x: number; y: number }

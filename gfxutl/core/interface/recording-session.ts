@@ -27,6 +27,41 @@ export type RecordingSession = {
   abort(): Promise<void>;
 };
 
+export interface RecordingEnvironment {
+  navigator: Pick<Navigator, "mediaDevices">;
+  MediaStream: typeof MediaStream;
+  AudioContext: typeof AudioContext;
+  Output: typeof Output;
+  Quality: typeof Quality;
+  Mp4OutputFormat: typeof Mp4OutputFormat;
+  WebMOutputFormat: typeof WebMOutputFormat;
+  MediaStreamVideoTrackSource: typeof MediaStreamVideoTrackSource;
+  MediaStreamAudioTrackSource: typeof MediaStreamAudioTrackSource;
+  canEncodeVideo: typeof canEncodeVideo;
+  canEncodeAudio: typeof canEncodeAudio;
+}
+function recordingEnvironment(): RecordingEnvironment {
+  return {
+    get navigator() {
+      return globalThis.navigator;
+    },
+    get MediaStream() {
+      return globalThis.MediaStream;
+    },
+    get AudioContext() {
+      return globalThis.AudioContext;
+    },
+    Output,
+    Quality,
+    Mp4OutputFormat,
+    WebMOutputFormat,
+    MediaStreamVideoTrackSource,
+    MediaStreamAudioTrackSource,
+    canEncodeVideo,
+    canEncodeAudio,
+  };
+}
+
 /** Live capture uses Mediabunny's synchronized track sources and streamed output. */
 export async function startRecordingSession(
   settings: RecordingSettings,
@@ -34,7 +69,21 @@ export async function startRecordingSession(
   onEnded: () => void,
   onError: (error: unknown) => void,
   signal?: AbortSignal,
+  environment: RecordingEnvironment = recordingEnvironment(),
 ): Promise<RecordingSession> {
+  const {
+    navigator,
+    MediaStream,
+    AudioContext,
+    Output,
+    Quality,
+    Mp4OutputFormat,
+    WebMOutputFormat,
+    MediaStreamVideoTrackSource,
+    MediaStreamAudioTrackSource,
+    canEncodeVideo,
+    canEncodeAudio,
+  } = environment;
   const validation = recordingSettingsError(settings);
   if (validation) throw new Error(validation);
   const streams: MediaStream[] = [];

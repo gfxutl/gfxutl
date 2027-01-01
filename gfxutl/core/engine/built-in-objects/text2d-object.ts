@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import type { GeometrySpec } from "../../protocol/engine-protocol";
 import { fontVariationWeight } from "../../fonts/font-variation";
-import { text2DOutlinePixels, textLetterSpacingDistance } from "../../interface/text-spacing";
+import { text2DOutlinePixels, textLetterSpacingDistance } from "../../domain/text-spacing";
 import { BuiltInObject } from "./built-in-object";
 import { textCaretLayout, textLineLayout } from "../text-caret-layout";
 

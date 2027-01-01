@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { Accordion, AccordionHeader, AccordionItem, AccordionPanel } from "@fluentui/react-components";
+import type { ReactNode } from "react";
 
 export function Disclosure({
   title,

@@ -183,13 +183,29 @@ export default {
 
 ## ディレクトリ構成
 
-- `gfxutl/components/`: メディア、出力、設定、プレビュー、プロパティ、タイムライン、コンテキストメニューなどのReact UI
-- `gfxutl/core/interface/`: エディター状態、コマンド、履歴、作用、仮想タイムライン、MessageChannelクライアント
-- `gfxutl/core/protocol/`: UIとRendererが共有するstructured-clone可能な通信契約
-- `gfxutl/core/runtime.ts`: Workerを生成しUIへ注入する合成ルート
-- `gfxutl/core/engine/media.worker.ts`: メディアI/O、Three.jsレンダー、RAMプレビュー、書き出しを担う専用Worker
-- `gfxutl/core/engine/`: Three.jsシーン、ジオメトリ、Renderer、資源の所有・解放、展開量を管理するメディアバッファ、RAMプレビューキャッシュ
-- `gfxutl/core/persistence/`: プロジェクト文書とFileSystemHandle／IndexedDB永続化
-- `gfxutl/tests/`: Nodeのテストランナーによるコア検証とHappy DOMによるUI回帰テスト
+- `gfxutl/components/`: 画面の組み立て。`inspector/`、`timeline/`、`media/`、`preview/` に機能別の表示・操作を配置
+- `gfxutl/components/ui/`: Fluent／Spectrumを包む共通コントロール
+- `gfxutl/core/domain/`: 編集・描画モデル、時間変換、キーフレーム補間、作用カタログ、共通の初期値
+- `gfxutl/core/interface/`: 編集コマンド、購読、履歴、仮想タイムライン、MessageChannelクライアント
+- `gfxutl/core/interface/services/`: フォント、音声プレビュー、プラグイン、プロジェクト永続化の各サービス
+- `gfxutl/core/protocol/`: UIとWorker間の通信メッセージ
+- `gfxutl/core/runtime.ts`: 明示的な生成・起動・破棄を提供する合成ルート。Reactへは`EditorProvider`で注入
+- `gfxutl/core/engine/media.worker.ts`: Workerの入口
+- `gfxutl/core/engine/worker-session.ts`: Worker内の状態と資源の所有者。描画・素材・キャッシュ・書き出し・通信処理は個別のモジュールへ委譲
+- `gfxutl/core/project/`: プロジェクト文書、読込検証、旧版からの移行
+- `gfxutl/core/persistence/`: IndexedDBとファイルハンドルの永続化。レコードと索引を同一トランザクションで更新
+- `gfxutl/core/i18n/`: Reactに依存しない翻訳データとロケール処理。React用Providerは`core/i18n.tsx`
+- `gfxutl/styles/`: 共通コントロール、レイアウト、各ペイン、レスポンシブ調整。`styles.css`で適用順を固定
+- `gfxutl/tests/`: Node、Happy DOM、fake-indexeddbによるブラウザー不要の回帰検証
+- `gfxutl/scripts/check-architecture.mjs`: 依存境界、実行時循環依存、入口から到達しない本番モジュールの検出
 
-`core/interface` と `core/engine` は互いをimportせず、`core/protocol` だけを共有します。これによりUI状態とRenderer実装の境界を保ちつつ、通信量を差分へ限定しています。
+`core/domain`はUI・Worker・通信・永続化に依存しません。UIとWorkerは共通のドメインモデルを使用し、実行時の通信は`core/protocol`の契約に従うMessageChannelに限定します。WorkerからUIの実装をimportすることを構造検査で禁止しています。
+
+`tsconfig.app.json`、`tsconfig.worker.json`、`tsconfig.functions.json`でDOM、WebWorker、配信側コードの型環境を分けています。未使用の変数と引数の検出も常時有効です。
+
+```bash
+# 整形チェック・構造検査・Nodeテスト・型検査付き本番ビルド
+npm --prefix gfxutl run verify
+```
+
+PRとmainへのpushで同じ検証を実行します。releaseへの更新は既存の毎時昇格ワークフローだけが行います。構造とライフサイクルの詳細は[ARCHITECTURE.md](ARCHITECTURE.md)を参照してください。

@@ -1,23 +1,15 @@
+import { loadWorkerOperations } from "./helpers/worker-operations.mjs";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import test from "node:test";
+import test, { after } from "node:test";
 import CanvasTarget from "three/src/renderers/common/CanvasTarget.js";
 import { Vector2 } from "three";
 
-const resolutionSource = stripTypeScriptTypes(
-  await readFile(new URL("../core/protocol/preview-resolution.ts", import.meta.url), "utf8"),
-  { mode: "transform" },
+const workerOperations = await loadWorkerOperations();
+after(() => workerOperations.loader.close());
+const { nativePreviewPixelRatio, nativePreviewViewport } = await workerOperations.loader.import(
+  "/core/protocol/preview-resolution.ts",
 );
-const { nativePreviewPixelRatio, nativePreviewViewport } = await import(
-  `data:text/javascript;base64,${Buffer.from(resolutionSource).toString("base64")}`
-);
-const viewportSource = stripTypeScriptTypes(
-  await readFile(new URL("../core/interface/preview-viewport.ts", import.meta.url), "utf8"),
-  { mode: "transform" },
-)
-  .replace(/^import .*;\n/gm, "")
-  .replace(/^export /gm, "");
+const { observePreviewViewport } = await workerOperations.loader.import("/core/interface/preview-viewport.ts");
 
 function physicalSize(viewport) {
   // Exercise Three.js's real canvas sizing, including its final floor().
@@ -44,9 +36,6 @@ test("fractional CSS dimensions are rounded in physical pixels without truncatio
 });
 
 test("worker resize preserves measured fractional dimensions through Three.js canvas sizing", async () => {
-  const worker = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  const match = worker.match(/^async function handleMessage\([\s\S]*?^}/m);
-  assert.ok(match);
   const target = new CanvasTarget({ width: 1, height: 1 });
   const errors = [];
   const graphics = {
@@ -55,29 +44,19 @@ test("worker resize preserves measured fractional dimensions through Three.js ca
       target.setSize(width, height, false);
     },
   };
-  const code = stripTypeScriptTypes(match[0], { mode: "transform" });
-  const handleMessage = new Function(
-    "graphics",
-    "encoder",
-    "setupEncoder",
-    "cache",
-    "cacheStatus",
-    "render",
-    "send",
-    "invalidatePreviewCache",
-    "playbackActive",
-    `let width, height, dpr, lastTimelineTime = 0, previewFps = 30; ${code}\nreturn handleMessage;`,
-  )(
+  const { handleMessage } = workerOperations.bind(["handleMessage"], {
     graphics,
-    null,
-    () => {},
-    { clear() {} },
-    () => {},
-    async () => {},
-    (event) => errors.push(event),
-    () => {},
-    false,
-  );
+    encoder: null,
+    setupEncoder() {},
+    cache: { clear() {} },
+    cacheStatus() {},
+    render: async () => {},
+    send: (event) => errors.push(event),
+    invalidatePreviewCache() {},
+    playbackActive: false,
+    lastTimelineTime: 0,
+    previewFps: 30,
+  });
   const viewport = nativePreviewViewport(801.2, 450.6, 1.25, { width: 1001, height: 564 });
   await handleMessage({ type: "resize", ...viewport });
   assert.deepEqual(errors, []);
@@ -132,15 +111,12 @@ function observerFixture({ unsupported = false } = {}) {
       ]);
     }
   }
-  const observePreviewViewport = new Function(
-    "nativePreviewPixelRatio",
-    "nativePreviewViewport",
-    "ResizeObserver",
-    `${viewportSource}\nreturn observePreviewViewport;`,
-  )(nativePreviewPixelRatio, nativePreviewViewport, ResizeObserver);
+  const OriginalResizeObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = ResizeObserver;
   const viewport = observePreviewViewport(element, window, () => {
     changes++;
   });
+  globalThis.ResizeObserver = OriginalResizeObserver;
   return { viewport, observers, queries, rect, window, changes: () => changes };
 }
 

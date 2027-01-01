@@ -10,9 +10,11 @@ import {
   Settings16Regular as Settings2,
   SoundWaveCircle16Regular as AudioLines,
 } from "@fluentui/react-icons";
-import { shallowEqual, useEditor } from "../core/interface";
 import { Button } from "./ui/button";
 import { Slider } from "./ui/slider";
+
+import { shallowEqual, useEditor } from "../core/interface";
+
 import { useI18n } from "../core/i18n";
 
 const MiB = 1024 * 1024;

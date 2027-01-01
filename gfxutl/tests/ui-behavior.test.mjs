@@ -1,3 +1,4 @@
+import { readStyles } from "./helpers/styles.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -78,10 +79,7 @@ before(async () => {
   ({ Slider } = await server.ssrLoadModule("/components/ui/slider.tsx"));
   ({ UIProvider } = await server.ssrLoadModule("/components/ui/provider.tsx"));
   const style = window.document.createElement("style");
-  style.textContent = (await readFile(new URL("../styles.css", import.meta.url), "utf8")).replace(
-    /^@import[^;]+;/gm,
-    "",
-  );
+  style.textContent = (await readStyles()).replace(/^@import[^;]+;/gm, "");
   window.document.head.append(style);
   // Happy DOM ANDs comma-separated queries; equivalent individual rules model browser OR semantics.
   const sheet = style.sheet;
@@ -274,19 +272,9 @@ test("recording permission preparation survives media tab changes and disables m
 
 async function previewController(moduleServer = server) {
   const { EditorController } = await moduleServer.ssrLoadModule("/core/interface/editor-controller.ts");
-  const startup = ["restoreLocalFonts", "restoreGoogleFonts", "restoreHandleProjects"];
-  const originals = startup.map((name) => EditorController.prototype[name]);
-  let controller;
-  try {
-    for (const name of startup) EditorController.prototype[name] = async () => {};
-    controller = new EditorController(() => {
-      throw new Error("Tests must not start a renderer worker");
-    });
-  } finally {
-    startup.forEach((name, index) => {
-      EditorController.prototype[name] = originals[index];
-    });
-  }
+  const controller = new EditorController(() => {
+    throw new Error("Tests must not start a renderer worker");
+  });
   const messages = [];
   const renders = [];
   controller.engine.post = (message) => messages.push(message);
@@ -554,7 +542,6 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
     calls.push(["remove", id]);
     controller.updateRuntime({ plugins: [] });
   };
-  globalThis.__gfxutlPluginPanelTestController = controller;
   const { createServer } = await import("vite");
   const pluginServer = await createServer({
     configFile: false,
@@ -567,16 +554,15 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
       {
         name: "plugin-panel-test-runtime",
         enforce: "pre",
-        load(id) {
-          if (id.endsWith("/core/runtime.ts"))
-            return "export const editorController = globalThis.__gfxutlPluginPanelTestController;";
-        },
+        load(id) {},
       },
     ],
   });
+  const { EditorProvider } = await pluginServer.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const renderEditor = (children) => render(React.createElement(EditorProvider, { controller }, children));
   try {
     const { PluginPanel } = await pluginServer.ssrLoadModule("/components/plugin-panel.tsx");
-    await render(React.createElement(PluginPanel));
+    await renderEditor(React.createElement(PluginPanel));
     const inputs = [...window.document.querySelectorAll(".plugin-github-form input")];
     const localButton = [...window.document.querySelectorAll(".plugin-panel-intro button")].find((button) =>
       button.textContent.includes("ディレクトリを選択"),
@@ -654,9 +640,8 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
     assert.deepEqual(calls.at(-1), ["remove", plugin.id]);
     assert.ok(window.document.querySelector(".plugin-empty"));
   } finally {
-    await render(null);
+    await renderEditor(null);
     await pluginServer.close();
-    delete globalThis.__gfxutlPluginPanelTestController;
   }
 });
 
@@ -669,7 +654,6 @@ test("the settings tab applies occlusion to render requests and persists it with
   controller.schedulePersistence = () => {
     saved++;
   };
-  globalThis.__gfxutlOcclusionSettingsController = controller;
   const { createServer } = await import("vite");
   const settingsServer = await createServer({
     configFile: false,
@@ -682,16 +666,15 @@ test("the settings tab applies occlusion to render requests and persists it with
       {
         name: "occlusion-settings-runtime",
         enforce: "pre",
-        load(id) {
-          if (id.endsWith("/core/runtime.ts"))
-            return "export const editorController = globalThis.__gfxutlOcclusionSettingsController;";
-        },
+        load(id) {},
       },
     ],
   });
+  const { EditorProvider } = await settingsServer.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const renderEditor = (children) => render(React.createElement(EditorProvider, { controller }, children));
   try {
     const { SettingsPanel } = await settingsServer.ssrLoadModule("/components/settings-panel.tsx");
-    await render(React.createElement(SettingsPanel));
+    await renderEditor(React.createElement(SettingsPanel));
     const toggle = window.document.querySelector('input[aria-label="オクルージョンカリングを有効化"]');
     assert.equal(toggle.checked, false);
     assert.match(window.document.getElementById(toggle.getAttribute("aria-describedby")).textContent, /マスターカメラ/);
@@ -709,9 +692,8 @@ test("the settings tab applies occlusion to render requests and persists it with
     assert.equal(controller.getSnapshot().background.scene.renderer.occlusionCulling, false);
     assert.equal(renders.at(-1)[4].renderer.occlusionCulling, false);
   } finally {
-    await render(null);
+    await renderEditor(null);
     await settingsServer.close();
-    delete globalThis.__gfxutlOcclusionSettingsController;
   }
 });
 
@@ -721,7 +703,6 @@ test("portrait panes switch on media drags without remounting and retain desktop
   controller.togglePlayback = () => {
     playbackToggles++;
   };
-  globalThis.__gfxutlCompositeTestController = controller;
   const { createServer } = await import("vite");
   const panels = new Map([
     ["timeline", "TimelinePanel"],
@@ -740,8 +721,6 @@ test("portrait panes switch on media drags without remounting and retain desktop
         name: "mobile-pane-runtime",
         enforce: "pre",
         load(id) {
-          if (id.endsWith("/core/runtime.ts"))
-            return "export const editorController = globalThis.__gfxutlCompositeTestController;";
           for (const [pane, name] of panels) {
             if (id.endsWith(`/components/${pane}-panel.tsx`))
               return `import { createElement } from "react";
@@ -757,10 +736,12 @@ test("portrait panes switch on media drags without remounting and retain desktop
     // Invalidate Happy DOM's computed style cache after viewport changes.
     window.document.body.setAttribute("data-test-viewport", `${width}x${height}`);
   };
+  const { EditorProvider } = await mobileServer.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const renderEditor = (children) => render(React.createElement(EditorProvider, { controller }, children));
   try {
     setViewport(390, 844);
     const { CompositePanel } = await mobileServer.ssrLoadModule("/components/composite-panel.tsx");
-    await render(
+    await renderEditor(
       React.createElement(
         React.Fragment,
         null,
@@ -864,11 +845,10 @@ test("portrait panes switch on media drags without remounting and retain desktop
     assert.equal(style(content("media")).display, "block");
     assert.equal(drafts.get("media").value, "recording settings");
   } finally {
-    await render(null);
+    await renderEditor(null);
     window.happyDOM.setViewport(originalViewport);
     window.document.body.removeAttribute("data-test-viewport");
     await mobileServer.close();
-    delete globalThis.__gfxutlCompositeTestController;
   }
 });
 
@@ -894,7 +874,6 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
     selectedClipIds: [clips[0].id],
     timelineVerticalZoom: 1,
   };
-  globalThis.__gfxutlTimelineTestController = controller;
   const { createServer } = await import("vite");
   const timelineServer = await createServer({
     configFile: false,
@@ -907,16 +886,15 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
       {
         name: "timeline-test-runtime",
         enforce: "pre",
-        load(id) {
-          if (id.endsWith("/core/runtime.ts"))
-            return "export const editorController = globalThis.__gfxutlTimelineTestController;";
-        },
+        load(id) {},
       },
     ],
   });
+  const { EditorProvider } = await timelineServer.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const renderEditor = (children) => render(React.createElement(EditorProvider, { controller }, children));
   try {
     const { TimelinePanel } = await timelineServer.ssrLoadModule("/components/timeline-panel.tsx");
-    await render(React.createElement(TimelinePanel));
+    await renderEditor(React.createElement(TimelinePanel));
     const touchDown = new window.PointerEvent("pointerdown", {
       pointerType: "touch",
       button: 0,
@@ -944,9 +922,8 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
         .every((clip) => clip.groupId === clips[0].id),
     );
   } finally {
-    await render(null);
+    await renderEditor(null);
     await timelineServer.close();
-    delete globalThis.__gfxutlTimelineTestController;
   }
 });
 
@@ -1166,7 +1143,7 @@ test("Spectrum v3 color pickers show an opaque editor and publish only the lates
 test("3D text color updates reuse materials without recompiling shaders", async () => {
   const { createGfxTextDocument } = await server.ssrLoadModule("/core/interface/gfxtext-document.ts");
   const { createGfxTextPreviewMaterial, updateGfxTextPreviewMaterial } = await server.ssrLoadModule(
-    "/core/engine/gfxtext-preview-material.ts",
+    "/components/gfxtext/preview-material.ts",
   );
   const document = createGfxTextDocument();
   const material = createGfxTextPreviewMaterial(document);
@@ -1423,7 +1400,6 @@ test("Space toggles playback after focusing other panels without activating thei
   controller.togglePlayback = () => {
     toggles++;
   };
-  globalThis.__gfxutlKeyboardTestController = controller;
   const { createServer } = await import("vite");
   const panels = new Map([
     ["media-panel", "MediaPanel"],
@@ -1446,8 +1422,6 @@ test("Space toggles playback after focusing other panels without activating thei
         name: "keyboard-test-runtime",
         enforce: "pre",
         load(id) {
-          if (id.endsWith("/core/runtime.ts"))
-            return "export const editorController = globalThis.__gfxutlKeyboardTestController;";
           for (const [file, name] of panels) {
             if (id.endsWith(`/components/${file}.tsx`)) return `export function ${name}() { return null; }`;
           }
@@ -1455,10 +1429,12 @@ test("Space toggles playback after focusing other panels without activating thei
       },
     ],
   });
+  const { EditorProvider } = await keyboardServer.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const renderEditor = (children) => render(React.createElement(EditorProvider, { controller }, children));
   try {
     const { App } = await keyboardServer.ssrLoadModule("/App.tsx");
     const { Tab, TabList, Toolbar, ToolbarButton } = await import("@fluentui/react-components");
-    await render(
+    await renderEditor(
       React.createElement(
         React.Fragment,
         null,
@@ -1526,9 +1502,8 @@ test("Space toggles playback after focusing other panels without activating thei
     assert.equal((await press(window.document.querySelector("#media-action"))).defaultPrevented, false);
     assert.equal(toggles, before);
   } finally {
-    await render(null);
+    await renderEditor(null);
     await keyboardServer.close();
-    delete globalThis.__gfxutlKeyboardTestController;
   }
 });
 
@@ -1863,7 +1838,6 @@ test("text caret picks use the text plane through transform bounds and transform
 test("preview double-click edits live text at the picked caret, cancels drafts and ignores stale or locked picks", async () => {
   const { controller, clip, messages } = await previewController();
   const { createServer } = await import("vite");
-  globalThis.__gfxutlPreviewTestController = controller;
   const previewServer = await createServer({
     configFile: false,
     cacheDir: join(cacheDir, "preview-panel"),
@@ -1875,13 +1849,12 @@ test("preview double-click edits live text at the picked caret, cancels drafts a
       {
         name: "preview-test-runtime",
         enforce: "pre",
-        load(id) {
-          if (id.endsWith("/core/runtime.ts"))
-            return "export const editorController = globalThis.__gfxutlPreviewTestController;";
-        },
+        load(id) {},
       },
     ],
   });
+  const { EditorProvider } = await previewServer.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const renderEditor = (children) => render(React.createElement(EditorProvider, { controller }, children));
   try {
     const { PreviewPanel } = await previewServer.ssrLoadModule("/components/preview-panel.tsx");
     const picks = [];
@@ -1889,7 +1862,7 @@ test("preview double-click edits live text at the picked caret, cancels drafts a
       picks.push([x, y]);
       return { clipId: clip.id, textBounds: { left: 0.4, top: 0.4, width: 0.2, height: 0.2 }, textCaretOffset: 3 };
     };
-    await render(React.createElement(PreviewPanel));
+    await renderEditor(React.createElement(PreviewPanel));
     const stage = window.document.querySelector(".preview-stage");
     stage.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 450);
     const doubleClick = () =>
@@ -1978,9 +1951,8 @@ test("preview double-click edits live text at the picked caret, cancels drafts a
     assert.equal(window.document.querySelector(".preview-text-input"), null);
     assert.equal(window.document.querySelector(".preview-text-edit-button"), null);
   } finally {
-    await render(null);
+    await renderEditor(null);
     await previewServer.close();
-    delete globalThis.__gfxutlPreviewTestController;
   }
 });
 
@@ -2300,8 +2272,8 @@ test("new project clears files, fonts, plugins, clipboard and history without re
   controller.runtimeFiles.set("old", file);
   engine.registerMediaFile("old", file, "video");
   controller.runtimeReadyAssetIds.add("old");
-  controller.registeredFonts.add("old-font");
-  controller.pluginDirectories.set("old-plugin", {});
+  controller.fonts.registeredFonts.add("old-font");
+  controller.plugins.pluginDirectories.set("old-plugin", {});
   controller.memoryClipboard = { clips: controller.state.clips };
   controller.update({ projectName: "Old project" });
   controller.createNewProject();
@@ -2309,8 +2281,8 @@ test("new project clears files, fonts, plugins, clipboard and history without re
   assert.equal(controller.runtimeFiles.size, 0);
   assert.equal(engine.mediaFiles.size, 0);
   assert.equal(controller.runtimeReadyAssetIds.size, 0);
-  assert.equal(controller.registeredFonts.size, 0);
-  assert.equal(controller.pluginDirectories.size, 0);
+  assert.equal(controller.fonts.registeredFonts.size, 0);
+  assert.equal(controller.plugins.pluginDirectories.size, 0);
   assert.equal(controller.memoryClipboard, null);
   assert.equal(controller.undoStack.length, 0);
   assert.equal(controller.redoStack.length, 0);
@@ -2395,11 +2367,11 @@ test("ordinary font previews obey the same byte and entry limits as variable pre
   try {
     for (let index = 0; index < 80; index++) {
       const id = `font-${index}`;
-      controller.fontEntries.set(id, { blob: async () => new Blob(["font"]) });
+      controller.fonts.fontEntries.set(id, { blob: async () => new Blob(["font"]) });
       await controller.loadFontPreview(id);
     }
     assert.equal(faces.size, 64);
-    assert.equal(controller.fontPreviewFaces.size, 64);
+    assert.equal(controller.fonts.fontPreviewFaces.size, 64);
     controller.createNewProject();
     assert.equal(faces.size, 0);
   } finally {
@@ -2442,4 +2414,68 @@ test("export registers future disk-backed files without opening preview decoders
   assert.equal(exports, 1);
   assert.equal(controller.state.exportStatus, "done");
   assert.ok(!messages.some((message) => message.type === "inspect-media"));
+});
+
+test("editor providers isolate subscriptions and selectors follow changed component props", async () => {
+  const { EditorProvider } = await server.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const { useEditor } = await server.ssrLoadModule("/core/interface/use-editor.ts");
+  const stores = ["first", "second"].map((name) => {
+    const listeners = new Set();
+    const snapshot = { values: [`${name}-a`, `${name}-b`] };
+    return {
+      listeners,
+      getSnapshot: () => snapshot,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+  });
+  function Selection({ index }) {
+    const { state } = useEditor((state) => state.values[index]);
+    return React.createElement("output", { id: "selected-value" }, state);
+  }
+  const show = (store, index) =>
+    render(React.createElement(EditorProvider, { controller: store }, React.createElement(Selection, { index })));
+  await show(stores[0], 0);
+  assert.equal(window.document.querySelector("#selected-value").textContent, "first-a");
+  await show(stores[0], 1);
+  assert.equal(window.document.querySelector("#selected-value").textContent, "first-b");
+  await show(stores[1], 1);
+  assert.equal(window.document.querySelector("#selected-value").textContent, "second-b");
+  assert.equal(stores[0].listeners.size, 0);
+  assert.equal(stores[1].listeners.size, 1);
+  await render(null);
+  assert.equal(stores[1].listeners.size, 0);
+});
+
+test("editor runtime construction has no startup I/O and disposal is idempotent", async () => {
+  const { createEditorRuntime } = await server.ssrLoadModule("/core/runtime.ts");
+  const originalFetch = globalThis.fetch;
+  let requests = 0,
+    workers = 0;
+  globalThis.fetch = () => {
+    requests++;
+    throw new Error("Unexpected startup fetch");
+  };
+  try {
+    const runtime = createEditorRuntime(() => {
+      workers++;
+      throw new Error("Unexpected startup Worker");
+    });
+    const second = createEditorRuntime(() => {
+      workers++;
+      throw new Error("Unexpected startup Worker");
+    });
+    assert.notEqual(runtime.controller.getSnapshot(), second.controller.getSnapshot());
+    assert.equal(requests, 0);
+    assert.equal(workers, 0);
+    runtime.dispose();
+    runtime.dispose();
+    second.dispose();
+    assert.throws(() => runtime.start(), /disposed/);
+    assert.equal(workers, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

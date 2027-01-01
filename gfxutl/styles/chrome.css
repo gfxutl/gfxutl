@@ -1,0 +1,176 @@
+/* Application chrome */
+.title-bar {
+  z-index: 20;
+  inset: 0 0 auto 0;
+  height: var(--title-h);
+  border-width: 0 0 1px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 12px;
+  background: var(--panel-low);
+}
+.title-left,
+.title-actions {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 25px;
+  color: #f0f1f1;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+}
+.brand-mark svg {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+.menu-links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.menu-links button {
+  border: 0;
+  background: transparent;
+  color: #969a9e;
+  height: 30px;
+  padding: 0 9px;
+  font-size: 11px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.menu-links button:hover {
+  background: #222529;
+  color: #ddd;
+}
+.project-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #c5c7c9;
+}
+.project-title small {
+  color: var(--dim);
+  font-size: 9px;
+}
+.saved-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #61756d;
+}
+.title-actions {
+  gap: 2px;
+}
+.title-actions .divider {
+  margin: 0 5px;
+}
+.export-button {
+  margin-left: 7px;
+  background: #fff;
+  color: #111;
+  border-color: #fff;
+}
+.export-button:hover {
+  background: #e7e7e7;
+}
+.export-button svg:last-child {
+  width: 12px;
+}
+.version-badge {
+  margin-left: 7px;
+}
+.mobile-menu {
+  display: none;
+}
+
+.tool-rail {
+  z-index: 10;
+  top: var(--title-h);
+  bottom: var(--status-h);
+  left: 0;
+  width: var(--rail-w);
+  border-width: 0 1px 0 0;
+  background: var(--panel-low);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 9px;
+  gap: 5px;
+}
+.tool-rail .ui-button {
+  width: 33px;
+  height: 33px;
+  border-radius: 6px;
+}
+.tool-rail .ui-button.active {
+  background: #292929;
+  color: #fff;
+  box-shadow: inset 2px 0 #fff;
+}
+
+/* Dock splitters */
+.panel-resizer {
+  position: absolute;
+  z-index: 40;
+  touch-action: none;
+  outline: none;
+}
+.panel-resizer::before {
+  content: "";
+  position: absolute;
+  background: transparent;
+  transition:
+    background 0.14s,
+    box-shadow 0.14s;
+}
+.panel-resizer:hover::before,
+.panel-resizer:focus-visible::before,
+body.is-resizing .panel-resizer::before {
+  background: #fff;
+  box-shadow: 0 0 7px #ffffff66;
+}
+.resizer-leftPanelWidth,
+.resizer-rightPanelWidth {
+  top: var(--title-h);
+  bottom: calc(var(--status-h) + var(--timeline-h));
+  width: 9px;
+  cursor: col-resize;
+}
+.resizer-leftPanelWidth {
+  left: calc(var(--rail-w) + var(--left-w) - 4px);
+}
+.resizer-rightPanelWidth {
+  right: calc(var(--right-w) - 4px);
+}
+.resizer-leftPanelWidth::before,
+.resizer-rightPanelWidth::before {
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+}
+.resizer-timelineHeight {
+  left: var(--rail-w);
+  right: 0;
+  bottom: calc(var(--status-h) + var(--timeline-h) - 4px);
+  height: 9px;
+  cursor: row-resize;
+}
+.resizer-timelineHeight::before {
+  top: 4px;
+  left: 0;
+  right: 0;
+  height: 1px;
+}

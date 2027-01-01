@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import type { TimelineClip } from "../core/interface/types";
+import type { TimelineClip } from "../core/domain/editor-types";
 import type { PreviewScreenBounds, PreviewTextCaretLocation } from "../core/protocol/engine-protocol";
 import { useI18n } from "../core/i18n";
 
