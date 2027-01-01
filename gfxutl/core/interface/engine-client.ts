@@ -1,16 +1,19 @@
+import { retainRemoteFile } from "./s3-media-source";
+import { createExportDestination, type ExportDestination } from "./export-destination";
 import type { CameraHandleKind, CameraHandleTransform, EngineRequest, EngineResponse, ExportSettings, MediaFileSource, MediaReadGraph, PreviewPickResult, PreviewView, RenderClip, SceneObjectSpec, SceneSettings, SceneSettingsPatch, SvgAssetSpec, TimelinePatch, TimelineSnapshot } from "../protocol/engine-protocol";
 import type { RendererPluginBundle, RendererPluginInfo } from "../plugins/plugin-types";
 import type { FontVariationSettings } from "../fonts/font-variation";
 import { collectExportAssetIds } from "./export-resources";
 
 type MediaInfo = Extract<EngineResponse, { type: "media-info" }>;
-type ExportResult = { buffer: ArrayBuffer; mimeType: string; initBuffer?: ArrayBuffer };
-type RegisteredMediaFile = { file: File; initFile?: File; kind: "video" | "audio" | "image" | "model"; svg?: SvgAssetSpec };
+type ExportResult = { buffer: ArrayBuffer; mimeType: string; initBuffer?: ArrayBuffer; file?: Blob; initFile?: Blob };
+type RegisteredMediaFile = { file: File; initFile?: File; kind: "video" | "audio" | "image" | "model"; svg?: SvgAssetSpec; hasAudio?: boolean };
 type ExportWorkerSession = { requestId: string; worker: Worker; port: MessagePort; cancel: () => void };
 export type AudioPreviewChunk = { timestamp: number; duration: number; sampleRate: number; channels: ArrayBuffer[] };
 export type MediaThumbnail = { bitmap?: ImageBitmap; frame?: VideoFrame; peaks?: number[] };
 
 export class EngineClient {
+  private generation = 0;
   private worker: Worker | null = null;
   private port: MessagePort | null = null;
   private outbox: Array<{ message: Exclude<EngineRequest, { type: "init" }>; transfer: Transferable[] }> = [];
@@ -56,6 +59,10 @@ export class EngineClient {
 
   private receive = (event: MessageEvent<EngineResponse>) => {
     const message = event.data;
+    if (message.generation !== undefined && message.generation !== this.generation) {
+      if (message.type === "media-thumbnail") { message.bitmap?.close(); message.frame?.close(); }
+      return;
+    }
     if (message.type === "media-info") {
       const pending = this.pending.get(message.requestId);
       if (pending) window.clearTimeout(pending.timer);
@@ -125,8 +132,37 @@ export class EngineClient {
   };
 
   private post(message: Exclude<EngineRequest, { type: "init" }>, transfer: Transferable[] = []) {
+    message = { ...message, generation: this.generation };
     if (!this.port) { this.outbox.push({ message, transfer }); return; }
     this.port.postMessage(message, transfer);
+  }
+
+  resetProject() {
+    this.generation++;
+    this.cancelExport();
+    const error = new DOMException("Project changed", "AbortError");
+    for (const pending of this.pending.values()) { window.clearTimeout(pending.timer); pending.reject(error); }
+    for (const pending of this.pendingThumbnails.values()) { window.clearTimeout(pending.timer); pending.cleanupAbort?.(); pending.reject(error); }
+    for (const pending of this.pendingAudio.values()) pending.reject(error);
+    for (const pending of this.pendingExports.values()) pending.reject(error);
+    for (const pending of this.pendingPlugins.values()) pending.reject(error);
+    for (const item of this.pickQueue.splice(0)) for (const resolve of item.resolves) resolve({});
+    for (const resolve of this.pendingPicks.values()) resolve({});
+    for (const resolve of this.pendingCameraHandleDrags.values()) resolve(undefined);
+    this.pending.clear(); this.pendingThumbnails.clear(); this.pendingAudio.clear(); this.pendingExports.clear(); this.pendingPlugins.clear();
+    this.pendingPicks.clear(); this.pendingCameraHandleDrags.clear();
+    this.pickInFlight = false; this.renderInFlight = false;
+    this.pendingRender = null; this.pendingTimelinePatch = null; this.lastSceneSettings = null;
+    this.mediaGraphRevision = 0; this.mediaGraphSignature = "";
+    this.mediaFiles.clear(); this.mediaBufferLoads.clear(); this.requestedMediaAssets.clear();
+    this.exportFontBuffers.clear(); this.exportFontVariations.clear(); this.exportPlugins.clear(); this.exportGeometries.clear();
+    this.outbox.length = 0;
+    this.post({ type: "project-reset" });
+  }
+
+  releaseFonts(fontIds: string[]) {
+    for (const id of fontIds) { this.exportFontBuffers.delete(id); this.exportFontVariations.delete(id); }
+    if (fontIds.length) this.post({ type: "font-release", fontIds });
   }
 
   init(canvas: OffscreenCanvas, width: number, height: number, dpr: number) {
@@ -218,7 +254,7 @@ export class EngineClient {
       const timer = this.mediaRequestTimeout(requestId, reject);
       this.pending.set(requestId, { resolve, reject, timer });
       this.post({ type: "inspect-media", requestId, assetId, source: mediaFileSource(file), file, initFile });
-    });
+    }).then((info) => { const registration = this.mediaFiles.get(assetId); if (registration && registration.file === file) registration.hasAudio = info.hasAudio; return info; });
   }
 
   inspectImage(file: File, assetId: string, handle?: FileSystemFileHandle, svg?: SvgAssetSpec) {
@@ -247,8 +283,8 @@ export class EngineClient {
     this.post({ type: "release-media", assetId });
   }
 
-  registerMediaFile(assetId: string, file: File, kind: "video" | "audio" | "image" | "model", initFile?: File) {
-    this.mediaFiles.set(assetId, { file, initFile, kind });
+  registerMediaFile(assetId: string, file: File, kind: "video" | "audio" | "image" | "model", initFile?: File, hasAudio?: boolean) {
+    this.mediaFiles.set(assetId, { file, initFile, kind, hasAudio });
     if (this.requestedMediaAssets.has(assetId)) this.loadMediaBufferAsset(assetId);
   }
 
@@ -386,30 +422,44 @@ export class EngineClient {
     this.post({ type: "pick", requestId, ndcX: next.ndcX, ndcY: next.ndcY });
   }
 
-  exportVideo(settings: ExportSettings, duration: number, clips: RenderClip[], sceneSettings: SceneSettings, audioChannels: "stereo" | "mono") {
+  exportVideo(settings: ExportSettings, duration: number, clips: RenderClip[], sceneSettings: SceneSettings, audioChannels: "stereo" | "mono", destination?: { handle?: FileSystemFileHandle; initHandle?: FileSystemFileHandle }) {
     const requestId = crypto.randomUUID();
     this.activeExportRequestId = requestId;
-    return this.runVideoExportWorker(requestId, settings, duration, clips, sceneSettings, audioChannels);
+    return this.runVideoExportWorker(requestId, settings, duration, clips, sceneSettings, audioChannels, destination);
   }
 
   cancelExport() {
     const session = this.activeExportSession;
-    if (session && session.requestId === this.activeExportRequestId) session.cancel();
+    const requestId = this.activeExportRequestId;
+    this.activeExportRequestId = undefined;
+    if (session && session.requestId === requestId) session.cancel();
   }
 
-  private runVideoExportWorker(requestId: string, settings: ExportSettings, duration: number, clips: RenderClip[], sceneSettings: SceneSettings, audioChannels: "stereo" | "mono") {
+  private async runVideoExportWorker(requestId: string, settings: ExportSettings, duration: number, clips: RenderClip[], sceneSettings: SceneSettings, audioChannels: "stereo" | "mono", destination?: { handle?: FileSystemFileHandle; initHandle?: FileSystemFileHandle }) {
+    const exportGeneration = this.generation;
+    const mediaDestination = await createExportDestination(destination?.handle);
+    let initDestination: ExportDestination | undefined;
+    try {
+      if (settings.format === "cmaf") initDestination = await createExportDestination(destination?.initHandle);
+      if (exportGeneration !== this.generation || this.activeExportRequestId !== requestId) throw new DOMException("Export canceled", "AbortError");
+    } catch (error) { await mediaDestination.abort(); await initDestination?.abort(); throw error; }
     const assetIds = collectExportAssetIds(clips, sceneSettings, this.exportGeometries.values());
-    const mediaRegistrations = assetIds.flatMap((assetId) => {
+    const mediaRegistrations: Array<{ assetId: string; registration: RegisteredMediaFile }> = [];
+    for (const assetId of assetIds) {
       const registration = this.mediaFiles.get(assetId);
-      return registration ? [{ assetId, registration }] : [];
-    });
-    const mediaBufferMaxBytes = Math.max(128 * 1024 * 1024, mediaRegistrations.reduce((total, entry) => total + entry.registration.file.size, 0));
+      if (!registration) { await mediaDestination.abort(); await initDestination?.abort(); throw new Error(`書き出し素材 ${assetId} がありません`); }
+      mediaRegistrations.push({ assetId, registration });
+    }
+    const releaseFiles = mediaRegistrations.map(({ registration }) => retainRemoteFile(registration.file));
+    const mediaBufferMaxBytes = 128 * 1024 * 1024;
     return new Promise<ExportResult>((resolve, reject) => {
       let worker: Worker;
       try {
         worker = this.workerFactory();
       } catch (error) {
         if (this.activeExportRequestId === requestId) this.activeExportRequestId = undefined;
+        for (const release of releaseFiles) release();
+        void mediaDestination.abort(); void initDestination?.abort();
         reject(error instanceof Error ? error : new Error(String(error)));
         return;
       }
@@ -424,18 +474,23 @@ export class EngineClient {
         if (this.activeExportRequestId === requestId) this.activeExportRequestId = undefined;
         port.close();
         worker.terminate();
+        for (const release of releaseFiles) release();
       };
-      const succeed = (result: ExportResult) => {
+      const succeed = async (result: ExportResult) => {
         if (settled) return;
         settled = true;
         cleanup();
-        resolve(result);
+        try {
+          const file = await mediaDestination.finish(result.mimeType);
+          const initFile = await initDestination?.finish("video/mp4");
+          resolve({ ...result, file, initFile });
+        } catch (error) { await mediaDestination.abort(); await initDestination?.abort(); reject(error); }
       };
       const fail = (error: Error) => {
         if (settled) return;
         settled = true;
         cleanup();
-        reject(error);
+        void Promise.allSettled([mediaDestination.abort(), initDestination?.abort()]).then(() => reject(error));
       };
       session.cancel = () => fail(new DOMException("Export canceled", "AbortError"));
       const start = () => {
@@ -443,8 +498,7 @@ export class EngineClient {
         started = true;
         try {
           for (const { assetId, registration } of mediaRegistrations) {
-            const type = registration.kind === "image" ? "inspect-image" : registration.kind === "model" ? "inspect-model" : "inspect-media";
-            port.postMessage({ type, requestId: crypto.randomUUID(), assetId, source: mediaFileSource(registration.file), file: registration.file, ...(type === "inspect-media" ? { initFile: registration.initFile } : {}), ...(type === "inspect-image" ? { svg: registration.svg } : {}) } satisfies EngineRequest);
+            port.postMessage({ type: "export-media-register", assetId, kind: registration.kind, source: mediaFileSource(registration.file), file: registration.file, initFile: registration.initFile, svg: registration.svg, hasAudio: registration.hasAudio } satisfies EngineRequest);
           }
           for (const [fontId, retainedBuffer] of this.exportFontBuffers) {
             const buffer = retainedBuffer.slice(0);
@@ -462,7 +516,13 @@ export class EngineClient {
       };
       port.onmessage = (event: MessageEvent<EngineResponse>) => {
         const message = event.data;
-        if (message.type === "ready") start();
+        if (message.type === "export-write") {
+          const target = message.target === "init" ? initDestination : mediaDestination;
+          void (target ? target.write(message.data, message.position) : Promise.reject(new Error("出力先がありません"))).then(() => {
+            if (!settled) port.postMessage({ type: "export-write-ack", sequence: message.sequence } satisfies EngineRequest);
+          }, (error) => fail(error instanceof Error ? error : new Error(String(error))));
+        }
+        else if (message.type === "ready") start();
         else if (message.type === "export-progress" && message.requestId === requestId) this.onMessage(message);
         else if (message.type === "export-complete" && message.requestId === requestId) succeed(message);
         else if (message.type === "export-canceled" && message.requestId === requestId) fail(new DOMException("Export canceled", "AbortError"));

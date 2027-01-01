@@ -50,6 +50,7 @@ type ExplorerNode = {
   file?: File;
   loadFile?: () => Promise<File>;
   loadChildren?: () => Promise<ExplorerNode[]>;
+  source?: S3MediaSource;
   children?: ExplorerNode[];
   expanded?: boolean;
   loading?: boolean;
@@ -259,6 +260,11 @@ export function MediaPanel() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    const source = root?.source;
+    return () => { controller.clearExplorerFiles(); source?.dispose(); };
+  }, [root?.id, controller]);
+
   const openLocalDirectory = async () => {
     setDirectoryError(null);
     try {
@@ -286,6 +292,7 @@ export function MediaPanel() {
     setDirectoryError(null);
     const source = new S3MediaSource(settings);
     const nextRoot = createS3RootNode(source);
+    nextRoot.source = source;
     nextRoot.loading = true;
     const children = await readExplorerDirectory(nextRoot);
     nextRoot.children = children;

@@ -151,6 +151,8 @@ export interface CacheState {
 }
 
 export interface MediaBufferStatus {
+  totalEstimatedBytes?: number; totalBudgetBytes?: number; renderTargetBytes?: number;
+  cpuBytes?: number; gpuBytes?: number; sourceBytes?: number; overBudgetBytes?: number;
   usedBytes: number;
   maxBytes: number;
   entries: number;

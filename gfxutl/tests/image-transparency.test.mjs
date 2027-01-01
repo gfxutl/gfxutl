@@ -16,7 +16,7 @@ before(async () => {
   cacheDir = await mkdtemp(join(tmpdir(), "gfxutl-image-alpha-test-"));
   server = await createServer({ configFile: false, cacheDir, server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error" });
   const bindings = { THREE, ...tsl, textureNode: tsl.texture, imageSurfaces, timelineRoots: new Map(), graphics: { scene }, mediaBuffer: { instantiateSync: (_asset, _key, create) => create() } };
-  for (const name of ["effect-optimization", "effect-color-bindings", "clip-effect-nodes", "clip-mask-nodes", "filter-region-nodes", "visual-opacity"]) {
+  for (const name of ["owned-resources", "effect-optimization", "effect-color-bindings", "clip-effect-nodes", "clip-mask-nodes", "filter-region-nodes", "visual-opacity"]) {
     Object.assign(bindings, await server.ssrLoadModule(`/core/engine/${name}.ts`));
   }
   // Execute the worker's real surface and material lifecycle with Three.js
@@ -73,4 +73,16 @@ test("ordinary video textures retain opaque rendering at full opacity", () => {
     assert.equal(material.depthWrite, opacity === 100);
   }
   mesh.geometry.dispose(); material.dispose(); texture.dispose();
+});
+
+test("brightness edits update a scalar uniform without rebuilding the material graph", () => {
+  const current = clip(); current.effects = [{ id: "brightness", kind: "brightness", enabled: true, params: { amount: 10 } }];
+  const texture = new THREE.VideoFrameTexture();
+  const material = functions.createVisualMaterial(texture, current);
+  const surface = { mesh: new THREE.Mesh(new THREE.PlaneGeometry(), material), texture, aspect: 1, effectSignature: functions.visualEffectSignature(current) };
+  current.effects = [{ ...current.effects[0], params: { amount: 80 } }];
+  functions.refreshVisualMaterial(surface, current);
+  assert.equal(surface.mesh.material, material);
+  assert.equal(material.userData.gfxEffectColors.scalars.get("brightness:amount").node.value, 80);
+  surface.mesh.geometry.dispose(); material.dispose(); texture.dispose();
 });

@@ -92,7 +92,10 @@ function fixture({ duration = 2.2, fps = 60, decodeFailure = false, encodeFailur
     THREE: { WebGPURenderer: Renderer, PerspectiveCamera: class {}, SRGBColorSpace: "srgb", MathUtils: { clamp: (v, min, max) => Math.max(min, Math.min(max, v)) } },
     SequentialSampleCursor, videoSurfaces, mediaRuntimes: new Map([[clip.assetId, runtime]]), reportedVideoClips: new Set(), canceledExports,
     OffscreenCanvas: class { constructor() { canvas = this; } },
-    BufferTarget: class {}, Output, CanvasSource, Quality, WebMOutputFormat: class {},
+    exportVideoTime: 0, fullResolutionImages: false, exportAssetSignature: "", exportWriteBridge: undefined,
+    async prepareExportAssets() {}, setEffectResolutionLimit() {}, createExportTarget: () => ({}),
+    exportMediaFiles: new Map(),
+    Output, CanvasSource, Quality, WebMOutputFormat: class {},
     AudioSampleSource: class { constructor(options) { audioConfig = options; } },
     async encodeExportAudio() {
       if (audioMode === "reject") throw new Error("audio failed");

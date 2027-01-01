@@ -1,3 +1,4 @@
+import { ByteLru } from "../core/byte-lru";
 import { TimelineTransport } from "./timeline-transport";
 import {
   Cube16Regular,
@@ -26,7 +27,7 @@ const TIMELINE_THUMBNAIL_WIDTH = 72;
 const TIMELINE_THUMBNAIL_RASTER_WIDTH = 144;
 const TIMELINE_THUMBNAIL_CACHE_LIMIT = 160;
 const TIMELINE_THUMBNAIL_CONCURRENCY = 2;
-const timelineThumbnailCache = new Map<string, HTMLCanvasElement>();
+const timelineThumbnailCache = new ByteLru<string, HTMLCanvasElement>(16 * 1024 * 1024, TIMELINE_THUMBNAIL_CACHE_LIMIT);
 interface PendingTimelineThumbnail {
   promise: Promise<HTMLCanvasElement>;
   controller: AbortController;
@@ -100,6 +101,11 @@ export function TimelinePanel() {
     zoom: value.zoom,
   }), shallowEqual);
   const { t } = useI18n();
+  useEffect(() => {
+    const reset = () => { for (const pending of pendingTimelineThumbnails.values()) pending.controller.abort(); pendingTimelineThumbnails.clear(); timelineThumbnailCache.clear(); };
+    window.addEventListener("gfxutl:project-reset", reset);
+    return () => { window.removeEventListener("gfxutl:project-reset", reset); reset(); };
+  }, []);
   const pxPerSecond = BASE_PX_PER_SECOND * state.zoom;
   const panelRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1027,8 +1033,6 @@ function getTimelineThumbnailCanvas(controller: typeof import("../core/interface
   const key = `${assetId}:${assetRevision}:${time.toFixed(6)}:${width}x${height}`;
   const cached = timelineThumbnailCache.get(key);
   if (cached) {
-    timelineThumbnailCache.delete(key);
-    timelineThumbnailCache.set(key, cached);
     return Promise.resolve(cached);
   }
 
@@ -1063,8 +1067,7 @@ function getTimelineThumbnailCanvas(controller: typeof import("../core/interface
         raster.close();
       }
       if (requestController.signal.aborted) throw new DOMException("Thumbnail canceled", "AbortError");
-      timelineThumbnailCache.set(key, canvas);
-      while (timelineThumbnailCache.size > TIMELINE_THUMBNAIL_CACHE_LIMIT) timelineThumbnailCache.delete(timelineThumbnailCache.keys().next().value!);
+      timelineThumbnailCache.set(key, canvas, canvas.width * canvas.height * 4);
       return canvas;
     }).finally(() => {
       entry.settled = true;

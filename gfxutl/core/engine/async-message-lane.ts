@@ -24,6 +24,11 @@ export class AsyncMessageLane<T> {
     return false;
   }
 
+  cancelAll(cancel: (message: T) => void) {
+    this.pending.length = 0;
+    for (const message of this.activeItems) cancel(message);
+  }
+
   private drain() {
     while (this.active < this.concurrency && this.pending.length) {
       const message = this.pending.shift()!;

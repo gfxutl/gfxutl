@@ -1568,3 +1568,102 @@ test("preview tabs keep fixed positions, equal label metrics, and a separate clo
   assert.equal(closed, 1);
   assert.equal(camera.getAttribute("aria-selected"), "true");
 });
+
+test("history retains changed fields, shares immutable data, and preserves Undo/Redo", async () => {
+  const { controller } = await previewController();
+  const background = controller.state.background;
+  const clips = controller.state.clips;
+  const originalName = controller.state.projectName;
+  controller.update({ projectName: "Memory audit" });
+  assert.deepEqual(Object.keys(controller.undoStack[0]), ["projectName"]);
+  assert.equal(controller.historySnapshot().clips, clips);
+  assert.equal(controller.historySnapshot().background, background);
+  controller.undo(); assert.equal(controller.state.projectName, originalName);
+  controller.redo(); assert.equal(controller.state.projectName, "Memory audit");
+  assert.equal(controller.state.background, background);
+  // A single oversized edit cannot create an unbounded history entry.
+  controller.state = { ...controller.state, clips: [{ ...clips[0], text: "x".repeat(17 * 1024 * 1024) }] };
+  controller.lastHistorySignature = "";
+  controller.update({ clips: [] });
+  assert.equal(controller.undoStack.length, 0);
+  assert.equal(controller.state.canUndo, false);
+});
+
+test("new project clears files, fonts, plugins, clipboard and history without replacing the canvas connection", async () => {
+  const { controller, messages } = await previewController();
+  const engine = controller.engine;
+  const file = new File(["media"], "media.mp4");
+  controller.runtimeFiles.set("old", file); engine.registerMediaFile("old", file, "video");
+  controller.runtimeReadyAssetIds.add("old"); controller.registeredFonts.add("old-font");
+  controller.pluginDirectories.set("old-plugin", {}); controller.memoryClipboard = { clips: controller.state.clips };
+  controller.update({ projectName: "Old project" });
+  controller.createNewProject();
+  assert.equal(controller.engine, engine);
+  assert.equal(controller.runtimeFiles.size, 0); assert.equal(engine.mediaFiles.size, 0);
+  assert.equal(controller.runtimeReadyAssetIds.size, 0); assert.equal(controller.registeredFonts.size, 0);
+  assert.equal(controller.pluginDirectories.size, 0); assert.equal(controller.memoryClipboard, null);
+  assert.equal(controller.undoStack.length, 0); assert.equal(controller.redoStack.length, 0);
+  assert.equal(controller.state.canUndo, false); assert.equal(controller.state.canRedo, false);
+  assert.ok(messages.some(message => message.type === "project-reset"));
+});
+
+test("a file-handle read started in the old project cannot register into the new one", async () => {
+  const { controller, messages } = await previewController();
+  let finishRead;
+  controller.state = { ...controller.state, assets: [{ id: "old", kind: "video", name: "old.mp4", handle: { getFile: () => new Promise(resolve => { finishRead = resolve; }) } }] };
+  const pending = controller.ensureAssetRuntime("old");
+  controller.createNewProject(); finishRead(new File(["x"], "old.mp4"));
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(controller.runtimeFiles.size, 0);
+  assert.ok(!messages.some(message => message.type === "inspect-media"));
+});
+
+test("engine reset rejects pending requests and closes stale thumbnail results", async () => {
+  const { EngineClient } = await server.ssrLoadModule("/core/interface/engine-client.ts");
+  const received = [];
+  const client = new EngineClient(() => { throw new Error("No worker in this test"); }, message => received.push(message));
+  const pending = client.inspectMedia(new File(["x"], "a.mp4"), "a");
+  client.resetProject(); await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(client.pending.size, 0); assert.equal(client.mediaFiles.size, 0);
+  let closed = 0;
+  client.receive({ data: { type: "media-thumbnail", generation: 0, requestId: "old", bitmap: { close() { closed++; } } } });
+  assert.equal(closed, 1); assert.equal(received.length, 0);
+  assert.equal(client.outbox[0].message.type, "project-reset");
+});
+
+test("ordinary font previews obey the same byte and entry limits as variable previews", async () => {
+  const { controller } = await previewController();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "FontFace");
+  const fontsDescriptor = Object.getOwnPropertyDescriptor(document, "fonts");
+  const faces = new Set();
+  Object.defineProperty(document, "fonts", { configurable: true, value: faces });
+  Object.defineProperty(globalThis, "FontFace", { configurable: true, value: class { async load() { return this; } } });
+  try {
+    for (let index = 0; index < 80; index++) {
+      const id = `font-${index}`; controller.fontEntries.set(id, { blob: async () => new Blob(["font"]) });
+      await controller.loadFontPreview(id);
+    }
+    assert.equal(faces.size, 64); assert.equal(controller.fontPreviewFaces.size, 64);
+    controller.createNewProject(); assert.equal(faces.size, 0);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "FontFace", descriptor); else delete globalThis.FontFace;
+    if (fontsDescriptor) Object.defineProperty(document, "fonts", fontsDescriptor); else delete document.fonts;
+  }
+});
+
+test("export registers future disk-backed files without opening preview decoders", async () => {
+  const { controller, messages } = await previewController();
+  const file = new File(["video"], "future.mp4");
+  controller.state = { ...controller.state,
+    clips: [{ id: "future-clip", assetId: "future", kind: "video", start: 20, duration: 5, offset: 0, name: "Future", y: 0 }],
+    assets: [{ id: "future", kind: "video", name: file.name, hasAudio: false, handle: { async getFile() { return file; } } }],
+  };
+  let exports = 0;
+  controller.engine.exportVideo = async () => {
+    exports++; assert.equal(controller.engine.mediaFiles.get("future").file, file);
+    return { buffer: new ArrayBuffer(0), mimeType: "video/mp4" };
+  };
+  await controller.exportVideo();
+  assert.equal(exports, 1); assert.equal(controller.state.exportStatus, "done");
+  assert.ok(!messages.some(message => message.type === "inspect-media"));
+});

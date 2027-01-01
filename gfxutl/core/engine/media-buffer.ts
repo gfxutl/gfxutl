@@ -1,3 +1,4 @@
+import { estimateMediaResource, MEDIA_READ_CACHE_BYTES } from "./resource-memory";
 import { BlobSource } from "mediabunny";
 import type { MediaFileSource, MediaReadGraph, SourceIoProfile } from "../protocol/engine-protocol";
 
@@ -23,8 +24,18 @@ interface MediaBufferInstance {
   dispose: (value: unknown) => void;
 }
 
+function mediaBufferEntryMemory(entry: MediaBufferEntry) {
+  const memory = { cpuBytes: 0, gpuBytes: 0 };
+  const seen = new Set<object>();
+  for (const instance of entry.instances.values()) {
+    const size = estimateMediaResource(instance.value, entry.source.size, seen);
+    memory.cpuBytes += size.cpuBytes; memory.gpuBytes += size.gpuBytes;
+  }
+  return memory;
+}
 function mediaBufferEntrySize(entry: MediaBufferEntry) {
-  return entry.source.size + (entry.initFile?.size ?? 0);
+  const size = mediaBufferEntryMemory(entry);
+  return size.cpuBytes + size.gpuBytes;
 }
 
 export interface BufferedMediaSource {
@@ -38,6 +49,10 @@ export interface BufferedMediaSource {
 
 export interface MediaBufferState {
   usedBytes: number;
+  cpuBytes: number;
+  gpuBytes: number;
+  sourceBytes: number;
+  overBudgetBytes: number;
   maxBytes: number;
   instanceCount: number;
   residentAssetIds: string[];
@@ -82,12 +97,14 @@ export class MediaBuffer {
     const skipped: string[] = [];
     let available = this.maxBytes;
     for (const node of this.prioritizedNodes()) {
-      if (node.size <= 0 || (!node.active && (node.size > this.maxBytes || node.size > available))) {
+      const entry = this.entries.get(node.assetId);
+      const cost = entry ? mediaBufferEntrySize(entry) : Math.min(Math.max(1, node.size), 8 * 1024 * 1024);
+      if (!node.active && cost > available) {
         skipped.push(node.assetId);
         continue;
       }
       selected.push(node.assetId);
-      available = Math.max(0, available - node.size);
+      available = Math.max(0, available - cost);
     }
     const selectedSet = new Set(selected);
     for (const assetId of selectedSet) {
@@ -117,7 +134,7 @@ export class MediaBuffer {
 
   async load(assetId: string, source: MediaFileSource, file: File, initFile?: File) {
     if (!Number.isSafeInteger(source.size) || source.size < 0) throw new Error(`${source.name}: ファイルサイズが不正です`);
-    this.ensureCapacity(source.size + (initFile?.size ?? 0), assetId);
+    this.ensureCapacity(0, assetId);
     const existing = this.entries.get(assetId);
     const unchanged = existing?.source.size === source.size
       && existing.source.lastModified === source.lastModified
@@ -148,12 +165,12 @@ export class MediaBuffer {
     const entry = this.entries.get(assetId);
     if (!entry) throw new Error(`メディアバッファに ${assetId} がありません`);
     entry.touched = ++this.clock;
-    const mediaSource = new BlobSource(entry.file);
+    const mediaSource = new BlobSource(entry.file, { maxCacheSize: MEDIA_READ_CACHE_BYTES });
     return {
       source: entry.source,
       blob: entry.file,
       mediaSource,
-      initMediaSource: entry.initFile ? new BlobSource(entry.initFile) : undefined,
+      initMediaSource: entry.initFile ? new BlobSource(entry.initFile, { maxCacheSize: MEDIA_READ_CACHE_BYTES }) : undefined,
       profile: entry.profile,
       readAll: async () => new Uint8Array(await entry.file.arrayBuffer()),
     };
@@ -213,6 +230,14 @@ export class MediaBuffer {
     return true;
   }
 
+  clear() {
+    this.graph = { revision: 0, roots: [], nodes: [], edges: [] };
+    this.requestedAssetIds = []; this.skippedAssetIds = [];
+    let failure: unknown;
+    for (const id of [...this.entries.keys()]) { try { this.evict(id); } catch (error) { failure ??= error; } }
+    if (failure) throw failure;
+  }
+
   release(assetId: string) {
     this.evict(assetId);
     this.requestedAssetIds = this.requestedAssetIds.filter((id) => id !== assetId);
@@ -247,7 +272,13 @@ export class MediaBuffer {
   }
 
   state(): MediaBufferState {
+    let cpuBytes = 0, gpuBytes = 0, sourceBytes = 0;
+    for (const entry of this.entries.values()) {
+      const size = mediaBufferEntryMemory(entry);
+      cpuBytes += size.cpuBytes; gpuBytes += size.gpuBytes; sourceBytes += entry.source.size + (entry.initFile?.size ?? 0);
+    }
     return {
+      cpuBytes, gpuBytes, sourceBytes, overBudgetBytes: Math.max(0, cpuBytes + gpuBytes - this.maxBytes),
       usedBytes: this.usedBytes,
       maxBytes: this.maxBytes,
       instanceCount: [...this.entries.values()].reduce((total, entry) => total + entry.instances.size, 0),
@@ -281,9 +312,10 @@ export class MediaBuffer {
   private ensureCapacity(size: number, protectedAssetId: string) {
     if (this.residentAssetIds.has(protectedAssetId)) return;
     const priorities = new Map(this.prioritizedNodes().map((node, index) => [node.assetId, index]));
+    const activeIds = new Set(this.graph.nodes.filter((node) => node.active).map((node) => node.assetId));
     const candidates = [...this.residentAssetIds]
       .map((assetId) => [assetId, this.entries.get(assetId)] as const)
-      .filter((entry): entry is readonly [string, MediaBufferEntry] => Boolean(entry[1]))
+      .filter((entry): entry is readonly [string, MediaBufferEntry] => Boolean(entry[1]) && entry[0] !== protectedAssetId && !activeIds.has(entry[0]))
       .sort((left, right) => (priorities.get(right[0]) ?? Number.MAX_SAFE_INTEGER) - (priorities.get(left[0]) ?? Number.MAX_SAFE_INTEGER)
         || left[1].touched - right[1].touched);
     while (this.usedBytes + size > this.maxBytes && candidates.length) this.evictInstances(candidates.shift()![0]);
@@ -303,8 +335,11 @@ export class MediaBuffer {
     if (!this.residentAssetIds.delete(assetId) && !entry.instances.size) return;
     this.notifyEviction(assetId, entry);
     entry.evictionPending = false;
-    this.disposeInstances(entry);
-    entry.evictionNotified = false;
+    try { this.disposeInstances(entry); }
+    finally {
+      if (this.entries.get(assetId) === entry) this.entries.delete(assetId);
+      entry.evictionNotified = false;
+    }
   }
 
   private notifyEviction(assetId: string, entry: MediaBufferEntry) {
@@ -316,8 +351,11 @@ export class MediaBuffer {
   }
 
   private disposeInstances(entry: MediaBufferEntry) {
-    for (const instance of [...entry.instances.values()].reverse()) instance.dispose(instance.value);
+    const instances = [...entry.instances.values()].reverse();
     entry.instances.clear();
+    let failure: unknown;
+    for (const instance of instances) { try { instance.dispose(instance.value); } catch (error) { failure ??= error; } }
+    if (failure) throw failure;
   }
 
   private evict(assetId: string) {

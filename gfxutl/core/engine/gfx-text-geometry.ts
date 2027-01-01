@@ -175,6 +175,11 @@ export function registerGfxTextFontVariation(fontId: string, sourceFontId: strin
   localFonts.set(fontId, new OpenTypeGlyphSource(fontId, font, normalizeFontVariations(variations)));
 }
 
+export function releaseGfxTextFonts(fontIds?: string[]) {
+  for (const id of fontIds ?? [...localFonts.keys()]) { localFonts.delete(id); registeredOpenTypeFonts.delete(id); }
+  derivedVariationFonts.clear();
+}
+
 export function getGfxTextFontCacheInfo(fontId?: string) {
   const font = fontId ? localFonts.get(fontId) : defaultFont;
   return { fontId: font?.id, cachedGlyphs: font?.cacheSize() ?? 0 };

@@ -1,3 +1,4 @@
+import { ByteLru } from "../byte-lru";
 import type { FontFaceInfo } from "../interface/types";
 
 const GOOGLE_FONTS_CDN_ROOT = "https://cdn.jsdelivr.net/gh/google/fonts@main/";
@@ -8,7 +9,11 @@ type GoogleFontsCatalogPayload = {
 };
 
 let catalogLoad: Promise<FontFaceInfo[]> | undefined;
+let fontDataGeneration = 0;
 const fontLoads = new Map<string, Promise<Blob>>();
+const fontData = new ByteLru<string, Blob>(32 * 1024 * 1024, 64);
+
+export function clearGoogleFontData() { fontDataGeneration++; fontData.clear(); fontLoads.clear(); }
 
 export function loadGoogleFontCatalog() {
   if (catalogLoad) return catalogLoad;
@@ -27,14 +32,18 @@ export function loadGoogleFontCatalog() {
 export function loadGoogleFontData(catalogPath: string, family?: string) {
   const normalizedPath = normalizeGoogleFontsPath(catalogPath);
   if (!normalizedPath?.toLowerCase().endsWith(".ttf")) return Promise.reject(new Error("Invalid Google Fonts path"));
+  const data = fontData.get(normalizedPath);
+  if (data) return Promise.resolve(data);
   const cached = fontLoads.get(normalizedPath);
   if (cached) return cached;
+  const generation = fontDataGeneration;
   const pending = resolvePreferredFontPath(normalizedPath, family)
     .then(fetchGoogleFontBlob)
+    .then((blob) => { if (generation === fontDataGeneration) fontData.set(normalizedPath, blob, blob.size); return blob; })
     .catch((error) => {
-      fontLoads.delete(normalizedPath);
+      if (generation === fontDataGeneration) fontLoads.delete(normalizedPath);
       throw error;
-    });
+    }).finally(() => { if (generation === fontDataGeneration) fontLoads.delete(normalizedPath); });
   fontLoads.set(normalizedPath, pending);
   return pending;
 }

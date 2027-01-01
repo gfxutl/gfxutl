@@ -1,5 +1,9 @@
+import { collectExportAssetIds } from "./export-resources";
+import { ByteLru } from "../byte-lru";
+import { retainRemoteFile } from "./s3-media-source";
 import type { AudioProcessingSpec, CameraHandleKind, CameraSettings, ClipEffect, ClipEffectKind, ClipKeyframe, ClipMask, ClipPropertyActionKind, ContextMenuState, EditorLayout, EditorSettings, EditorState, EngineResponse, ExportSettings, FontFaceInfo, GeometryKind, KeyframeProperty, MediaAsset, RenderClip, SceneKeyframe, SceneObjectSpec, SceneSettings, TimelineClip } from "./types";
 import { applicableClipActionKinds, resetPatchForClipAction, resolveClipPropertyActions, resolveColorGrading } from "./clip-actions";
+import { estimateRetainedBytes } from "./history-memory";
 import { EngineClient } from "./engine-client";
 import { VirtualTimeline } from "./virtual-timeline";
 import { assignTimelineGroups, expandGroupToValidBoundary, hasGroupBoundaryCrossing, MIN_GROUP_HEIGHT, placeTimelineClip, timelineGroupDescendants } from "./timeline-groups";
@@ -18,7 +22,7 @@ import type { RendererPluginPackage } from "../plugins/plugin-types";
 import { translateCurrent as t } from "../i18n";
 import { clipTransitionGain } from "./sequencer-state";
 import { convertLocalFontWithFacetype, facetypeCharacterSet, readFontVariationAxes } from "../fonts/facetype";
-import { loadGoogleFontCatalog, loadGoogleFontData } from "../fonts/google-fonts";
+import { loadGoogleFontCatalog, loadGoogleFontData, clearGoogleFontData } from "../fonts/google-fonts";
 import { fontVariationCss, fontVariationId, fontVariationKey, normalizeFontVariations, type FontVariationAxis, type FontVariationSettings } from "../fonts/font-variation";
 import { AUDIO_WAVEFORM_VERSION } from "./audio-waveform";
 import { orderedTimelineFilters, orderedVisualClips } from "./timeline-draw-order";
@@ -171,13 +175,17 @@ interface PreviewAudioVoice {
   nodes: AudioNode[];
 }
 
-type HistorySnapshot = Pick<EditorState, "projectName" | "fps" | "duration" | "snapEnabled" | "background" | "assets" | "clips" | "markers" | "loopPlayback" | "settings" | "exportSettings">;
+type ProjectHistoryState = Pick<EditorState, "projectName" | "fps" | "duration" | "snapEnabled" | "background" | "assets" | "clips" | "markers" | "loopPlayback" | "settings" | "exportSettings">;
+
+type HistorySnapshot = Partial<ProjectHistoryState>;
+const HISTORY_MAX_BYTES = 32 * 1024 * 1024;
 
 const HISTORY_KEYS = new Set<keyof EditorState>(["projectName", "fps", "duration", "snapEnabled", "background", "assets", "clips", "markers", "loopPlayback", "settings", "exportSettings"]);
 const PERSISTED_KEYS = new Set<keyof EditorState>([...HISTORY_KEYS, "fonts", "plugins"]);
 
 export class EditorController {
   private state = initialState;
+  private projectGeneration = 0;
   private listeners = new Set<Listener>();
   private textCaretListeners = new Set<(location: PreviewTextCaretLocation) => void>();
   private engine: EngineClient;
@@ -209,9 +217,12 @@ export class EditorController {
   private googleFontCatalogLoad?: Promise<void>;
   private registeredFonts = new Set<string>();
   private fontPreviewLoads = new Map<string, Promise<string | undefined>>();
+  private fontPreviewBytes = new Map<string, number>();
   private fontPreviewFaces = new Map<string, FontFace>();
+  private facetypeFonts = new ByteLru<string, FontData>(16 * MiB, 64);
   private facetypeFontLoads = new Map<string, Promise<FontData | undefined>>();
   private fontVariationAxisLoads = new Map<string, Promise<FontVariationAxis[]>>();
+  private fontRegistrationScheduled = false;
   private fontVariationUpdates = new Map<string, number>();
   private registeredFontVariations = new Map<string, string>();
   private memoryClipboard: ClipboardPayload | null = null;
@@ -220,6 +231,7 @@ export class EditorController {
   private audioPreviewToken = 0;
   private activeAudioSignature = "";
   private explorerFiles = new Map<string, { file?: File; handle?: FileSystemFileHandle; loadFile?: () => Promise<File> }>();
+  private remoteFileReleases = new Map<string, () => void>();
   private runtimeFiles = new Map<string, File>();
   private runtimeInitFiles = new Map<string, File>();
   private runtimeAssetLoads = new Map<string, Promise<void>>();
@@ -275,6 +287,10 @@ export class EditorController {
       nextState.backgroundSelected = true;
     }
     this.state = nextState;
+    if (patch.clips && !this.fontRegistrationScheduled) {
+      this.fontRegistrationScheduled = true;
+      queueMicrotask(() => { this.fontRegistrationScheduled = false; void this.registerTimelineFonts(); });
+    }
     this.listeners.forEach((listener) => listener());
   }
 
@@ -285,19 +301,19 @@ export class EditorController {
     this.historySuspended = historySuspended;
   }
 
-  private historySnapshot(state = this.state): HistorySnapshot {
+  private historySnapshot(state = this.state): ProjectHistoryState {
     return {
       projectName: state.projectName,
       fps: state.fps,
       duration: state.duration,
       snapEnabled: state.snapEnabled,
-      background: structuredClone(state.background),
-      assets: state.assets.map((asset) => ({ ...asset })),
-      clips: structuredClone(state.clips),
-      markers: structuredClone(state.markers),
+      background: state.background,
+      assets: state.assets,
+      clips: state.clips,
+      markers: state.markers,
       loopPlayback: state.loopPlayback,
-      settings: structuredClone(state.settings),
-      exportSettings: structuredClone(state.exportSettings),
+      settings: state.settings,
+      exportSettings: state.exportSettings,
     };
   }
 
@@ -307,18 +323,33 @@ export class EditorController {
     if (!keys.length) return;
     const signature = keys.join("|");
     const now = performance.now();
-    if (signature !== this.lastHistorySignature || now - this.lastHistoryAt > 350) {
-      this.undoStack.push(this.historySnapshot());
-      if (this.undoStack.length > 100) this.undoStack.shift();
-    }
     this.redoStack.length = 0;
+    if (signature !== this.lastHistorySignature || now - this.lastHistoryAt > 350) {
+      this.undoStack.push(this.historyDelta(keys));
+      if (this.undoStack.length > 100) this.undoStack.shift();
+      this.trimHistory();
+    }
     this.lastHistorySignature = signature;
     this.lastHistoryAt = now;
-    patch.canUndo = true;
+    patch.canUndo = this.undoStack.length > 0;
     patch.canRedo = false;
   }
 
-  private restoreHistory(snapshot: HistorySnapshot, canUndo: boolean, canRedo: boolean) {
+  private historyDelta(keys: string[]): HistorySnapshot {
+    const snapshot = this.historySnapshot();
+    return Object.fromEntries(keys.map((key) => [key, snapshot[key as keyof ProjectHistoryState]]));
+  }
+
+  private trimHistory() {
+    while (this.undoStack.length + this.redoStack.length > 1 && estimateRetainedBytes([...this.undoStack, ...this.redoStack]) > HISTORY_MAX_BYTES) {
+      if (this.undoStack.length) this.undoStack.shift(); else this.redoStack.shift();
+    }
+    // An individual edit can exceed the budget; retain no unbounded history entry.
+    if (estimateRetainedBytes([...this.undoStack, ...this.redoStack]) > HISTORY_MAX_BYTES) { this.undoStack.length = 0; this.redoStack.length = 0; }
+  }
+
+  private restoreHistory(delta: HistorySnapshot, canUndo: boolean, canRedo: boolean) {
+    const snapshot = { ...this.historySnapshot(), ...delta };
     const duration = sequenceEnd(snapshot.clips, snapshot.fps, snapshot.duration);
     const exportSettings = alignExportRangeToSequence(snapshot.exportSettings, duration);
     const selectedClipIds = this.state.selectedClipIds.filter((id) => snapshot.clips.some((clip) => clip.id === id));
@@ -347,6 +378,7 @@ export class EditorController {
     this.engine.clearCache();
     this.schedulePersistence();
     this.renderPreview(false);
+    void this.registerTimelineFonts();
     if (this.state.playing) this.syncAudioPlayback(true, true);
     this.listeners.forEach((listener) => listener());
   }
@@ -354,16 +386,18 @@ export class EditorController {
   undo = () => {
     const snapshot = this.undoStack.pop();
     if (!snapshot) return;
-    this.redoStack.push(this.historySnapshot());
-    this.restoreHistory(snapshot, this.undoStack.length > 0, true);
+    this.redoStack.push(this.historyDelta(Object.keys(snapshot)));
+    this.trimHistory();
+    this.restoreHistory(snapshot, this.undoStack.length > 0, this.redoStack.length > 0);
     this.lastHistorySignature = "";
   };
 
   redo = () => {
     const snapshot = this.redoStack.pop();
     if (!snapshot) return;
-    this.undoStack.push(this.historySnapshot());
-    this.restoreHistory(snapshot, true, this.redoStack.length > 0);
+    this.undoStack.push(this.historyDelta(Object.keys(snapshot)));
+    this.trimHistory();
+    this.restoreHistory(snapshot, this.undoStack.length > 0, this.redoStack.length > 0);
     this.lastHistorySignature = "";
   };
 
@@ -526,7 +560,16 @@ export class EditorController {
           ?? this.state.assets.find((item) => item.name === asset.name && item.size === asset.size);
         return connected ? { ...asset, handle: connected.handle, initHandle: connected.initHandle, fileStatus: connected.fileStatus } : { ...asset, fileStatus: "missing" as const };
       });
+      const files = assets.flatMap((asset) => {
+        const connected = this.state.assets.find((item) => item.sourcePath && item.sourcePath === asset.sourcePath)
+          ?? this.state.assets.find((item) => item.name === asset.name && item.size === asset.size);
+        const file = connected && this.runtimeFiles.get(connected.id);
+        return file ? [{ id: asset.id, file, initFile: this.runtimeInitFiles.get(connected!.id), release: retainRemoteFile(file) }] : [];
+      });
+      this.resetProjectRuntime();
+      this.historySuspended = true;
       this.update({
+        playing: false, canUndo: false, canRedo: false, exportStatus: "idle", exportProgress: 0,
         projectName: project.name,
         fps: project.fps,
         duration: project.duration,
@@ -551,6 +594,8 @@ export class EditorController {
         projectDirty: false,
       });
       this.renderClipSource = null;
+      this.historySuspended = false;
+      for (const entry of files) { this.registerAvailableFile(entry.id, entry.file, entry.initFile); entry.release(); }
       this.engine.configurePreviewCache(project.settings.ramPreviewEnabled, project.settings.ramPreviewMaxBytes);
       this.engine.clearCache();
       this.renderPreview(true);
@@ -570,9 +615,35 @@ export class EditorController {
     this.createNewProject();
   };
 
+  private resetProjectRuntime() {
+    this.projectGeneration++;
+    this.stopAudioPreview();
+    window.cancelAnimationFrame(this.frame); this.frame = 0;
+    window.clearTimeout(this.persistenceTimer); window.clearTimeout(this.previewCacheTimer); window.clearTimeout(this.previewMetricTimer);
+    this.pendingPreviewFrames = 0; this.pendingCachedFrames = 0; this.previewCacheDirty = false;
+    for (const operation of this.pluginLoads.values()) operation.abort();
+    this.pluginLoads.clear(); this.pluginDirectories.clear();
+    this.engine.resetProject();
+    for (const release of this.remoteFileReleases.values()) release(); this.remoteFileReleases.clear();
+    this.runtimeFiles.clear(); this.runtimeInitFiles.clear(); this.runtimeReadyAssetIds.clear(); this.runtimeAssetLoads.clear(); this.persistedHandleSignatures.clear();
+    this.registeredFonts.clear(); this.registeredFontVariations.clear(); this.fontVariationUpdates.clear();
+    for (const face of this.fontPreviewFaces.values()) document.fonts.delete(face);
+    this.fontPreviewFaces.clear(); this.fontPreviewBytes.clear(); this.fontPreviewLoads.clear(); clearGoogleFontData(); this.facetypeFontLoads.clear(); this.facetypeFonts.clear(); this.fontVariationAxisLoads.clear();
+    for (const source of this.explorerFiles.values()) if (source.handle || source.loadFile) source.file = undefined;
+    this.undoStack.length = 0; this.redoStack.length = 0; this.lastHistorySignature = "";
+    this.memoryClipboard = null; this.previewTextDraft = undefined; this.previewTextCaretClipId = undefined;
+    this.virtualTimeline = new VirtualTimeline(); this.mediaReadPlanner = new MediaReadPlanner();
+    this.renderClipSource = null; this.renderClipCache = []; this.renderNodeCache = new WeakMap();
+    this.mediaPlanClipSource = null; this.mediaPlanAssetSource = null; this.mediaPlanTimeBucket = -1;
+    window.dispatchEvent(new Event("gfxutl:project-reset"));
+  }
+
   private createNewProject() {
+    this.resetProjectRuntime();
     this.projectFileHandle = undefined;
+    this.historySuspended = true;
     this.update({
+      canUndo: false, canRedo: false, exportStatus: "idle", exportProgress: 0,
       projectName: "Untitled Project",
       fps: 30,
       duration: DEFAULT_SEQUENCE_DURATION,
@@ -596,6 +667,7 @@ export class EditorController {
       plugins: [],
       projectDirty: false,
     });
+    this.historySuspended = false;
     this.stopAudioPreview();
     this.engine.clearCache();
     this.renderClipSource = null;
@@ -628,6 +700,7 @@ export class EditorController {
   };
 
   private async restoreAssetFile(assetId: string, requestPermission: boolean) {
+    const generation = this.projectGeneration;
     const asset = this.state.assets.find((item) => item.id === assetId);
     if (!asset?.handle) return false;
     try {
@@ -641,6 +714,7 @@ export class EditorController {
       }
       const file = await asset.handle.getFile();
       const initFile = await asset.initHandle?.getFile();
+      if (generation !== this.projectGeneration) return false;
       this.registerAvailableFile(asset.id, file, initFile);
       const changed = asset.size !== file.size || asset.lastModified !== file.lastModified || Boolean(initFile);
       const info: Partial<MediaAsset> = { size: file.size, lastModified: file.lastModified };
@@ -665,6 +739,7 @@ export class EditorController {
   };
 
   relinkAsset = async (assetId: string) => {
+    const generation = this.projectGeneration;
     const asset = this.state.assets.find((item) => item.id === assetId);
     if (!asset) return;
     try {
@@ -684,6 +759,7 @@ export class EditorController {
           initFile = await initHandle.getFile();
         } else initFile = await this.openWithInput(".mp4,video/mp4");
       }
+      if (generation !== this.projectGeneration) return;
       const pendingWithInit: MediaAsset = { ...pending, initHandle };
       this.update({ assets: this.state.assets.map((item) => item.id === assetId ? pendingWithInit : item) });
       const info = await this.registerRuntimeFile(pendingWithInit, file, initFile);
@@ -703,45 +779,51 @@ export class EditorController {
   };
 
   private async registerRuntimeFile(asset: MediaAsset, file: File, initFile?: File) {
+    const generation = this.projectGeneration;
     this.registerAvailableFile(asset.id, file, initFile);
     this.runtimeReadyAssetIds.delete(asset.id);
     const svg = asset.kind === "image" && isSvgImageFile(file)
       ? await import("./svg-image").then((module) => module.parseSvgImageFile(file))
       : undefined;
+    if (generation !== this.projectGeneration) throw new DOMException("Project changed", "AbortError");
     const info = asset.kind === "image"
       ? await this.engine.inspectImage(file, asset.id, asset.handle, svg)
       : asset.kind === "model"
         ? await this.engine.inspectModel(file, asset.id, asset.handle)
         : await this.engine.inspectMedia(file, asset.id, asset.handle, initFile);
+    if (generation !== this.projectGeneration) throw new DOMException("Project changed", "AbortError");
     this.runtimeReadyAssetIds.add(asset.id);
     return info;
   }
 
   private registerAvailableFile(assetId: string, file: File, initFile?: File) {
+    if (this.runtimeFiles.get(assetId) !== file) { this.remoteFileReleases.get(assetId)?.(); this.remoteFileReleases.set(assetId, retainRemoteFile(file)); }
     this.runtimeFiles.set(assetId, file);
     if (initFile) this.runtimeInitFiles.set(assetId, initFile);
     else this.runtimeInitFiles.delete(assetId);
     const kind = this.state.assets.find((asset) => asset.id === assetId)?.kind;
-    if (kind && !(kind === "image" && isSvgImageFile(file))) this.engine.registerMediaFile(assetId, file, kind, initFile);
+    if (kind && !(kind === "image" && isSvgImageFile(file))) this.engine.registerMediaFile(assetId, file, kind, initFile, this.state.assets.find((asset) => asset.id === assetId)?.hasAudio);
   }
 
   private ensureAssetRuntime(assetId: string) {
     if (this.runtimeReadyAssetIds.has(assetId)) return Promise.resolve();
     const pending = this.runtimeAssetLoads.get(assetId);
     if (pending) return pending;
+    const generation = this.projectGeneration;
     const request = (async () => {
       const asset = this.state.assets.find((item) => item.id === assetId);
       if (!asset) throw new Error("Media asset is unavailable");
       const file = this.runtimeFiles.get(assetId) ?? await asset.handle?.getFile();
       if (!file) throw new Error("Media file access is unavailable");
       const initFile = this.runtimeInitFiles.get(assetId) ?? await asset.initHandle?.getFile();
+      if (generation !== this.projectGeneration) throw new DOMException("Project changed", "AbortError");
       const info = await this.registerRuntimeFile(asset, file, initFile);
       this.updateRuntime({
         assets: this.state.assets.map((item) => item.id === assetId
           ? { ...item, ...info, size: file.size, lastModified: file.lastModified, fileStatus: "ready" }
           : item),
       });
-    })().finally(() => this.runtimeAssetLoads.delete(assetId));
+    })().finally(() => { if (generation === this.projectGeneration) this.runtimeAssetLoads.delete(assetId); });
     this.runtimeAssetLoads.set(assetId, request);
     return request;
   }
@@ -918,7 +1000,11 @@ export class EditorController {
     } else if (message.type === "cache") {
       this.update({ cache: { ...this.state.cache, usedBytes: message.usedBytes, maxBytes: message.maxBytes, entries: message.entries } });
     } else if (message.type === "media-buffer-state") {
+      const resident = new Set(message.residentAssetIds);
+      for (const id of this.runtimeReadyAssetIds) if (!resident.has(id)) this.runtimeReadyAssetIds.delete(id);
       this.update({ mediaBuffer: {
+        totalEstimatedBytes: message.totalEstimatedBytes, totalBudgetBytes: message.totalBudgetBytes, renderTargetBytes: message.renderTargetBytes,
+        cpuBytes: message.cpuBytes, gpuBytes: message.gpuBytes, sourceBytes: message.sourceBytes, overBudgetBytes: message.overBudgetBytes,
         usedBytes: message.usedBytes,
         maxBytes: message.maxBytes,
         entries: message.residentAssetIds.length,
@@ -1341,6 +1427,7 @@ export class EditorController {
     const referenced = new Set(this.state.clips.filter((clip) => clip.assetId === id).map((clip) => clip.id));
     if (referenced.size) this.removeClipIds(referenced);
     this.engine.releaseMedia(id);
+    this.remoteFileReleases.get(id)?.(); this.remoteFileReleases.delete(id);
     this.runtimeFiles.delete(id);
     this.runtimeInitFiles.delete(id);
     this.runtimeReadyAssetIds.delete(id);
@@ -1635,9 +1722,11 @@ export class EditorController {
   };
 
   getMediaThumbnail = async (assetId: string, time = 0, timeline?: { width: number; height: number }, signal?: AbortSignal) => {
+    const generation = this.projectGeneration;
     const cachedAsset = this.state.assets.find((item) => item.id === assetId);
     if (!timeline && cachedAsset?.kind === "audio" && cachedAsset.waveformVersion === AUDIO_WAVEFORM_VERSION && cachedAsset.waveformPeaks?.length) return { peaks: cachedAsset.waveformPeaks };
     await this.ensureAssetRuntime(assetId);
+    if (generation !== this.projectGeneration || signal?.aborted) throw new DOMException("Thumbnail canceled", "AbortError");
     const thumbnail = await this.engine.getMediaThumbnail(assetId, time, timeline, signal);
     if (thumbnail.peaks?.length) {
       const asset = this.state.assets.find((item) => item.id === assetId);
@@ -2347,9 +2436,10 @@ export class EditorController {
   };
 
   loadFontPreview = (fontId: string, variations?: FontVariationSettings) => {
+    const generation = this.projectGeneration;
     const previewId = fontVariationId(fontId, variations);
     const cached = this.fontPreviewLoads.get(previewId);
-    if (cached) return cached;
+    if (cached) { const face = this.fontPreviewFaces.get(previewId); if (face) { this.fontPreviewFaces.delete(previewId); this.fontPreviewFaces.set(previewId, face); } return cached; }
     const entry = this.fontEntries.get(fontId);
     if (!entry) return Promise.resolve(undefined);
     const family = `GfxUtl Preview ${previewId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
@@ -2359,15 +2449,18 @@ export class EditorController {
         const variationSettings = fontVariationCss(variations);
         const face = new FontFace(family, buffer, variationSettings ? { variationSettings } : undefined);
         await face.load();
+        if (generation !== this.projectGeneration) return undefined;
         document.fonts.add(face);
-        if (variationSettings) {
+        this.fontPreviewBytes.set(previewId, buffer.byteLength);
+        {
           this.fontPreviewFaces.set(previewId, face);
-          if (this.fontPreviewFaces.size > 64) {
+          while (this.fontPreviewFaces.size > 64 || [...this.fontPreviewBytes.values()].reduce((a, b) => a + b, 0) > 16 * MiB) {
             const oldest = this.fontPreviewFaces.keys().next().value;
             if (oldest) {
               const staleFace = this.fontPreviewFaces.get(oldest);
               if (staleFace) document.fonts.delete(staleFace);
               this.fontPreviewFaces.delete(oldest);
+              this.fontPreviewBytes.delete(oldest);
               this.fontPreviewLoads.delete(oldest);
             }
           }
@@ -2375,7 +2468,7 @@ export class EditorController {
         return family;
       })
       .catch(() => {
-        this.fontPreviewLoads.delete(previewId);
+        if (generation === this.projectGeneration) this.fontPreviewLoads.delete(previewId);
         return undefined;
       });
     this.fontPreviewLoads.set(previewId, pending);
@@ -2383,24 +2476,25 @@ export class EditorController {
   };
 
   loadFacetypeFont = (fontId: string, characters: string, variations?: FontVariationSettings) => {
+    const generation = this.projectGeneration;
     const characterSet = facetypeCharacterSet(characters);
     const cacheKey = `${fontId}\u0000${fontVariationKey(variations)}\u0000${characterSet}`;
-    const cached = this.facetypeFontLoads.get(cacheKey);
-    if (cached) return cached;
+    const cached = this.facetypeFonts.get(cacheKey);
+    if (cached) return Promise.resolve(cached);
+    const loading = this.facetypeFontLoads.get(cacheKey);
+    if (loading) return loading;
     const entry = this.fontEntries.get(fontId);
     if (!entry) return Promise.resolve(undefined);
     const pending = entry.blob()
       .then((blob) => blob.arrayBuffer())
       .then((buffer) => convertLocalFontWithFacetype(buffer, characterSet, variations))
-      .catch(() => {
-        this.facetypeFontLoads.delete(cacheKey);
-        return undefined;
-      });
+      .then((font) => {
+        if (generation === this.projectGeneration) this.facetypeFonts.set(cacheKey, font, estimateRetainedBytes([font]));
+        return font;
+      })
+      .catch(() => undefined)
+      .finally(() => { if (this.facetypeFontLoads.get(cacheKey) === pending) this.facetypeFontLoads.delete(cacheKey); });
     this.facetypeFontLoads.set(cacheKey, pending);
-    if (this.facetypeFontLoads.size > 64) {
-      const oldest = this.facetypeFontLoads.keys().next().value;
-      if (oldest) this.facetypeFontLoads.delete(oldest);
-    }
     return pending;
   };
 
@@ -2752,6 +2846,7 @@ export class EditorController {
   };
 
   exportVideo = async () => {
+    const generation = this.projectGeneration;
     if (this.state.exportStatus === "exporting") return;
     const settings = this.state.exportSettings;
     const extension = settings.format === "cmaf" ? "m4s" : settings.format;
@@ -2778,25 +2873,30 @@ export class EditorController {
         }
       }
       this.update({ exportStatus: "exporting", exportProgress: 0 });
-      const result = await this.engine.exportVideo(settings, Math.max(1 / settings.fps, settings.endTime - settings.startTime), this.getRenderClips(), this.state.background.scene, this.state.settings.audioChannels);
-      const blob = new Blob([result.buffer], { type: result.mimeType });
-      const initBlob = result.initBuffer ? new Blob([result.initBuffer], { type: "video/mp4" }) : undefined;
-      if (handle) {
-        const writable = await handle.createWritable();
-        await writable.write(blob);
-        await writable.close();
-        if (initHandle && initBlob) {
-          const initWritable = await initHandle.createWritable();
-          await initWritable.write(initBlob);
-          await initWritable.close();
-        }
-      } else {
-        if (initBlob) downloadBlob(initBlob, initFilename);
-        downloadBlob(blob, filename);
+      // Register disk-backed Files without opening preview decoders for future clips.
+      const clips = this.getRenderClips();
+      const scene = this.state.background.scene;
+      for (const assetId of collectExportAssetIds(clips, scene)) {
+        if (this.runtimeFiles.has(assetId)) continue;
+        const asset = this.state.assets.find((item) => item.id === assetId);
+        const file = await asset?.handle?.getFile() ?? (asset?.sourcePath ? await this.loadExplorerFile(asset.sourcePath) : undefined);
+        if (generation !== this.projectGeneration) return;
+        if (!asset || !file || !this.state.assets.some((item) => item.id === assetId)) throw new Error(t("書き出しに必要な素材を再接続してください"));
+        const initFile = await asset.initHandle?.getFile();
+        if (generation !== this.projectGeneration) return;
+        if (asset.kind === "image" && isSvgImageFile(file)) await this.registerRuntimeFile(asset, file, initFile);
+        else this.registerAvailableFile(assetId, file, initFile);
       }
+      const result = await this.engine.exportVideo(settings, Math.max(1 / settings.fps, settings.endTime - settings.startTime), clips, scene, this.state.settings.audioChannels, { handle, initHandle });
+      if (generation !== this.projectGeneration) return;
+      const blob = result.file;
+      const initBlob = result.initFile;
+      if (initBlob) downloadBlob(initBlob, initFilename);
+      if (blob) downloadBlob(blob, filename);
       this.update({ exportStatus: "done", exportProgress: 1 });
       this.toast(t("{name} を書き出しました", { name: filename }));
     } catch (error) {
+      if (generation !== this.projectGeneration) return;
       if ((error as DOMException).name === "AbortError") { this.update({ exportStatus: "idle", exportProgress: 0 }); return; }
       this.update({ exportStatus: "error" });
       this.toast(error instanceof Error ? t("書き出し失敗: {message}", { message: error.message }) : t("書き出しに失敗しました"));
@@ -2809,11 +2909,13 @@ export class EditorController {
   };
 
   exportCurrentFrame = async () => {
+    const generation = this.projectGeneration;
     const filename = `${this.state.exportSettings.filename.trim() || "GfxUtl Frame"}-${Math.round(this.state.currentTime * this.state.fps).toString().padStart(6, "0")}.png`;
     try {
       let handle: FileSystemFileHandle | undefined;
       if (window.showSaveFilePicker) handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: "PNG Image", accept: { "image/png": [".png"] } }] });
       const result = await this.engine.exportStill(this.state.exportSettings.width, this.state.exportSettings.height, this.state.currentTime, this.getRenderClips(), this.state.background.scene);
+      if (generation !== this.projectGeneration) return;
       const blob = new Blob([result.buffer], { type: result.mimeType });
       if (handle) {
         const writable = await handle.createWritable();
@@ -2885,6 +2987,7 @@ export class EditorController {
   };
 
   importMediaFile = async (file: File, handle?: FileSystemFileHandle, sourcePath?: string, initFile?: File, initHandle?: FileSystemFileHandle) => {
+    const generation = this.projectGeneration;
     const kind = mediaKindForFile(file);
     if (!kind) {
       this.toast(t("{name} は対応していないファイルです", { name: file.name }));
@@ -2920,11 +3023,14 @@ export class EditorController {
       this.toast(t("{name} を読み込みました{extension}", { name: file.name, extension: extension ? ` · ${extension.toUpperCase()}` : "" }));
       return id;
     } catch (error) {
+      if (generation !== this.projectGeneration) return null;
       this.update({ assets: this.state.assets.map((item) => item.id === id ? { ...item, fileStatus: "missing" } : item) });
       this.toast(error instanceof Error ? `${file.name}: ${error.message}` : t("{name} を読み込めませんでした", { name: file.name }));
       return null;
     }
   };
+
+  clearExplorerFiles = () => this.explorerFiles.clear();
 
   stageExplorerFile = (sourcePath: string, file?: File, handle?: FileSystemFileHandle, loadFile?: () => Promise<File>) => {
     this.explorerFiles.set(sourcePath, { file, handle, loadFile });
@@ -2963,7 +3069,7 @@ export class EditorController {
     let file = source.file;
     if (!file && source.handle) file = await source.handle.getFile();
     if (!file && source.loadFile) file = await source.loadFile();
-    if (file && !source.file) source.file = file;
+    if (file && !source.file && !source.handle && !source.loadFile) source.file = file;
     return file;
   }
 
@@ -3071,10 +3177,12 @@ export class EditorController {
   }
 
   private async registerFontVariant(fontId: string, variations?: FontVariationSettings, requestedRuntimeId?: string) {
+    const generation = this.projectGeneration;
     const entry = this.fontEntries.get(fontId);
     if (!entry) return;
     if (!this.registeredFonts.has(fontId)) {
       const buffer = await (await entry.blob()).arrayBuffer();
+      if (generation !== this.projectGeneration) throw new DOMException("Project changed", "AbortError");
       this.engine.registerFont(fontId, buffer);
       this.registeredFonts.add(fontId);
     }
@@ -3087,6 +3195,8 @@ export class EditorController {
   }
 
   private async registerTimelineFonts() {
+    const generation = this.projectGeneration;
+    const clipSource = this.state.clips;
     const fonts = new Map(this.state.clips
       .filter((clip): clip is TimelineClip & { fontId: string } => Boolean(clip.fontId))
       .map((clip) => clip.textMode === "2d"
@@ -3102,6 +3212,11 @@ export class EditorController {
         // Catalog metadata can outlive lazily cached binary font data.
       }
     }));
+    if (generation !== this.projectGeneration || clipSource !== this.state.clips) return;
+    const protectedIds = new Set([...fonts.keys(), ...[...fonts.values()].map((font) => font.fontId)]);
+    const released = [...this.registeredFonts, ...this.registeredFontVariations.keys()].filter((id) => !protectedIds.has(id));
+    for (const id of released) { this.registeredFonts.delete(id); this.registeredFontVariations.delete(id); }
+    this.engine.releaseFonts(released);
     if (registered) this.renderPreview(true);
   }
 

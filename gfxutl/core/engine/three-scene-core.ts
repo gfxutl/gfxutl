@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import { float, normalLocal, positionLocal, sin, texture as textureNode, textureSize, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { ClipEffect, GeometrySpec, SceneMaterialSpec, SceneObjectSpec } from "../protocol/engine-protocol";
+import { OwnedResources } from "./owned-resources";
 import { createGeometry } from "./three-geometry-factory";
 import { loadBuiltInObjectClass } from "./built-in-objects/object-loader";
 import { createFilterRegionNodeCache } from "./filter-region-nodes";
@@ -12,6 +13,7 @@ import { EffectColorBindings, isShaderEffect, shaderEffectStructure } from "./ef
 
 class MaterialEffects {
   signature = "";
+  resources = new OwnedResources();
   color = uniform(new THREE.Color());
   outlineColor = uniform(new THREE.Color());
   effectColors = new EffectColorBindings();
@@ -409,6 +411,12 @@ function applyMaterialEffects(material: THREE.Material, spec: SceneMaterialSpec,
     activeMasks.map((mask) => mask.sourceAssetId ? resolveTexture?.(mask.sourceAssetId, "data")?.uuid : null),
   ]);
   if (state.signature === signature) return;
+  state.resources.dispose();
+  state.resources = new OwnedResources();
+  if (!material.userData.gfxEffectDisposer) {
+    material.addEventListener("dispose", () => state.resources.dispose());
+    material.userData.gfxEffectDisposer = true;
+  }
   state.signature = signature;
   state.effectColors = new EffectColorBindings();
   const filterMasks = createFilterRegionNodeCache();
@@ -435,7 +443,7 @@ function applyMaterialEffects(material: THREE.Material, spec: SceneMaterialSpec,
   };
   const sourceSize: any = nodeMaterial.map ? textureSize(textureNode(nodeMaterial.map)) : null;
   const texel = sourceSize ? vec2(float(1).div(sourceSize.x), float(1).div(sourceSize.y)) : vec2(1 / 1024);
-  let rgba: any = applyClipEffectNodes({ sample, effects, filterMasks, texel, resolveColor: state.effectColors.resolve });
+  let rgba: any = applyClipEffectNodes({ resources: state.resources, sample, effects, filterMasks, texel, resolveColor: state.effectColors.resolve, resolveScalar: state.effectColors.resolveScalar });
   rgba = applyClipMaskNodes(rgba, activeMasks, uv(), (assetId, coordinates) => {
     const maskTexture = resolveTexture?.(assetId, "data");
     if (!maskTexture) return undefined;

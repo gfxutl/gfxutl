@@ -31,7 +31,7 @@ export function StatusBar() {
           {state.rendererStats.calls} calls · {state.rendererStats.triangles.toLocaleString(locale)} tris · {state.rendererStats.frameMs.toFixed(1)} ms
         </span>
       </div>
-      <div className="media-buffer-meter" data-media-buffer-entries={state.mediaBuffer.entries} data-media-buffer-pending={state.mediaBuffer.pending}>
+      <div title={`推定CPU ${((state.mediaBuffer.cpuBytes ?? 0) / 1024 / 1024).toFixed(1)} MiB / GPU ${((state.mediaBuffer.gpuBytes ?? 0) / 1024 / 1024).toFixed(1)} MiB / Worker推定 ${((state.mediaBuffer.totalEstimatedBytes ?? 0) / 1024 / 1024).toFixed(1)} / ${((state.mediaBuffer.totalBudgetBytes ?? 0) / 1024 / 1024).toFixed(0)} MiB（ブラウザー・ドライバーの実測値ではありません）`} className="media-buffer-meter" data-media-buffer-entries={state.mediaBuffer.entries} data-media-buffer-pending={state.mediaBuffer.pending}>
         <Database />
         <span>{t("メディアバッファ")}</span>
         <div className="meter"><i style={{ width: `${mediaMax > 0 ? Math.min(100, mediaUsed / mediaMax * 100) : 0}%` }} /></div>

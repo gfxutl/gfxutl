@@ -521,7 +521,13 @@ export interface MediaReadGraph {
   edges: MediaReadGraphEdge[];
 }
 
-export type EngineRequest =
+export type EngineRequest = EngineRequestPayload & { generation?: number };
+
+type EngineRequestPayload =
+  | { type: "project-reset" }
+  | { type: "export-write-ack"; sequence: number; error?: string }
+  | { type: "export-media-register"; assetId: string; kind: "video" | "audio" | "image" | "model"; source: MediaFileSource; file: File; initFile?: File; svg?: SvgAssetSpec; hasAudio?: boolean }
+  | { type: "font-release"; fontIds: string[] }
   | { type: "init"; canvas: OffscreenCanvas; port: MessagePort; width: number; height: number; dpr: number; previewCache?: { enabled: boolean; maxBytes: number }; mediaBufferMaxBytes?: number }
   | { type: "attach-canvas"; canvas: OffscreenCanvas; width: number; height: number; dpr: number }
   | { type: "resize"; width: number; height: number; dpr: number }
@@ -556,7 +562,9 @@ export type EngineRequest =
   | { type: "preview-cache-settings"; enabled: boolean; maxBytes: number }
   | { type: "clear-cache" };
 
-export type EngineResponse =
+export type EngineResponse = EngineResponsePayload & { generation?: number };
+
+type EngineResponsePayload =
   | { type: "ready"; backend: "webgpu" | "webgl2"; mediaBunnyReady: boolean; cameraProjection: "orthographic" | "perspective" }
   | {
       type: "media-info";
@@ -572,6 +580,7 @@ export type EngineResponse =
     }
   | { type: "audio-preview-data"; requestId: string; chunks: Array<{ timestamp: number; duration: number; sampleRate: number; channels: ArrayBuffer[] }> }
   | { type: "media-thumbnail"; requestId: string; bitmap?: ImageBitmap; frame?: VideoFrame; peaks?: number[] }
+  | { type: "export-write"; requestId: string; sequence: number; target: "media" | "init"; data: Uint8Array<ArrayBuffer>; position: number }
   | { type: "export-progress"; requestId: string; progress: number }
   | { type: "export-complete"; requestId: string; buffer: ArrayBuffer; mimeType: string; initBuffer?: ArrayBuffer }
   | { type: "export-canceled"; requestId: string }
@@ -585,7 +594,7 @@ export type EngineResponse =
   | { type: "camera-handle-drag-result"; requestId: string; transform?: CameraHandleTransform }
   | { type: "plugin-state"; plugin: RendererPluginInfo; requestId?: string }
   | { type: "cache"; usedBytes: number; maxBytes: number; entries: number }
-  | { type: "media-buffer-state"; usedBytes: number; maxBytes: number; instanceCount: number; residentAssetIds: string[]; requestedAssetIds: string[]; skippedAssetIds: string[] }
+  | { type: "media-buffer-state"; totalEstimatedBytes?: number; totalBudgetBytes?: number; renderTargetBytes?: number; cpuBytes?: number; gpuBytes?: number; sourceBytes?: number; overBudgetBytes?: number; usedBytes: number; maxBytes: number; instanceCount: number; residentAssetIds: string[]; requestedAssetIds: string[]; skippedAssetIds: string[] }
   | {
       type: "render-complete";
       sequence: number;

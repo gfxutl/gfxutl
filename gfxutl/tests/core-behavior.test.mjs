@@ -6,7 +6,12 @@ import * as THREE from "three";
 
 async function importTypeScript(path) {
   const source = await readFile(new URL(path, import.meta.url), "utf8");
-  const outputText = stripTypeScriptTypes(source, { mode: "transform" });
+  let outputText = stripTypeScriptTypes(source, { mode: "transform" });
+  for (const match of [...outputText.matchAll(/from "(\.[^"]+)"/g)]) {
+    const dependency = new URL(`${match[1]}.ts`, new URL(path, import.meta.url));
+    const compiled = stripTypeScriptTypes(await readFile(dependency, "utf8"), { mode: "transform" });
+    outputText = outputText.replace(match[0], `from "data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}"`);
+  }
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
 

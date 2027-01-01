@@ -2,7 +2,7 @@ import * as THREE from "three/webgpu";
 import type { GeometrySpec } from "../protocol/engine-protocol";
 import type { FontVariationSettings } from "../fonts/font-variation";
 import { fontVariationCss, fontVariationWeight } from "../fonts/font-variation";
-import { registerGfxTextFont, registerGfxTextFontVariation } from "./gfx-text-geometry";
+import { registerGfxTextFont, registerGfxTextFontVariation, releaseGfxTextFonts } from "./gfx-text-geometry";
 import { loadBuiltInObjectClass } from "./built-in-objects/object-loader";
 
 export { GFX_TEXT_ATTRIBUTES, GfxTextGeometry, getGfxTextFontCacheInfo } from "./gfx-text-geometry";
@@ -42,6 +42,16 @@ export async function registerLocalFontVariation(fontId: string, sourceFontId: s
     }).load();
     installFontFace(fontId, face);
   }
+}
+
+export function releaseLocalFonts(fontIds?: string[]) {
+  const fonts = (globalThis as typeof globalThis & { fonts?: FontFaceSet }).fonts;
+  for (const id of fontIds ?? [...localFontFaces.keys(), ...localFontBuffers.keys()]) {
+    const face = localFontFaces.get(id);
+    if (face) fonts?.delete(face);
+    localFontFaces.delete(id); localFontBuffers.delete(id);
+  }
+  releaseGfxTextFonts(fontIds);
 }
 
 /** Dynamically imports the matching object ESM and creates its geometry. */
