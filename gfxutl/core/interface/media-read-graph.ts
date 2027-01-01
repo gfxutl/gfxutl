@@ -1,7 +1,10 @@
 import type { MediaReadGraph, MediaReadGraphEdge, MediaReadGraphNode } from "../protocol/engine-protocol";
 import type { MediaAsset, TimelineClip } from "./types";
 
-const enum NodeColor { Black, Red }
+const enum NodeColor {
+  Black,
+  Red,
+}
 
 interface TimelinePiece {
   key: string;
@@ -24,7 +27,10 @@ class PieceNode {
   subtreeMaxEnd: number;
   subtreeCount: number;
 
-  constructor(readonly piece: TimelinePiece | null, public color: NodeColor) {
+  constructor(
+    readonly piece: TimelinePiece | null,
+    public color: NodeColor,
+  ) {
     this.parent = this;
     this.left = this;
     this.right = this;
@@ -85,7 +91,10 @@ class TimelinePieceTree {
     const stack: PieceNode[] = [];
     let node = this.root;
     while (stack.length || node !== this.sentinel) {
-      while (node !== this.sentinel) { stack.push(node); node = node.left; }
+      while (node !== this.sentinel) {
+        stack.push(node);
+        node = node.left;
+      }
       node = stack.pop()!;
       result.push(node);
       node = node.right;
@@ -94,21 +103,30 @@ class TimelinePieceTree {
   }
 
   validate() {
-    if (this.root !== this.sentinel && this.root.color !== NodeColor.Black) throw new Error("Piece Tree root must be black");
-    const walk = (node: PieceNode, lower?: TimelinePiece, upper?: TimelinePiece): { blackHeight: number; maxEnd: number; count: number } => {
+    if (this.root !== this.sentinel && this.root.color !== NodeColor.Black)
+      throw new Error("Piece Tree root must be black");
+    const walk = (
+      node: PieceNode,
+      lower?: TimelinePiece,
+      upper?: TimelinePiece,
+    ): { blackHeight: number; maxEnd: number; count: number } => {
       if (node === this.sentinel) return { blackHeight: 1, maxEnd: -Infinity, count: 0 };
       const piece = node.piece!;
       if (lower && comparePieces(piece, lower) <= 0) throw new Error("Piece Tree ordering is invalid");
       if (upper && comparePieces(piece, upper) >= 0) throw new Error("Piece Tree ordering is invalid");
-      if (node.left !== this.sentinel && node.left.parent !== node) throw new Error("Piece Tree left parent is invalid");
-      if (node.right !== this.sentinel && node.right.parent !== node) throw new Error("Piece Tree right parent is invalid");
-      if (node.color === NodeColor.Red && (node.left.color === NodeColor.Red || node.right.color === NodeColor.Red)) throw new Error("Adjacent red Piece Tree nodes");
+      if (node.left !== this.sentinel && node.left.parent !== node)
+        throw new Error("Piece Tree left parent is invalid");
+      if (node.right !== this.sentinel && node.right.parent !== node)
+        throw new Error("Piece Tree right parent is invalid");
+      if (node.color === NodeColor.Red && (node.left.color === NodeColor.Red || node.right.color === NodeColor.Red))
+        throw new Error("Adjacent red Piece Tree nodes");
       const left = walk(node.left, lower, piece);
       const right = walk(node.right, piece, upper);
       if (left.blackHeight !== right.blackHeight) throw new Error("Piece Tree black height is invalid");
       const maxEnd = Math.max(piece.end, left.maxEnd, right.maxEnd);
       const count = 1 + left.count + right.count;
-      if (node.subtreeMaxEnd !== maxEnd || node.subtreeCount !== count) throw new Error("Piece Tree aggregate is invalid");
+      if (node.subtreeMaxEnd !== maxEnd || node.subtreeCount !== count)
+        throw new Error("Piece Tree aggregate is invalid");
       return { blackHeight: left.blackHeight + Number(node.color === NodeColor.Black), maxEnd, count };
     };
     walk(this.root);
@@ -127,7 +145,10 @@ class TimelinePieceTree {
           grandparent.color = NodeColor.Red;
           node = grandparent;
         } else {
-          if (node === parent.right) { node = parent; this.rotateLeft(node); }
+          if (node === parent.right) {
+            node = parent;
+            this.rotateLeft(node);
+          }
           node.parent.color = NodeColor.Black;
           node.parent.parent.color = NodeColor.Red;
           this.rotateRight(node.parent.parent);
@@ -140,7 +161,10 @@ class TimelinePieceTree {
           grandparent.color = NodeColor.Red;
           node = grandparent;
         } else {
-          if (node === parent.left) { node = parent; this.rotateRight(node); }
+          if (node === parent.left) {
+            node = parent;
+            this.rotateRight(node);
+          }
           node.parent.color = NodeColor.Black;
           node.parent.parent.color = NodeColor.Red;
           this.rotateLeft(node.parent.parent);
@@ -186,7 +210,10 @@ class TimelinePieceTree {
   }
 
   private recomputeToRoot(node: PieceNode) {
-    while (node !== this.sentinel) { this.recompute(node); node = node.parent; }
+    while (node !== this.sentinel) {
+      this.recompute(node);
+      node = node.parent;
+    }
   }
 }
 
@@ -206,7 +233,11 @@ export class MediaReadPlanner {
   private history = new Map<string, ReadHistory>();
   private epoch = 0;
 
-  build(clips: readonly TimelineClip[], assets: readonly MediaAsset[], playhead: number): Omit<MediaReadGraph, "revision"> {
+  build(
+    clips: readonly TimelineClip[],
+    assets: readonly MediaAsset[],
+    playhead: number,
+  ): Omit<MediaReadGraph, "revision"> {
     if (clips !== this.clipSource || assets !== this.assetSource) this.rebuild(clips, assets);
     const activeNodes = this.tree.activeAt(playhead);
     const activeKeys = new Set(activeNodes.map((node) => node.piece!.key));
@@ -232,16 +263,28 @@ export class MediaReadPlanner {
       if (current) {
         current.occurrences++;
         current.active ||= active;
-        if (score < current.score) { current.score = score; current.timelineTime = piece.start; }
+        if (score < current.score) {
+          current.score = score;
+          current.timelineTime = piece.start;
+        }
       } else {
-        candidates.set(piece.assetId, { assetId: piece.assetId, score, active, occurrences: 1, timelineTime: piece.start });
+        candidates.set(piece.assetId, {
+          assetId: piece.assetId,
+          score,
+          active,
+          occurrences: 1,
+          timelineTime: piece.start,
+        });
       }
     }
 
-    const ordered = [...candidates.values()].sort((left, right) => Number(right.active) - Number(left.active)
-      || left.score - right.score
-      || left.timelineTime - right.timelineTime
-      || left.assetId.localeCompare(right.assetId));
+    const ordered = [...candidates.values()].sort(
+      (left, right) =>
+        Number(right.active) - Number(left.active) ||
+        left.score - right.score ||
+        left.timelineTime - right.timelineTime ||
+        left.assetId.localeCompare(right.assetId),
+    );
     const nodes: MediaReadGraphNode[] = ordered.map((candidate, priority) => ({
       assetId: candidate.assetId,
       size: this.sizes.get(candidate.assetId) ?? 0,
@@ -249,7 +292,9 @@ export class MediaReadPlanner {
       priority,
       occurrences: candidate.occurrences,
     }));
-    const roots = ordered.filter((candidate) => activeAssets.has(candidate.assetId)).map((candidate) => candidate.assetId);
+    const roots = ordered
+      .filter((candidate) => activeAssets.has(candidate.assetId))
+      .map((candidate) => candidate.assetId);
     if (!roots.length && nodes[0]) roots.push(nodes[0].assetId);
     const edges: MediaReadGraphEdge[] = ordered.slice(1).map((candidate, index) => ({
       fromAssetId: ordered[index].assetId,
@@ -259,7 +304,9 @@ export class MediaReadPlanner {
     return { roots, nodes, edges };
   }
 
-  validateIndex() { return this.tree.validate(); }
+  validateIndex() {
+    return this.tree.validate();
+  }
 
   private rebuild(clips: readonly TimelineClip[], assets: readonly MediaAsset[]) {
     this.clipSource = clips;
@@ -271,25 +318,39 @@ export class MediaReadPlanner {
       if (!clip.assetId || !this.sizes.has(clip.assetId)) continue;
       const key = `${clip.id}:${clip.assetId}:${clip.start}:${clip.duration}`;
       liveKeys.add(key);
-      this.tree.insert({ key, clipId: clip.id, assetId: clip.assetId, start: clip.start, end: clip.start + clip.duration });
+      this.tree.insert({
+        key,
+        clipId: clip.id,
+        assetId: clip.assetId,
+        start: clip.start,
+        end: clip.start + clip.duration,
+      });
     }
     for (const key of this.history.keys()) if (!liveKeys.has(key)) this.history.delete(key);
   }
 }
 
-function readScore(piece: TimelinePiece, history: ReadHistory | undefined, active: boolean, playhead: number, epoch: number) {
+function readScore(
+  piece: TimelinePiece,
+  history: ReadHistory | undefined,
+  active: boolean,
+  playhead: number,
+  epoch: number,
+) {
   if (active) return 0;
   if (history?.reads) {
     const rewindDistance = Math.max(0, playhead - piece.end);
     const historyAge = Math.max(0, epoch - history.lastReadEpoch);
-    return 1
-      + Math.log2(1 + rewindDistance) * 0.3
-      + Math.log2(1 + historyAge) * 0.12
-      - Math.min(0.5, Math.log2(1 + history.reads) * 0.1);
+    return (
+      1 +
+      Math.log2(1 + rewindDistance) * 0.3 +
+      Math.log2(1 + historyAge) * 0.12 -
+      Math.min(0.5, Math.log2(1 + history.reads) * 0.1)
+    );
   }
   if (piece.start >= playhead) {
     const forwardDistance = piece.start - playhead;
-    return 1.75 + forwardDistance * 0.05 + forwardDistance * forwardDistance / 16;
+    return 1.75 + forwardDistance * 0.05 + (forwardDistance * forwardDistance) / 16;
   }
   return 1_000 + Math.max(0, playhead - piece.end);
 }

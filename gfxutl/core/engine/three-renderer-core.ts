@@ -1,6 +1,20 @@
 import { OwnedResources } from "./owned-resources";
 import * as THREE from "three/webgpu";
-import { builtinAOContext, emissive, float, int, mrt, normalView, orthographicDepthToViewZ, output, pass, renderOutput, screenUV, uniform, velocity } from "three/tsl";
+import {
+  builtinAOContext,
+  emissive,
+  float,
+  int,
+  mrt,
+  normalView,
+  orthographicDepthToViewZ,
+  output,
+  pass,
+  renderOutput,
+  screenUV,
+  uniform,
+  velocity,
+} from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
@@ -58,7 +72,12 @@ export class ThreeRendererCore {
   private appliedSettingsSource: SceneSettings | null = null;
   private readonly occlusionCuller = new OcclusionCuller();
 
-  private constructor(renderer: THREE.WebGPURenderer, scene: THREE.Scene, settings: SceneSettings, callbacks: RendererCallbacks) {
+  private constructor(
+    renderer: THREE.WebGPURenderer,
+    scene: THREE.Scene,
+    settings: SceneSettings,
+    callbacks: RendererCallbacks,
+  ) {
     this.renderer = renderer;
     this.scene = scene;
     this.settings = structuredClone(settings);
@@ -77,7 +96,14 @@ export class ThreeRendererCore {
     this.scene.add(this.inspectorGrid, this.inspectorAxes);
   }
 
-  static async create(canvas: OffscreenCanvas, width: number, height: number, dpr: number, settings: SceneSettings, callbacks: RendererCallbacks = {}) {
+  static async create(
+    canvas: OffscreenCanvas,
+    width: number,
+    height: number,
+    dpr: number,
+    settings: SceneSettings,
+    callbacks: RendererCallbacks = {},
+  ) {
     const options = rendererOptions(canvas, settings);
     let renderer = new THREE.WebGPURenderer(options);
     const scene = new THREE.Scene();
@@ -105,13 +131,23 @@ export class ThreeRendererCore {
     // Shader warm-up must not delay the worker's ready handshake. The first
     // requested frame can render while compilation completes in the backend.
     setTimeout(() => {
-      void renderer.compileAsync(core.scene, core.camera).catch((error) => callbacks.onError?.(`Shader compile: ${String(error)}`));
+      void renderer
+        .compileAsync(core.scene, core.camera)
+        .catch((error) => callbacks.onError?.(`Shader compile: ${String(error)}`));
     }, 0);
     return core;
   }
 
-  get camera() { return this.activeCamera; }
-  get previewCamera() { return this.previewView === "inspector" ? this.inspectorCamera : this.objectPreviewActive ? this.objectPreviewCamera : this.activeCamera; }
+  get camera() {
+    return this.activeCamera;
+  }
+  get previewCamera() {
+    return this.previewView === "inspector"
+      ? this.inspectorCamera
+      : this.objectPreviewActive
+        ? this.objectPreviewCamera
+        : this.activeCamera;
+  }
 
   get backend(): "webgpu" | "webgl2" {
     const backend = this.renderer.backend as THREE.WebGPURenderer["backend"] & { isWebGPUBackend?: boolean };
@@ -160,11 +196,19 @@ export class ThreeRendererCore {
     this.objectPreviewActive = active;
   }
 
-  setPerformanceScale(scale: number) { this.performanceScale = THREE.MathUtils.clamp(scale, 0.5, 1); this.applyPreviewResolution(); }
+  setPerformanceScale(scale: number) {
+    this.performanceScale = THREE.MathUtils.clamp(scale, 0.5, 1);
+    this.applyPreviewResolution();
+  }
 
-  setMemoryPressure(scale: number) { this.memoryScale = THREE.MathUtils.clamp(scale, 0.25, 1); }
+  setMemoryPressure(scale: number) {
+    this.memoryScale = THREE.MathUtils.clamp(scale, 0.25, 1);
+  }
 
-  invalidateTextures() { this.appliedSettingsSource = null; this.sceneSettingsSignature = ""; }
+  invalidateTextures() {
+    this.appliedSettingsSource = null;
+    this.sceneSettingsSignature = "";
+  }
 
   applySettings(settings: SceneSettings) {
     if (settings === this.appliedSettingsSource) return;
@@ -199,7 +243,9 @@ export class ThreeRendererCore {
 
   private attachDiagnostics(callbacks: RendererCallbacks) {
     this.renderer.onError = (error) => callbacks.onError?.(String(error));
-    this.renderer.onDeviceLost = () => { if (!this.disposing) callbacks.onDeviceLost?.("GPU device/context lost"); };
+    this.renderer.onDeviceLost = () => {
+      if (!this.disposing) callbacks.onDeviceLost?.("GPU device/context lost");
+    };
   }
 
   private applyRendererSettings(settings: SceneSettings) {
@@ -208,8 +254,11 @@ export class ThreeRendererCore {
       _outputBufferType: number;
       _frameBufferTargets: Map<{ dispose(): void }, unknown>;
     };
-    const samples = settings.renderer.antialias ? THREE.MathUtils.clamp(Math.floor(settings.renderer.samples), 0, MAX_PREVIEW_MSAA_SAMPLES) : 0;
-    const outputBufferType = settings.renderer.outputBuffer === "float16" ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const samples = settings.renderer.antialias
+      ? THREE.MathUtils.clamp(Math.floor(settings.renderer.samples), 0, MAX_PREVIEW_MSAA_SAMPLES)
+      : 0;
+    const outputBufferType =
+      settings.renderer.outputBuffer === "float16" ? THREE.HalfFloatType : THREE.UnsignedByteType;
     if (internal._samples !== samples || internal._outputBufferType !== outputBufferType) {
       for (const target of internal._frameBufferTargets.keys()) target.dispose();
       internal._frameBufferTargets.clear();
@@ -224,12 +273,19 @@ export class ThreeRendererCore {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = settings.renderer.shadows;
     this.renderer.shadowMap.type = shadowTypeFrom(settings.renderer.shadowType);
-    this.renderer.setClearColor(settings.background.color, settings.renderer.transparentBackground ? settings.background.alpha : 1);
+    this.renderer.setClearColor(
+      settings.background.color,
+      settings.renderer.transparentBackground ? settings.background.alpha : 1,
+    );
   }
 
   private applySceneSettings(settings: SceneSettings) {
-    const backgroundTexture = settings.background.backgroundAssetId ? this.callbacks.resolveTexture?.(settings.background.backgroundAssetId, "background") : undefined;
-    const environmentTexture = settings.background.environmentAssetId ? this.callbacks.resolveTexture?.(settings.background.environmentAssetId, "environment") : undefined;
+    const backgroundTexture = settings.background.backgroundAssetId
+      ? this.callbacks.resolveTexture?.(settings.background.backgroundAssetId, "background")
+      : undefined;
+    const environmentTexture = settings.background.environmentAssetId
+      ? this.callbacks.resolveTexture?.(settings.background.environmentAssetId, "environment")
+      : undefined;
     if (settings.renderer.transparentBackground) this.scene.background = null;
     else if (backgroundTexture) this.scene.background = backgroundTexture;
     else if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(settings.background.color);
@@ -320,10 +376,12 @@ export class ThreeRendererCore {
       const forward = this.inspectorTarget.clone().sub(this.inspectorCamera.position).normalize();
       const right = new THREE.Vector3().crossVectors(forward, this.inspectorCamera.up).normalize();
       const up = new THREE.Vector3().crossVectors(right, forward).normalize();
-      const worldUnitsPerPixel = 2 * distance * Math.tan(THREE.MathUtils.degToRad(this.inspectorCamera.fov / 2)) / Math.max(1, this.height);
-      const translation = operation === "pan"
-        ? right.multiplyScalar(-deltaX * worldUnitsPerPixel).addScaledVector(up, deltaY * worldUnitsPerPixel)
-        : right.multiplyScalar(-deltaX * worldUnitsPerPixel).addScaledVector(forward, -deltaY * worldUnitsPerPixel);
+      const worldUnitsPerPixel =
+        (2 * distance * Math.tan(THREE.MathUtils.degToRad(this.inspectorCamera.fov / 2))) / Math.max(1, this.height);
+      const translation =
+        operation === "pan"
+          ? right.multiplyScalar(-deltaX * worldUnitsPerPixel).addScaledVector(up, deltaY * worldUnitsPerPixel)
+          : right.multiplyScalar(-deltaX * worldUnitsPerPixel).addScaledVector(forward, -deltaY * worldUnitsPerPixel);
       this.inspectorTarget.add(translation);
       this.inspectorCamera.position.add(translation);
     }
@@ -373,7 +431,10 @@ export class ThreeRendererCore {
     for (const spec of specs) {
       let light = this.lights.get(spec.id);
       if (!light || lightKindOf(light) !== spec.kind) {
-        if (light) { light.removeFromParent(); light.dispose(); }
+        if (light) {
+          light.removeFromParent();
+          light.dispose();
+        }
         light = createLight(spec);
         light.name = `light:${spec.id}`;
         this.scene.add(light);
@@ -420,7 +481,11 @@ export class ThreeRendererCore {
 
   private renderPreview(camera: THREE.Camera, render: () => void) {
     this.renderCamera(this.renderer, camera, render);
-    if (!camera.layers.isEnabled(TRANSFORM_HANDLES_LAYER) || !this.previewOverlayScene.children.some((object) => object.visible)) return;
+    if (
+      !camera.layers.isEnabled(TRANSFORM_HANDLES_LAYER) ||
+      !this.previewOverlayScene.children.some((object) => object.visible)
+    )
+      return;
     // Draw handles after every scene queue and post effect. Their materials
     // ignore depth; retain the completed frame when compositing this overlay.
     const autoClear = this.renderer.autoClear;
@@ -433,11 +498,14 @@ export class ThreeRendererCore {
   }
 
   renderCamera(renderer: THREE.WebGPURenderer, camera: THREE.Camera, render: () => void) {
-    if (this.settings.renderer.occlusionCulling) renderWithOcclusion(renderer, this.scene, camera, this.occlusionCuller, render);
+    if (this.settings.renderer.occlusionCulling)
+      renderWithOcclusion(renderer, this.scene, camera, this.occlusionCuller, render);
     else render();
   }
 
-  async precompile() { await this.renderer.compileAsync(this.scene, this.activeCamera); }
+  async precompile() {
+    await this.renderer.compileAsync(this.scene, this.activeCamera);
+  }
 
   async dispose() {
     this.disposing = true;
@@ -448,20 +516,30 @@ export class ThreeRendererCore {
     this.cameraHelper = null;
     this.inspectorGrid.removeFromParent();
     this.inspectorGrid.geometry.dispose();
-    if (Array.isArray(this.inspectorGrid.material)) this.inspectorGrid.material.forEach((material) => material.dispose());
+    if (Array.isArray(this.inspectorGrid.material))
+      this.inspectorGrid.material.forEach((material) => material.dispose());
     else this.inspectorGrid.material.dispose();
     this.inspectorAxes.removeFromParent();
     this.inspectorAxes.geometry.dispose();
-    if (Array.isArray(this.inspectorAxes.material)) this.inspectorAxes.material.forEach((material) => material.dispose());
+    if (Array.isArray(this.inspectorAxes.material))
+      this.inspectorAxes.material.forEach((material) => material.dispose());
     else this.inspectorAxes.material.dispose();
-    for (const light of this.lights.values()) { light.removeFromParent(); light.dispose(); }
+    for (const light of this.lights.values()) {
+      light.removeFromParent();
+      light.dispose();
+    }
     this.lights.clear();
     await this.renderer.dispose();
     this.disposing = false;
   }
 }
 
-export function createRenderPipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, settings: SceneSettings) {
+export function createRenderPipeline(
+  renderer: THREE.WebGPURenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  settings: SceneSettings,
+) {
   const resources = new OwnedResources();
   const updates: Array<(settings: SceneSettings) => void> = [];
   try {
@@ -487,43 +565,87 @@ export function createRenderPipeline(renderer: THREE.WebGPURenderer, scene: THRE
     const color = scenePass.getTextureNode("output");
     let outputNode: any = color;
     if (settings.renderer.motionBlurEnabled) {
-      outputNode = motionBlur(color, scenePass.getTextureNode("velocity"), int(Math.max(2, Math.min(32, Math.floor(settings.renderer.motionBlurSamples ?? 12)))));
+      outputNode = motionBlur(
+        color,
+        scenePass.getTextureNode("velocity"),
+        int(Math.max(2, Math.min(32, Math.floor(settings.renderer.motionBlurSamples ?? 12)))),
+      );
     }
     if (settings.renderer.bloomStrength > 0) {
-      const bloomNode = resources.own(bloom(scenePass.getTextureNode("emissive"), settings.renderer.bloomStrength, settings.renderer.bloomRadius, settings.renderer.bloomThreshold));
-      updates.push(({ renderer: r }) => { bloomNode.strength.value = r.bloomStrength; bloomNode.radius.value = r.bloomRadius; bloomNode.threshold.value = r.bloomThreshold; });
+      const bloomNode = resources.own(
+        bloom(
+          scenePass.getTextureNode("emissive"),
+          settings.renderer.bloomStrength,
+          settings.renderer.bloomRadius,
+          settings.renderer.bloomThreshold,
+        ),
+      );
+      updates.push(({ renderer: r }) => {
+        bloomNode.strength.value = r.bloomStrength;
+        bloomNode.radius.value = r.bloomRadius;
+        bloomNode.threshold.value = r.bloomThreshold;
+      });
       outputNode = outputNode.add(bloomNode);
     }
     if (settings.renderer.depthOfFieldEnabled) {
       const depth = scenePass.getTextureNode("depth");
       const clippingCamera = camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
-      const near = uniform(clippingCamera.near), far = uniform(clippingCamera.far);
-      const focus = uniform(10), focal = uniform(1), bokeh = uniform(1);
-      updates.push(({ renderer: r }) => { near.value = clippingCamera.near; far.value = clippingCamera.far; focus.value = Math.max(0, r.depthOfFieldFocusDistance ?? 10); focal.value = Math.max(0.001, r.depthOfFieldFocalLength ?? 1); bokeh.value = Math.max(0, r.depthOfFieldBokehScale ?? 1); });
-      const viewZ = camera instanceof THREE.OrthographicCamera
-        ? orthographicDepthToViewZ(depth, near, far)
-        : scenePass.getViewZNode("depth");
+      const near = uniform(clippingCamera.near),
+        far = uniform(clippingCamera.far);
+      const focus = uniform(10),
+        focal = uniform(1),
+        bokeh = uniform(1);
+      updates.push(({ renderer: r }) => {
+        near.value = clippingCamera.near;
+        far.value = clippingCamera.far;
+        focus.value = Math.max(0, r.depthOfFieldFocusDistance ?? 10);
+        focal.value = Math.max(0.001, r.depthOfFieldFocalLength ?? 1);
+        bokeh.value = Math.max(0, r.depthOfFieldBokehScale ?? 1);
+      });
+      const viewZ =
+        camera instanceof THREE.OrthographicCamera
+          ? orthographicDepthToViewZ(depth, near, far)
+          : scenePass.getViewZNode("depth");
       outputNode = resources.own(dof(outputNode, viewZ, focus, focal, bokeh));
     }
     const antialiased = settings.renderer.fxaa ? resources.own(fxaa(renderOutput(outputNode))) : outputNode;
-    const pipeline = new THREE.RenderPipeline(renderer, antialiased) as THREE.RenderPipeline & { updateSettings(settings: SceneSettings): void };
-    pipeline.updateSettings = (next) => { for (const update of updates) update(next); };
+    const pipeline = new THREE.RenderPipeline(renderer, antialiased) as THREE.RenderPipeline & {
+      updateSettings(settings: SceneSettings): void;
+    };
+    pipeline.updateSettings = (next) => {
+      for (const update of updates) update(next);
+    };
     pipeline.updateSettings(settings);
     if (settings.renderer.fxaa) pipeline.outputColorTransform = false;
     const dispose = pipeline.dispose.bind(pipeline);
-    pipeline.dispose = () => { try { resources.dispose(); } finally { dispose(); } };
+    pipeline.dispose = () => {
+      try {
+        resources.dispose();
+      } finally {
+        dispose();
+      }
+    };
     return pipeline;
-  } catch (error) { resources.dispose(); throw error; }
+  } catch (error) {
+    resources.dispose();
+    throw error;
+  }
 }
 
-export function renderPipelineSettingsSignature(settings: SceneSettings, cameraKey: string = settings.camera.projection) {
+export function renderPipelineSettingsSignature(
+  settings: SceneSettings,
+  cameraKey: string = settings.camera.projection,
+) {
   const renderer = settings.renderer;
   return JSON.stringify([
-    cameraKey, renderer.postProcessing, renderer.fxaa,
+    cameraKey,
+    renderer.postProcessing,
+    renderer.fxaa,
     renderer.bloomStrength > 0,
     renderer.gtaoEnabled,
     renderer.depthOfFieldEnabled,
-    renderer.motionBlurEnabled, renderer.motionBlurSamples,
+    renderer.motionBlurEnabled,
+    renderer.motionBlurSamples,
   ]);
 }
 
@@ -540,18 +662,41 @@ function rendererOptions(canvas: OffscreenCanvas, settings: SceneSettings) {
 }
 
 export function toneMappingFrom(kind: ToneMappingKind) {
-  return ({ none: THREE.NoToneMapping, linear: THREE.LinearToneMapping, reinhard: THREE.ReinhardToneMapping, cineon: THREE.CineonToneMapping, aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping })[kind];
+  return {
+    none: THREE.NoToneMapping,
+    linear: THREE.LinearToneMapping,
+    reinhard: THREE.ReinhardToneMapping,
+    cineon: THREE.CineonToneMapping,
+    aces: THREE.ACESFilmicToneMapping,
+    agx: THREE.AgXToneMapping,
+    neutral: THREE.NeutralToneMapping,
+  }[kind];
 }
 
 export function shadowTypeFrom(kind: SceneSettings["renderer"]["shadowType"]) {
-  return ({ basic: THREE.BasicShadowMap, pcf: THREE.PCFShadowMap, pcfSoft: THREE.PCFSoftShadowMap, vsm: THREE.VSMShadowMap })[kind];
+  return {
+    basic: THREE.BasicShadowMap,
+    pcf: THREE.PCFShadowMap,
+    pcfSoft: THREE.PCFSoftShadowMap,
+    vsm: THREE.VSMShadowMap,
+  }[kind];
 }
 
 function createLight(spec: LightSpec): THREE.Light {
   if (spec.kind === "ambient") return new THREE.AmbientLight(spec.color, spec.intensity);
-  if (spec.kind === "hemisphere") return new THREE.HemisphereLight(spec.color, spec.groundColor ?? 0x303040, spec.intensity);
-  if (spec.kind === "point") return new THREE.PointLight(spec.color, spec.intensity, spec.distance ?? 0, spec.decay ?? 2);
-  if (spec.kind === "spot") return new THREE.SpotLight(spec.color, spec.intensity, spec.distance ?? 0, spec.angle ?? Math.PI / 3, spec.penumbra ?? 0, spec.decay ?? 2);
+  if (spec.kind === "hemisphere")
+    return new THREE.HemisphereLight(spec.color, spec.groundColor ?? 0x303040, spec.intensity);
+  if (spec.kind === "point")
+    return new THREE.PointLight(spec.color, spec.intensity, spec.distance ?? 0, spec.decay ?? 2);
+  if (spec.kind === "spot")
+    return new THREE.SpotLight(
+      spec.color,
+      spec.intensity,
+      spec.distance ?? 0,
+      spec.angle ?? Math.PI / 3,
+      spec.penumbra ?? 0,
+      spec.decay ?? 2,
+    );
   if (spec.kind === "rectArea") return new THREE.RectAreaLight(spec.color, spec.intensity, 4, 4);
   return new THREE.DirectionalLight(spec.color, spec.intensity);
 }

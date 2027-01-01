@@ -28,7 +28,11 @@ export async function registerLocalFont(fontId: string, buffer: ArrayBuffer) {
   }
 }
 
-export async function registerLocalFontVariation(fontId: string, sourceFontId: string, variations: FontVariationSettings) {
+export async function registerLocalFontVariation(
+  fontId: string,
+  sourceFontId: string,
+  variations: FontVariationSettings,
+) {
   const buffer = localFontBuffers.get(sourceFontId);
   if (!buffer) throw new Error(`Source font is not registered: ${sourceFontId}`);
   registerGfxTextFontVariation(fontId, sourceFontId, variations);
@@ -49,7 +53,8 @@ export function releaseLocalFonts(fontIds?: string[]) {
   for (const id of fontIds ?? [...localFontFaces.keys(), ...localFontBuffers.keys()]) {
     const face = localFontFaces.get(id);
     if (face) fonts?.delete(face);
-    localFontFaces.delete(id); localFontBuffers.delete(id);
+    localFontFaces.delete(id);
+    localFontBuffers.delete(id);
   }
   releaseGfxTextFonts(fontIds);
 }

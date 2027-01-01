@@ -47,11 +47,12 @@ export function PanelResizers() {
     document.body.classList.add("is-resizing", `is-resizing-${orientation}`);
 
     const move = (pointer: PointerEvent) => {
-      const delta = key === "timelineHeight"
-        ? startY - pointer.clientY
-        : key === "rightPanelWidth"
-          ? startX - pointer.clientX
-          : pointer.clientX - startX;
+      const delta =
+        key === "timelineHeight"
+          ? startY - pointer.clientY
+          : key === "rightPanelWidth"
+            ? startX - pointer.clientX
+            : pointer.clientX - startX;
       finalValue = Math.round(clampSize(key, startValue + delta));
       layoutUpdates.schedule(finalValue);
     };
@@ -70,10 +71,16 @@ export function PanelResizers() {
   };
 
   const nudge = (key: ResizeKey, event: KeyboardEvent<HTMLDivElement>) => {
-    const direction = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : event.key === "ArrowRight" || event.key === "ArrowUp" ? 1 : 0;
+    const direction =
+      event.key === "ArrowLeft" || event.key === "ArrowDown"
+        ? -1
+        : event.key === "ArrowRight" || event.key === "ArrowUp"
+          ? 1
+          : 0;
     if (!direction) return;
     event.preventDefault();
-    const signedDirection = key === "rightPanelWidth" && (event.key === "ArrowLeft" || event.key === "ArrowRight") ? -direction : direction;
+    const signedDirection =
+      key === "rightPanelWidth" && (event.key === "ArrowLeft" || event.key === "ArrowRight") ? -direction : direction;
     controller.setLayout({ [key]: clampSize(key, state.layout[key] + signedDirection * 8) }, true);
   };
 

@@ -5,22 +5,29 @@ import { JsDelivrPluginResolver } from "./plugin-cdn";
 
 const ENTRY_ID = "\0gfxutl-renderer-plugin-entry";
 
-export async function bundleRendererPlugin(source: RendererPluginPackage, signal?: AbortSignal): Promise<RendererPluginBundle> {
+export async function bundleRendererPlugin(
+  source: RendererPluginPackage,
+  signal?: AbortSignal,
+): Promise<RendererPluginBundle> {
   const remote = source.source ? new JsDelivrPluginResolver(source.source, { signal }, source.files) : undefined;
   const { rolldown } = await import("@rolldown/browser");
   const bundle = await rolldown({
     input: ENTRY_ID,
     platform: "browser",
     treeshake: true,
-    plugins: [remote ? {
-      name: "gfxutl-jsdelivr-plugin-files",
-      resolveId(specifier, importer) {
-        if (specifier === ENTRY_ID) return remote.resolve(source.entry);
-        if (specifier.startsWith("\0")) return null;
-        return remote.resolve(specifier, importer);
-      },
-      load: (id) => remote.load(id),
-    } : virtualPackagePlugin(source)],
+    plugins: [
+      remote
+        ? {
+            name: "gfxutl-jsdelivr-plugin-files",
+            resolveId(specifier, importer) {
+              if (specifier === ENTRY_ID) return remote.resolve(source.entry);
+              if (specifier.startsWith("\0")) return null;
+              return remote.resolve(specifier, importer);
+            },
+            load: (id) => remote.load(id),
+          }
+        : virtualPackagePlugin(source),
+    ],
   });
   try {
     const generated = await bundle.generate({
@@ -57,7 +64,8 @@ function virtualPackagePlugin(source: RendererPluginPackage): RolldownPlugin {
       if (specifier === ENTRY_ID) return `/${entry}`;
       if (specifier.startsWith("\0")) return null;
       const resolved = resolveImport(specifier, importer?.replace(/^\//, ""), files, fileList);
-      if (!resolved) throw new Error(`プラグイン内で解決できないimportです: ${specifier}${importer ? ` (${importer})` : ""}`);
+      if (!resolved)
+        throw new Error(`プラグイン内で解決できないimportです: ${specifier}${importer ? ` (${importer})` : ""}`);
       return `/${resolved}`;
     },
     load(id) {
@@ -70,7 +78,12 @@ function virtualPackagePlugin(source: RendererPluginPackage): RolldownPlugin {
   };
 }
 
-function resolveImport(specifier: string, importer: string | undefined, files: Map<string, string>, fileList: RendererPluginPackage["files"]) {
+function resolveImport(
+  specifier: string,
+  importer: string | undefined,
+  files: Map<string, string>,
+  fileList: RendererPluginPackage["files"],
+) {
   if (specifier.startsWith(".") || specifier.startsWith("/")) {
     const base = specifier.startsWith("/") ? "" : dirname(importer ?? "");
     return resolveVirtualModule(joinPath(base, specifier), fileList);

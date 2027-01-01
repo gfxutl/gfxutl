@@ -14,7 +14,10 @@ export function clipSourceTime(clip: TimedSourceClip, timelineTime: number, fram
   const local = Math.max(0, Math.min(clip.duration, timelineTime - clip.start));
   if (!clip.reverse) return Math.max(0, clip.offset + local * speed);
   const sourceDuration = Math.max(0, clip.duration * speed);
-  return Math.max(clip.offset, clip.offset + sourceDuration - local * speed - Math.min(frameDuration * speed, sourceDuration));
+  return Math.max(
+    clip.offset,
+    clip.offset + sourceDuration - local * speed - Math.min(frameDuration * speed, sourceDuration),
+  );
 }
 
 export function splitSourceOffsets(clip: TimedSourceClip, leftDuration: number) {

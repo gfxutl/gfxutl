@@ -15,10 +15,7 @@ type CameraHandleDrag = {
   position: THREE.Vector3;
   target: THREE.Vector3;
   plane: THREE.Plane;
-} & (
-  | { operation: "translate"; startParameter: number }
-  | { operation: "rotate"; startVector: THREE.Vector3 }
-);
+} & ({ operation: "translate"; startParameter: number } | { operation: "rotate"; startVector: THREE.Vector3 });
 
 /** Six-degree camera gizmo: three translation arrows plus three rotation rings. */
 export class ThreeCameraHandles {
@@ -32,12 +29,22 @@ export class ThreeCameraHandles {
     this.group.name = "editor:camera-handles";
     this.group.renderOrder = 2_000_000_100;
     this.group.visible = false;
-    const pickerMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+    const pickerMaterial = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthTest: false,
+      depthWrite: false,
+    });
     pickerMaterial.colorWrite = false;
     this.materials.add(pickerMaterial);
 
     for (const axis of AXES) {
-      const material = new THREE.MeshBasicMaterial({ color: axis.color, depthTest: false, depthWrite: false, toneMapped: false });
+      const material = new THREE.MeshBasicMaterial({
+        color: axis.color,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      });
       const ringMaterial = material.clone();
       ringMaterial.transparent = true;
       ringMaterial.opacity = 0.82;
@@ -48,7 +55,12 @@ export class ThreeCameraHandles {
       const ringGeometry = new THREE.TorusGeometry(34, 1.3, 8, 64);
       const arrowPickerGeometry = new THREE.CylinderGeometry(5, 5, 54, 8);
       const ringPickerGeometry = new THREE.TorusGeometry(34, 5, 8, 64);
-      this.geometries.add(shaftGeometry).add(headGeometry).add(ringGeometry).add(arrowPickerGeometry).add(ringPickerGeometry);
+      this.geometries
+        .add(shaftGeometry)
+        .add(headGeometry)
+        .add(ringGeometry)
+        .add(arrowPickerGeometry)
+        .add(ringPickerGeometry);
 
       const arrow = new THREE.Group();
       arrow.name = `editor:camera-translate-${axis.name}`;
@@ -60,7 +72,9 @@ export class ThreeCameraHandles {
       const arrowPicker = new THREE.Mesh(arrowPickerGeometry, pickerMaterial);
       arrowPicker.position.y = 27;
       arrow.add(shaft, head, arrowPicker);
-      arrow.traverse((object) => { object.userData.gfxCameraHandleKind = `translate-${axis.name}` satisfies CameraHandleKind; });
+      arrow.traverse((object) => {
+        object.userData.gfxCameraHandleKind = `translate-${axis.name}` satisfies CameraHandleKind;
+      });
 
       const ring = new THREE.Mesh(ringGeometry, ringMaterial);
       ring.name = `editor:camera-rotate-${axis.name}`;
@@ -80,7 +94,12 @@ export class ThreeCameraHandles {
       object.userData.gfxCameraHandle = true;
     });
 
-    const hoverMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+    const hoverMaterial = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthTest: false,
+      depthWrite: false,
+    });
     hoverMaterial.colorWrite = false;
     const hoverGeometry = new THREE.SphereGeometry(1, 12, 8);
     this.materials.add(hoverMaterial);
@@ -93,7 +112,13 @@ export class ThreeCameraHandles {
     scene.add(this.hoverTarget, this.group);
   }
 
-  sync(camera?: THREE.Camera, inspectorCamera?: THREE.Camera, viewportHeight = 1, enabled = false, handlesVisible = false) {
+  sync(
+    camera?: THREE.Camera,
+    inspectorCamera?: THREE.Camera,
+    viewportHeight = 1,
+    enabled = false,
+    handlesVisible = false,
+  ) {
     if (!camera || !inspectorCamera || !enabled) {
       this.hoverTarget.visible = false;
       this.group.visible = false;
@@ -111,7 +136,13 @@ export class ThreeCameraHandles {
     this.group.updateMatrixWorld(true);
   }
 
-  beginDrag(handle: CameraHandleKind, ndcX: number, ndcY: number, camera: CameraSettings, inspectorCamera: THREE.Camera) {
+  beginDrag(
+    handle: CameraHandleKind,
+    ndcX: number,
+    ndcY: number,
+    camera: CameraSettings,
+    inspectorCamera: THREE.Camera,
+  ) {
     const axis = handleAxis(handle);
     const origin = new THREE.Vector3(...camera.position);
     const position = origin.clone();
@@ -127,14 +158,25 @@ export class ThreeCameraHandles {
       if (planeNormal.lengthSq() < 0.000001) planeNormal.copy(Math.abs(axis.x) < 0.9 ? _xAxis : _yAxis).cross(axis);
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(planeNormal.normalize(), origin);
       const point = ray.intersectPlane(plane, new THREE.Vector3());
-      this.drag = point ? { operation: "translate", axis, origin, position, target, plane, startParameter: point.clone().sub(origin).dot(axis) } : null;
+      this.drag = point
+        ? {
+            operation: "translate",
+            axis,
+            origin,
+            position,
+            target,
+            plane,
+            startParameter: point.clone().sub(origin).dot(axis),
+          }
+        : null;
     } else {
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(axis, origin);
       const point = ray.intersectPlane(plane, new THREE.Vector3());
       const startVector = point?.sub(origin);
-      this.drag = startVector && startVector.lengthSq() > 0.000001
-        ? { operation: "rotate", axis, origin, position, target, plane, startVector: startVector.normalize() }
-        : null;
+      this.drag =
+        startVector && startVector.lengthSq() > 0.000001
+          ? { operation: "rotate", axis, origin, position, target, plane, startVector: startVector.normalize() }
+          : null;
     }
   }
 
@@ -161,7 +203,9 @@ export class ThreeCameraHandles {
     this.drag = null;
   }
 
-  get pickRoots(): readonly THREE.Object3D[] { return [this.group, this.hoverTarget]; }
+  get pickRoots(): readonly THREE.Object3D[] {
+    return [this.group, this.hoverTarget];
+  }
 
   dispose() {
     this.drag = null;
@@ -185,7 +229,10 @@ function handleAxis(handle: CameraHandleKind) {
 function pointerRay(ndcX: number, ndcY: number, camera: THREE.Camera) {
   camera.updateMatrixWorld(true);
   const raycaster = new THREE.Raycaster();
-  raycaster.setFromCamera(new THREE.Vector2(THREE.MathUtils.clamp(ndcX, -1, 1), THREE.MathUtils.clamp(ndcY, -1, 1)), camera);
+  raycaster.setFromCamera(
+    new THREE.Vector2(THREE.MathUtils.clamp(ndcX, -1, 1), THREE.MathUtils.clamp(ndcY, -1, 1)),
+    camera,
+  );
   return raycaster.ray;
 }
 

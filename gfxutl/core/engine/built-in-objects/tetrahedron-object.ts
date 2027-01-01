@@ -4,5 +4,7 @@ import { BuiltInObject } from "./built-in-object";
 
 export default class TetrahedronObject extends BuiltInObject {
   static readonly objectKind = "tetrahedron" as const;
-  static createGeometry(spec: GeometrySpec) { return new THREE.TetrahedronGeometry(...(spec.args ?? [])); }
+  static createGeometry(spec: GeometrySpec) {
+    return new THREE.TetrahedronGeometry(...(spec.args ?? []));
+  }
 }

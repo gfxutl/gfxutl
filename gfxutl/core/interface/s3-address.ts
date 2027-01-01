@@ -2,7 +2,8 @@ export function normalizeS3Endpoint(value: string) {
   const raw = value.trim();
   if (!raw) throw new Error("エンドポイントURLを入力してください");
   const url = new URL(raw);
-  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("S3エンドポイントはHTTPまたはHTTPS URLで指定してください");
+  if (url.protocol !== "https:" && url.protocol !== "http:")
+    throw new Error("S3エンドポイントはHTTPまたはHTTPS URLで指定してください");
   url.username = "";
   url.password = "";
   url.search = "";

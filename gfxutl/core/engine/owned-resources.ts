@@ -3,7 +3,9 @@ export class OwnedResources {
   private resources = new Set<{ dispose(): void }>();
   private disposed = false;
   private static alive = new Map<{ dispose(): void }, number>();
-  static get live() { return OwnedResources.alive.size; }
+  static get live() {
+    return OwnedResources.alive.size;
+  }
   static get gpuBytes() {
     const seen = new Set<object>();
     let bytes = 0;
@@ -40,9 +42,16 @@ export class OwnedResources {
     let failure: unknown;
     for (const resource of resources) {
       const references = (OwnedResources.alive.get(resource) ?? 1) - 1;
-      if (references > 0) { OwnedResources.alive.set(resource, references); continue; }
+      if (references > 0) {
+        OwnedResources.alive.set(resource, references);
+        continue;
+      }
       OwnedResources.alive.delete(resource);
-      try { resource.dispose(); } catch (error) { failure ??= error; }
+      try {
+        resource.dispose();
+      } catch (error) {
+        failure ??= error;
+      }
     }
     if (failure) console.error("GPU resource disposal failed", failure);
   };

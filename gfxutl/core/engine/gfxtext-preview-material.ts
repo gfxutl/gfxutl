@@ -1,9 +1,13 @@
 import * as THREE from "three";
 import type { GfxTextDocument } from "../interface/gfxtext-document";
 
-export type GfxTextPreviewMaterial = THREE.MeshBasicMaterial | THREE.MeshPhongMaterial | THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+export type GfxTextPreviewMaterial =
+  THREE.MeshBasicMaterial | THREE.MeshPhongMaterial | THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
 
-export function createGfxTextPreviewMaterial(document: GfxTextDocument, texture: THREE.Texture | undefined): GfxTextPreviewMaterial {
+export function createGfxTextPreviewMaterial(
+  document: GfxTextDocument,
+  texture: THREE.Texture | undefined,
+): GfxTextPreviewMaterial {
   const common = {
     color: document.textColor,
     map: texture ?? null,
@@ -51,8 +55,17 @@ export function createGfxTextPreviewMaterial(document: GfxTextDocument, texture:
 }
 
 /** Color and material edits reuse the existing mesh, geometry, and shader program. */
-export function updateGfxTextPreviewMaterial(current: GfxTextPreviewMaterial, document: GfxTextDocument, texture: THREE.Texture | undefined): GfxTextPreviewMaterial {
-  const expectedType = { basic: "MeshBasicMaterial", phong: "MeshPhongMaterial", standard: "MeshStandardMaterial", physical: "MeshPhysicalMaterial" }[document.material.type];
+export function updateGfxTextPreviewMaterial(
+  current: GfxTextPreviewMaterial,
+  document: GfxTextDocument,
+  texture: THREE.Texture | undefined,
+): GfxTextPreviewMaterial {
+  const expectedType = {
+    basic: "MeshBasicMaterial",
+    phong: "MeshPhongMaterial",
+    standard: "MeshStandardMaterial",
+    physical: "MeshPhysicalMaterial",
+  }[document.material.type];
   if (current.type !== expectedType) {
     const replacement = createGfxTextPreviewMaterial(document, texture);
     current.dispose();
@@ -60,7 +73,10 @@ export function updateGfxTextPreviewMaterial(current: GfxTextPreviewMaterial, do
   }
   const transparent = document.material.opacity < 1;
   const map = texture ?? null;
-  let needsUpdate = current.transparent !== transparent || Boolean(current.map) !== Boolean(map) || current.wireframe !== document.material.wireframe;
+  let needsUpdate =
+    current.transparent !== transparent ||
+    Boolean(current.map) !== Boolean(map) ||
+    current.wireframe !== document.material.wireframe;
   current.color.set(document.textColor);
   current.map = map;
   current.opacity = document.material.opacity;
@@ -78,7 +94,7 @@ export function updateGfxTextPreviewMaterial(current: GfxTextPreviewMaterial, do
     current.metalness = document.material.metalness;
   }
   if ("clearcoat" in current) {
-    needsUpdate ||= (current.clearcoat > 0) !== (document.material.clearcoat > 0);
+    needsUpdate ||= current.clearcoat > 0 !== document.material.clearcoat > 0;
     current.clearcoat = document.material.clearcoat;
     current.clearcoatRoughness = document.material.clearcoatRoughness;
   }

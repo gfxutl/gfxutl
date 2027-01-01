@@ -17,10 +17,20 @@ type EditorInputProps = Omit<InputProps, "value" | "defaultValue"> & {
   defaultValue?: string | number;
 };
 
-export const Input = forwardRef<HTMLInputElement, EditorInputProps>(function Input({ className, value, defaultValue, ...props }, ref) {
-  return <FluentInput ref={ref} size="small" className={cn("ui-input", className)}
-    value={value === undefined ? undefined : String(value)}
-    defaultValue={defaultValue === undefined ? undefined : String(defaultValue)} {...props} />;
+export const Input = forwardRef<HTMLInputElement, EditorInputProps>(function Input(
+  { className, value, defaultValue, ...props },
+  ref,
+) {
+  return (
+    <FluentInput
+      ref={ref}
+      size="small"
+      className={cn("ui-input", className)}
+      value={value === undefined ? undefined : String(value)}
+      defaultValue={defaultValue === undefined ? undefined : String(defaultValue)}
+      {...props}
+    />
+  );
 });
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({ className, ...props }, ref) {
@@ -28,7 +38,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea({ className, ...props }, ref) {
-  return <FluentTextarea ref={ref} size="small" resize="vertical" className={cn("ui-textarea", className)} {...props} />;
+  return (
+    <FluentTextarea ref={ref} size="small" resize="vertical" className={cn("ui-textarea", className)} {...props} />
+  );
 });
 
 export function Checkbox({ className, ...props }: CheckboxProps) {

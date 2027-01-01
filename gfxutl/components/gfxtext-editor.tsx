@@ -20,7 +20,11 @@ import { serializeGfxTextDocument } from "../core/interface/gfxtext-document";
 import { useI18n } from "../core/i18n";
 import { FontPicker } from "./font-picker";
 import { ColorPickerField } from "./ui/color-picker-field";
-import { createGfxTextPreviewMaterial, updateGfxTextPreviewMaterial, type GfxTextPreviewMaterial } from "../core/engine/gfxtext-preview-material";
+import {
+  createGfxTextPreviewMaterial,
+  updateGfxTextPreviewMaterial,
+  type GfxTextPreviewMaterial,
+} from "../core/engine/gfxtext-preview-material";
 
 const previewFont = new FontLoader().parse(helvetikerData);
 const AUTO_SAVE_DELAY = 450;
@@ -73,23 +77,33 @@ export function GfxTextEditor({ entry, active }: { entry: GfxTextEditorEntry; ac
     };
   }, []);
 
-  const enqueueSave = (handle: FileSystemFileHandle, snapshot: GfxTextDocument, revision: number, updateState = true) => {
-    const task = saveQueueRef.current.catch(() => undefined).then(async () => {
-      const writable = await handle.createWritable();
-      await writable.write(serializeGfxTextDocument(snapshot));
-      await writable.close();
-    });
+  const enqueueSave = (
+    handle: FileSystemFileHandle,
+    snapshot: GfxTextDocument,
+    revision: number,
+    updateState = true,
+  ) => {
+    const task = saveQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        const writable = await handle.createWritable();
+        await writable.write(serializeGfxTextDocument(snapshot));
+        await writable.close();
+      });
     saveQueueRef.current = task;
-    void task.then(() => {
-      savedDocumentRef.current = snapshot;
-      if (updateState && mountedRef.current && revision === revisionRef.current) {
-        pendingDocumentRef.current = undefined;
-        setSavedDocument(snapshot);
-        setStatus("saved");
-      }
-    }, () => {
-      if (updateState && mountedRef.current && revision === revisionRef.current) setStatus("error");
-    });
+    void task.then(
+      () => {
+        savedDocumentRef.current = snapshot;
+        if (updateState && mountedRef.current && revision === revisionRef.current) {
+          pendingDocumentRef.current = undefined;
+          setSavedDocument(snapshot);
+          setStatus("saved");
+        }
+      },
+      () => {
+        if (updateState && mountedRef.current && revision === revisionRef.current) setStatus("error");
+      },
+    );
   };
 
   const scheduleSave = (snapshot: GfxTextDocument) => {
@@ -121,85 +135,211 @@ export function GfxTextEditor({ entry, active }: { entry: GfxTextEditorEntry; ac
     update({ texture });
   };
 
-  const saveLabel = status === "saving"
-    ? t("保存中…")
-    : status === "pending" || dirty
-      ? t("自動保存待ち")
-      : status === "saved"
-        ? t("保存済み")
-        : "";
+  const saveLabel =
+    status === "saving"
+      ? t("保存中…")
+      : status === "pending" || dirty
+        ? t("自動保存待ち")
+        : status === "saved"
+          ? t("保存済み")
+          : "";
 
-  return <div className={`gfxtext-editor ${active ? "active" : ""}`} aria-hidden={!active}>
-    <header className="gfxtext-editor-toolbar">
-      <TextFont />
-      <div><strong>{entry.name}</strong><small>{t("変更は自動保存されます")}</small></div>
-      <span className={dirty ? "dirty" : ""}>{saveLabel}</span>
-    </header>
-    <div className="gfxtext-editor-body">
-      <div className="gfxtext-form">
-        <label><span>{t("名前")}</span><Input value={document.name} onChange={(event) => update({ name: event.target.value })} /></label>
-        <label><span>{t("内容")}</span><Textarea value={document.text} onChange={(event) => update({ text: event.target.value })} /></label>
-        <FontPicker
-          fonts={state.fonts}
-          value={document.fontId}
-          variations={document.fontVariations}
-          onOpen={controller.loadFonts}
-          loadPreview={controller.loadFontPreview}
-          loadVariationAxes={controller.loadFontVariationAxes}
-          onChange={(fontId) => {
-            const font = state.fonts.find((item) => item.postscriptName === fontId);
-            update({ fontId: fontId || undefined, fontFamily: font?.family ?? "Helvetiker", fontVariations: undefined });
-          }}
-          onVariationsChange={(fontVariations) => update({ fontVariations })}
-        />
-        <div className="gfxtext-field-grid">
-          <NumberInput label={t("サイズ")} value={document.fontSize} minimum={0.01} onChange={(fontSize) => update({ fontSize })} />
-          <NumberInput label={t("奥行き")} value={document.textDepth} minimum={0} onChange={(textDepth) => update({ textDepth })} />
+  return (
+    <div className={`gfxtext-editor ${active ? "active" : ""}`} aria-hidden={!active}>
+      <header className="gfxtext-editor-toolbar">
+        <TextFont />
+        <div>
+          <strong>{entry.name}</strong>
+          <small>{t("変更は自動保存されます")}</small>
         </div>
-        <div className="gfxtext-field-grid">
-          <ColorPickerField className="gfxtext-color" showValue label={t("色")} value={document.textColor} onChange={(textColor) => update({ textColor })} />
-          <ColorPickerField className="gfxtext-color" showValue label={t("枠線色")} value={document.textOutlineColor} onChange={(textOutlineColor) => update({ textOutlineColor })} />
-        </div>
-        <NumberInput label={t("枠線の太さ")} value={document.textOutlineWidth} minimum={0} onChange={(textOutlineWidth) => update({ textOutlineWidth })} />
-        <fieldset className="gfxtext-settings">
-          <legend>{t("マテリアル")}</legend>
-          <label><span>{t("種類")}</span><Select value={document.material.type} onChange={(event) => updateMaterial({ type: event.target.value as GfxTextMaterialSettings["type"] })}>
-            <option value="standard">Standard</option>
-            <option value="physical">Physical</option>
-            <option value="phong">Phong</option>
-            <option value="basic">Basic</option>
-          </Select></label>
-          {(document.material.type === "standard" || document.material.type === "physical") && <div className="gfxtext-field-grid">
-            <NumberInput label={t("金属度")} value={document.material.metalness} minimum={0} maximum={1} onChange={(metalness) => updateMaterial({ metalness })} />
-            <NumberInput label={t("粗さ")} value={document.material.roughness} minimum={0} maximum={1} onChange={(roughness) => updateMaterial({ roughness })} />
-          </div>}
-          {document.material.type === "phong" && <NumberInput label={t("光沢")} value={document.material.shininess} minimum={0} maximum={200} step={1} onChange={(shininess) => updateMaterial({ shininess })} />}
-          {document.material.type === "physical" && <div className="gfxtext-field-grid">
-            <NumberInput label={t("クリアコート")} value={document.material.clearcoat} minimum={0} maximum={1} onChange={(clearcoat) => updateMaterial({ clearcoat })} />
-            <NumberInput label={t("クリアコートの粗さ")} value={document.material.clearcoatRoughness} minimum={0} maximum={1} onChange={(clearcoatRoughness) => updateMaterial({ clearcoatRoughness })} />
-          </div>}
-          {document.material.type !== "basic" && <div className="gfxtext-field-grid">
-            <ColorPickerField className="gfxtext-color" showValue label={t("発光")} value={document.material.emissive} onChange={(emissive) => updateMaterial({ emissive })} />
-            <NumberInput label={t("発光強度")} value={document.material.emissiveIntensity} minimum={0} maximum={20} onChange={(emissiveIntensity) => updateMaterial({ emissiveIntensity })} />
-          </div>}
-          <NumberInput label={t("不透明度")} value={document.material.opacity} minimum={0} maximum={1} onChange={(opacity) => updateMaterial({ opacity })} />
-          <div className="gfxtext-check-grid">
-            <label><Checkbox checked={document.material.wireframe} onChange={(event) => updateMaterial({ wireframe: event.target.checked })} />{t("ワイヤーフレーム")}</label>
-            {document.material.type !== "basic" && <label><Checkbox checked={document.material.flatShading} onChange={(event) => updateMaterial({ flatShading: event.target.checked })} />{t("フラットシェーディング")}</label>}
+        <span className={dirty ? "dirty" : ""}>{saveLabel}</span>
+      </header>
+      <div className="gfxtext-editor-body">
+        <div className="gfxtext-form">
+          <label>
+            <span>{t("名前")}</span>
+            <Input value={document.name} onChange={(event) => update({ name: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("内容")}</span>
+            <Textarea value={document.text} onChange={(event) => update({ text: event.target.value })} />
+          </label>
+          <FontPicker
+            fonts={state.fonts}
+            value={document.fontId}
+            variations={document.fontVariations}
+            onOpen={controller.loadFonts}
+            loadPreview={controller.loadFontPreview}
+            loadVariationAxes={controller.loadFontVariationAxes}
+            onChange={(fontId) => {
+              const font = state.fonts.find((item) => item.postscriptName === fontId);
+              update({
+                fontId: fontId || undefined,
+                fontFamily: font?.family ?? "Helvetiker",
+                fontVariations: undefined,
+              });
+            }}
+            onVariationsChange={(fontVariations) => update({ fontVariations })}
+          />
+          <div className="gfxtext-field-grid">
+            <NumberInput
+              label={t("サイズ")}
+              value={document.fontSize}
+              minimum={0.01}
+              onChange={(fontSize) => update({ fontSize })}
+            />
+            <NumberInput
+              label={t("奥行き")}
+              value={document.textDepth}
+              minimum={0}
+              onChange={(textDepth) => update({ textDepth })}
+            />
           </div>
-        </fieldset>
-        <TextureSettings texture={document.texture} onChange={updateTexture} loadDroppedImage={controller.loadTextureImageFile} />
-        {!entry.handle && <div className="gfxtext-editor-error">{t("このファイルは読み取り専用です")}</div>}
-        {status === "error" && entry.handle && <div className="gfxtext-editor-error">{t("3D Textファイルを保存できませんでした")}</div>}
+          <div className="gfxtext-field-grid">
+            <ColorPickerField
+              className="gfxtext-color"
+              showValue
+              label={t("色")}
+              value={document.textColor}
+              onChange={(textColor) => update({ textColor })}
+            />
+            <ColorPickerField
+              className="gfxtext-color"
+              showValue
+              label={t("枠線色")}
+              value={document.textOutlineColor}
+              onChange={(textOutlineColor) => update({ textOutlineColor })}
+            />
+          </div>
+          <NumberInput
+            label={t("枠線の太さ")}
+            value={document.textOutlineWidth}
+            minimum={0}
+            onChange={(textOutlineWidth) => update({ textOutlineWidth })}
+          />
+          <fieldset className="gfxtext-settings">
+            <legend>{t("マテリアル")}</legend>
+            <label>
+              <span>{t("種類")}</span>
+              <Select
+                value={document.material.type}
+                onChange={(event) => updateMaterial({ type: event.target.value as GfxTextMaterialSettings["type"] })}
+              >
+                <option value="standard">Standard</option>
+                <option value="physical">Physical</option>
+                <option value="phong">Phong</option>
+                <option value="basic">Basic</option>
+              </Select>
+            </label>
+            {(document.material.type === "standard" || document.material.type === "physical") && (
+              <div className="gfxtext-field-grid">
+                <NumberInput
+                  label={t("金属度")}
+                  value={document.material.metalness}
+                  minimum={0}
+                  maximum={1}
+                  onChange={(metalness) => updateMaterial({ metalness })}
+                />
+                <NumberInput
+                  label={t("粗さ")}
+                  value={document.material.roughness}
+                  minimum={0}
+                  maximum={1}
+                  onChange={(roughness) => updateMaterial({ roughness })}
+                />
+              </div>
+            )}
+            {document.material.type === "phong" && (
+              <NumberInput
+                label={t("光沢")}
+                value={document.material.shininess}
+                minimum={0}
+                maximum={200}
+                step={1}
+                onChange={(shininess) => updateMaterial({ shininess })}
+              />
+            )}
+            {document.material.type === "physical" && (
+              <div className="gfxtext-field-grid">
+                <NumberInput
+                  label={t("クリアコート")}
+                  value={document.material.clearcoat}
+                  minimum={0}
+                  maximum={1}
+                  onChange={(clearcoat) => updateMaterial({ clearcoat })}
+                />
+                <NumberInput
+                  label={t("クリアコートの粗さ")}
+                  value={document.material.clearcoatRoughness}
+                  minimum={0}
+                  maximum={1}
+                  onChange={(clearcoatRoughness) => updateMaterial({ clearcoatRoughness })}
+                />
+              </div>
+            )}
+            {document.material.type !== "basic" && (
+              <div className="gfxtext-field-grid">
+                <ColorPickerField
+                  className="gfxtext-color"
+                  showValue
+                  label={t("発光")}
+                  value={document.material.emissive}
+                  onChange={(emissive) => updateMaterial({ emissive })}
+                />
+                <NumberInput
+                  label={t("発光強度")}
+                  value={document.material.emissiveIntensity}
+                  minimum={0}
+                  maximum={20}
+                  onChange={(emissiveIntensity) => updateMaterial({ emissiveIntensity })}
+                />
+              </div>
+            )}
+            <NumberInput
+              label={t("不透明度")}
+              value={document.material.opacity}
+              minimum={0}
+              maximum={1}
+              onChange={(opacity) => updateMaterial({ opacity })}
+            />
+            <div className="gfxtext-check-grid">
+              <label>
+                <Checkbox
+                  checked={document.material.wireframe}
+                  onChange={(event) => updateMaterial({ wireframe: event.target.checked })}
+                />
+                {t("ワイヤーフレーム")}
+              </label>
+              {document.material.type !== "basic" && (
+                <label>
+                  <Checkbox
+                    checked={document.material.flatShading}
+                    onChange={(event) => updateMaterial({ flatShading: event.target.checked })}
+                  />
+                  {t("フラットシェーディング")}
+                </label>
+              )}
+            </div>
+          </fieldset>
+          <TextureSettings
+            texture={document.texture}
+            onChange={updateTexture}
+            loadDroppedImage={controller.loadTextureImageFile}
+          />
+          {!entry.handle && <div className="gfxtext-editor-error">{t("このファイルは読み取り専用です")}</div>}
+          {status === "error" && entry.handle && (
+            <div className="gfxtext-editor-error">{t("3D Textファイルを保存できませんでした")}</div>
+          )}
+        </div>
+        <GfxTextThreePreview
+          document={document}
+          active={active}
+          fontAvailable={!document.fontId || state.fonts.some((font) => font.postscriptName === document.fontId)}
+          loadFacetypeFont={controller.loadFacetypeFont}
+        />
       </div>
-      <GfxTextThreePreview
-        document={document}
-        active={active}
-        fontAvailable={!document.fontId || state.fonts.some((font) => font.postscriptName === document.fontId)}
-        loadFacetypeFont={controller.loadFacetypeFont}
-      />
     </div>
-  </div>;
+  );
 }
 
 interface PreviewSceneState {
@@ -211,11 +351,20 @@ interface PreviewSceneState {
   resize: () => void;
 }
 
-function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont }: {
+function GfxTextThreePreview({
+  document,
+  active,
+  fontAvailable,
+  loadFacetypeFont,
+}: {
   document: GfxTextDocument;
   active: boolean;
   fontAvailable: boolean;
-  loadFacetypeFont: (fontId: string, characters: string, variations?: GfxTextDocument["fontVariations"]) => Promise<FontData | undefined>;
+  loadFacetypeFont: (
+    fontId: string,
+    characters: string,
+    variations?: GfxTextDocument["fontVariations"],
+  ) => Promise<FontData | undefined>;
 }) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -229,8 +378,10 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
   const [textureStatus, setTextureStatus] = useState<"idle" | "loading" | "error">("idle");
   const [textureMap, setTextureMap] = useState<THREE.Texture | undefined>(undefined);
   const [loadedFont, setLoadedFont] = useState<{ key: string; font: Font } | undefined>(undefined);
-  const fontKey = document.fontId ? `${document.fontId}\u0000${JSON.stringify(document.fontVariations ?? {})}\u0000${facetypeCharacterSet(document.text || "Text")}` : "";
-  const geometryFont = document.fontId ? loadedFont?.key === fontKey ? loadedFont.font : undefined : previewFont;
+  const fontKey = document.fontId
+    ? `${document.fontId}\u0000${JSON.stringify(document.fontVariations ?? {})}\u0000${facetypeCharacterSet(document.text || "Text")}`
+    : "";
+  const geometryFont = document.fontId ? (loadedFont?.key === fontKey ? loadedFont.font : undefined) : previewFont;
 
   useEffect(() => {
     if (!document.fontId) {
@@ -267,14 +418,19 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
     }
     let cancelled = false;
     setTextureStatus("loading");
-    const texture = new THREE.TextureLoader().load(source, () => {
-      if (cancelled) return;
-      setTextureStatus("idle");
-      sceneRef.current?.render();
-    }, undefined, () => {
-      if (cancelled) return;
-      setTextureStatus("error");
-    });
+    const texture = new THREE.TextureLoader().load(
+      source,
+      () => {
+        if (cancelled) return;
+        setTextureStatus("idle");
+        sceneRef.current?.render();
+      },
+      undefined,
+      () => {
+        if (cancelled) return;
+        setTextureStatus("error");
+      },
+    );
     texture.colorSpace = THREE.SRGBColorSpace;
     setTextureMap(texture);
     return () => {
@@ -286,11 +442,12 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
   useEffect(() => {
     const settings = document.texture;
     if (!textureMap || !settings) return;
-    const wrap = settings.wrap === "clamp"
-      ? THREE.ClampToEdgeWrapping
-      : settings.wrap === "mirror"
-        ? THREE.MirroredRepeatWrapping
-        : THREE.RepeatWrapping;
+    const wrap =
+      settings.wrap === "clamp"
+        ? THREE.ClampToEdgeWrapping
+        : settings.wrap === "mirror"
+          ? THREE.MirroredRepeatWrapping
+          : THREE.RepeatWrapping;
     textureMap.wrapS = wrap;
     textureMap.wrapT = wrap;
     textureMap.repeat.set(settings.repeatX, settings.repeatY);
@@ -299,7 +456,15 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
     textureMap.rotation = THREE.MathUtils.degToRad(settings.rotation);
     textureMap.needsUpdate = true;
     sceneRef.current?.render();
-  }, [document.texture?.offsetX, document.texture?.offsetY, document.texture?.repeatX, document.texture?.repeatY, document.texture?.rotation, document.texture?.wrap, textureMap]);
+  }, [
+    document.texture?.offsetX,
+    document.texture?.offsetY,
+    document.texture?.repeatX,
+    document.texture?.repeatY,
+    document.texture?.rotation,
+    document.texture?.wrap,
+    textureMap,
+  ]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -366,7 +531,7 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
     const preview = sceneRef.current;
     if (!preview || !geometryFont) return;
     const text = Array.from(document.text || "Text")
-      .map((character) => character === "\n" || geometryFont.data.glyphs[character] ? character : "?")
+      .map((character) => (character === "\n" || geometryFont.data.glyphs[character] ? character : "?"))
       .join("");
     const size = Math.max(0.01, document.fontSize);
     const depth = Math.max(0.001, document.textDepth);
@@ -414,7 +579,11 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
         polygonOffsetUnits: 1,
       });
       const fontScale = size / geometryFont.data.resolution;
-      const lineHeight = (geometryFont.data.boundingBox.yMax - geometryFont.data.boundingBox.yMin + geometryFont.data.underlineThickness) * fontScale;
+      const lineHeight =
+        (geometryFont.data.boundingBox.yMax -
+          geometryFont.data.boundingBox.yMin +
+          geometryFont.data.underlineThickness) *
+        fontScale;
       const glyphGeometryCache = new Map<string, { geometry: THREE.BufferGeometry; center: THREE.Vector3 }>();
       let offsetX = 0;
       let offsetY = 0;
@@ -504,19 +673,36 @@ function GfxTextThreePreview({ document, active, fontAvailable, loadFacetypeFont
     return () => cancelAnimationFrame(frame);
   }, [active]);
 
-  return <div className="gfxtext-preview" ref={containerRef}>
-    <canvas ref={canvasRef} aria-label={t("3Dプレビュー")} />
-    <span className="gfxtext-preview-label">{t("3Dプレビュー")}</span>
-    <small className="gfxtext-preview-meta">TextGeometry · {document.fontId ? `facetype.js · ${document.fontFamily}` : "Helvetiker"} · {document.fontSize.toFixed(2)} · depth {document.textDepth.toFixed(2)}</small>
-    {fontStatus === "loading" && <div className="gfxtext-preview-status">{t("facetype.jsでフォントを変換中…")}</div>}
-    {textureStatus === "loading" && <div className="gfxtext-preview-status gfxtext-texture-status">{t("テクスチャを読み込み中…")}</div>}
-    {textureStatus === "error" && <div className="gfxtext-preview-status gfxtext-texture-status error">{t("テクスチャを読み込めませんでした")}</div>}
-    {fontStatus === "error" && <div className="gfxtext-preview-error">{t("フォントを変換できませんでした")}</div>}
-    {(rendererError || geometryError) && <div className="gfxtext-preview-error">{t("3Dプレビューを表示できません")}</div>}
-  </div>;
+  return (
+    <div className="gfxtext-preview" ref={containerRef}>
+      <canvas ref={canvasRef} aria-label={t("3Dプレビュー")} />
+      <span className="gfxtext-preview-label">{t("3Dプレビュー")}</span>
+      <small className="gfxtext-preview-meta">
+        TextGeometry · {document.fontId ? `facetype.js · ${document.fontFamily}` : "Helvetiker"} ·{" "}
+        {document.fontSize.toFixed(2)} · depth {document.textDepth.toFixed(2)}
+      </small>
+      {fontStatus === "loading" && <div className="gfxtext-preview-status">{t("facetype.jsでフォントを変換中…")}</div>}
+      {textureStatus === "loading" && (
+        <div className="gfxtext-preview-status gfxtext-texture-status">{t("テクスチャを読み込み中…")}</div>
+      )}
+      {textureStatus === "error" && (
+        <div className="gfxtext-preview-status gfxtext-texture-status error">
+          {t("テクスチャを読み込めませんでした")}
+        </div>
+      )}
+      {fontStatus === "error" && <div className="gfxtext-preview-error">{t("フォントを変換できませんでした")}</div>}
+      {(rendererError || geometryError) && (
+        <div className="gfxtext-preview-error">{t("3Dプレビューを表示できません")}</div>
+      )}
+    </div>
+  );
 }
 
-function TextureSettings({ texture, onChange, loadDroppedImage }: {
+function TextureSettings({
+  texture,
+  onChange,
+  loadDroppedImage,
+}: {
   texture: GfxTextTextureSettings | undefined;
   onChange: (texture: GfxTextTextureSettings | undefined) => void;
   loadDroppedImage: (assetId?: string, sourcePath?: string) => Promise<File | undefined>;
@@ -567,70 +753,141 @@ function TextureSettings({ texture, onChange, loadDroppedImage }: {
     }
   };
 
-  return <fieldset
-    className={`gfxtext-settings gfxtext-texture-settings ${dropStatus === "over" ? "drag-over" : ""}`}
-    onDragEnter={dragOver}
-    onDragOver={dragOver}
-    onDragLeave={dragLeave}
-    onDrop={(event) => void drop(event)}
-  >
-    <legend>{t("テクスチャ")}</legend>
-    <div className="gfxtext-texture-picker">
-      {texture ? <img src={texture.dataUrl} alt="" /> : <span>{t("テクスチャなし")}</span>}
-      <div>
-        <strong title={texture?.name}>{texture?.name ?? t("メディア欄から画像をドロップ")}</strong>
-        <small>{t(texture ? "別の画像をドロップして置換" : "PNG、JPEG、WebPに対応")}</small>
-        {texture && <Button variant="ghost" type="button" onClick={() => onChange(undefined)}>{t("削除")}</Button>}
+  return (
+    <fieldset
+      className={`gfxtext-settings gfxtext-texture-settings ${dropStatus === "over" ? "drag-over" : ""}`}
+      onDragEnter={dragOver}
+      onDragOver={dragOver}
+      onDragLeave={dragLeave}
+      onDrop={(event) => void drop(event)}
+    >
+      <legend>{t("テクスチャ")}</legend>
+      <div className="gfxtext-texture-picker">
+        {texture ? <img src={texture.dataUrl} alt="" /> : <span>{t("テクスチャなし")}</span>}
+        <div>
+          <strong title={texture?.name}>{texture?.name ?? t("メディア欄から画像をドロップ")}</strong>
+          <small>{t(texture ? "別の画像をドロップして置換" : "PNG、JPEG、WebPに対応")}</small>
+          {texture && (
+            <Button variant="ghost" type="button" onClick={() => onChange(undefined)}>
+              {t("削除")}
+            </Button>
+          )}
+        </div>
       </div>
-    </div>
-    {texture && <>
-      <div className="gfxtext-field-grid">
-        <NumberInput label={t("繰り返し X")} value={texture.repeatX} minimum={-100} maximum={100} onChange={(repeatX) => update({ repeatX })} />
-        <NumberInput label={t("繰り返し Y")} value={texture.repeatY} minimum={-100} maximum={100} onChange={(repeatY) => update({ repeatY })} />
-      </div>
-      <div className="gfxtext-field-grid">
-        <NumberInput label={t("オフセット X")} value={texture.offsetX} minimum={-100} maximum={100} onChange={(offsetX) => update({ offsetX })} />
-        <NumberInput label={t("オフセット Y")} value={texture.offsetY} minimum={-100} maximum={100} onChange={(offsetY) => update({ offsetY })} />
-      </div>
-      <div className="gfxtext-field-grid">
-        <NumberInput label={t("回転（度）")} value={texture.rotation} minimum={-360} maximum={360} step={1} onChange={(rotation) => update({ rotation })} />
-        <label><span>{t("ラップ")}</span><Select value={texture.wrap} onChange={(event) => update({ wrap: event.target.value as GfxTextTextureSettings["wrap"] })}>
-          <option value="repeat">Repeat</option>
-          <option value="clamp">Clamp</option>
-          <option value="mirror">Mirror</option>
-        </Select></label>
-      </div>
-    </>}
-    {dropStatus === "loading" && <div className="gfxtext-texture-message">{t("テクスチャを適用中…")}</div>}
-    {dropStatus === "error" && <div className="gfxtext-editor-error">{t("画像メディアのみドロップできます")}</div>}
-  </fieldset>;
+      {texture && (
+        <>
+          <div className="gfxtext-field-grid">
+            <NumberInput
+              label={t("繰り返し X")}
+              value={texture.repeatX}
+              minimum={-100}
+              maximum={100}
+              onChange={(repeatX) => update({ repeatX })}
+            />
+            <NumberInput
+              label={t("繰り返し Y")}
+              value={texture.repeatY}
+              minimum={-100}
+              maximum={100}
+              onChange={(repeatY) => update({ repeatY })}
+            />
+          </div>
+          <div className="gfxtext-field-grid">
+            <NumberInput
+              label={t("オフセット X")}
+              value={texture.offsetX}
+              minimum={-100}
+              maximum={100}
+              onChange={(offsetX) => update({ offsetX })}
+            />
+            <NumberInput
+              label={t("オフセット Y")}
+              value={texture.offsetY}
+              minimum={-100}
+              maximum={100}
+              onChange={(offsetY) => update({ offsetY })}
+            />
+          </div>
+          <div className="gfxtext-field-grid">
+            <NumberInput
+              label={t("回転（度）")}
+              value={texture.rotation}
+              minimum={-360}
+              maximum={360}
+              step={1}
+              onChange={(rotation) => update({ rotation })}
+            />
+            <label>
+              <span>{t("ラップ")}</span>
+              <Select
+                value={texture.wrap}
+                onChange={(event) => update({ wrap: event.target.value as GfxTextTextureSettings["wrap"] })}
+              >
+                <option value="repeat">Repeat</option>
+                <option value="clamp">Clamp</option>
+                <option value="mirror">Mirror</option>
+              </Select>
+            </label>
+          </div>
+        </>
+      )}
+      {dropStatus === "loading" && <div className="gfxtext-texture-message">{t("テクスチャを適用中…")}</div>}
+      {dropStatus === "error" && <div className="gfxtext-editor-error">{t("画像メディアのみドロップできます")}</div>}
+    </fieldset>
+  );
 }
 
 function hasMediaDrag(dataTransfer: DataTransfer) {
-  return dataTransfer.types.includes("application/x-gfxutl-asset")
-    || dataTransfer.types.includes("application/x-gfxutl-path")
-    || dataTransfer.types.includes("text/plain");
+  return (
+    dataTransfer.types.includes("application/x-gfxutl-asset") ||
+    dataTransfer.types.includes("application/x-gfxutl-path") ||
+    dataTransfer.types.includes("text/plain")
+  );
 }
 
 function readTextureDataUrl(file: File) {
   const extension = file.name.split(".").pop()?.toLowerCase();
-  const mimeType = extension === "png"
-    ? "image/png"
-    : extension === "jpg" || extension === "jpeg"
-      ? "image/jpeg"
-      : "image/webp";
+  const mimeType =
+    extension === "png" ? "image/png" : extension === "jpg" || extension === "jpeg" ? "image/jpeg" : "image/webp";
   const blob = file.type === mimeType ? file : file.slice(0, file.size, mimeType);
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Invalid texture data"));
+    reader.onload = () =>
+      typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Invalid texture data"));
     reader.onerror = () => reject(reader.error ?? new Error("Could not read texture"));
     reader.readAsDataURL(blob);
   });
 }
 
-function NumberInput({ label, value, minimum, maximum, step = 0.01, onChange }: { label: string; value: number; minimum: number; maximum?: number; step?: number; onChange: (value: number) => void }) {
-  return <label><span>{label}</span><Input type="number" min={minimum} max={maximum} step={step} value={value} onChange={(event) => {
-    const numeric = Number(event.target.value) || 0;
-    onChange(Math.max(minimum, maximum === undefined ? numeric : Math.min(maximum, numeric)));
-  }} /></label>;
+function NumberInput({
+  label,
+  value,
+  minimum,
+  maximum,
+  step = 0.01,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  minimum: number;
+  maximum?: number;
+  step?: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label>
+      <span>{label}</span>
+      <Input
+        type="number"
+        min={minimum}
+        max={maximum}
+        step={step}
+        value={value}
+        onChange={(event) => {
+          const numeric = Number(event.target.value) || 0;
+          onChange(Math.max(minimum, maximum === undefined ? numeric : Math.min(maximum, numeric)));
+        }}
+      />
+    </label>
+  );
 }

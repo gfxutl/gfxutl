@@ -10,7 +10,11 @@ function offlineAssetManifest(): Plugin {
   return {
     name: "gfxutl-offline-asset-manifest",
     generateBundle(_options, bundle) {
-      this.emitFile({ type: "asset", fileName: "asset-manifest.json", source: JSON.stringify(Object.keys(bundle).sort()) });
+      this.emitFile({
+        type: "asset",
+        fileName: "asset-manifest.json",
+        source: JSON.stringify(Object.keys(bundle).sort()),
+      });
     },
   };
 }

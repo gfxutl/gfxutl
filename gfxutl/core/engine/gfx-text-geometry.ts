@@ -92,12 +92,21 @@ class TypefaceGlyphSource implements GlyphSource {
     for (let cursor = 0; cursor < tokens.length;) {
       const operation = tokens[cursor++];
       const number = () => Number(tokens[cursor++]);
-      if (operation === "m" || operation === "l") commands.push({ type: operation.toUpperCase() as "M" | "L", x: number(), y: number() });
+      if (operation === "m" || operation === "l")
+        commands.push({ type: operation.toUpperCase() as "M" | "L", x: number(), y: number() });
       else if (operation === "q") {
-        const x = number(); const y = number(); const x1 = number(); const y1 = number();
+        const x = number();
+        const y = number();
+        const x1 = number();
+        const y1 = number();
         commands.push({ type: "Q", x, y, x1, y1 });
       } else if (operation === "b") {
-        const x = number(); const y = number(); const x1 = number(); const y1 = number(); const x2 = number(); const y2 = number();
+        const x = number();
+        const y = number();
+        const x1 = number();
+        const y1 = number();
+        const x2 = number();
+        const y2 = number();
         commands.push({ type: "C", x, y, x1, y1, x2, y2 });
       }
     }
@@ -106,8 +115,12 @@ class TypefaceGlyphSource implements GlyphSource {
     return glyph;
   }
 
-  kerning() { return 0; }
-  cacheSize() { return this.glyphCache.size; }
+  kerning() {
+    return 0;
+  }
+  cacheSize() {
+    return this.glyphCache.size;
+  }
 }
 
 class OpenTypeGlyphSource implements GlyphSource {
@@ -117,7 +130,11 @@ class OpenTypeGlyphSource implements GlyphSource {
   private readonly glyphById = new Map<number, OpenType.Glyph>();
   private readonly kerningCache = new Map<string, number>();
 
-  constructor(readonly id: string, private readonly font: OpenType.Font, private readonly variations: FontVariationSettings = {}) {
+  constructor(
+    readonly id: string,
+    private readonly font: OpenType.Font,
+    private readonly variations: FontVariationSettings = {},
+  ) {
     this.unitsPerEm = font.unitsPerEm;
     this.lineHeight = font.ascender - font.descender;
   }
@@ -128,19 +145,33 @@ class OpenTypeGlyphSource implements GlyphSource {
     // opentype.js is parsed in low-memory mode. charToGlyph materializes only
     // this glyph's outline from the font tables, rather than expanding the font.
     const source = this.font.charToGlyph(character);
-    const variableFont = this.font as OpenType.Font & { variation?: { getTransform(glyph: OpenType.Glyph, settings?: FontVariationSettings): OpenType.Glyph } };
-    const transformed = variableFont.variation && Object.keys(this.variations).length
-      ? variableFont.variation.getTransform(source, this.variations)
-      : source;
-    const path = source.getPath(0, 0, this.unitsPerEm, { kerning: false, variation: this.variations } as OpenType.RenderOptions, this.font);
+    const variableFont = this.font as OpenType.Font & {
+      variation?: { getTransform(glyph: OpenType.Glyph, settings?: FontVariationSettings): OpenType.Glyph };
+    };
+    const transformed =
+      variableFont.variation && Object.keys(this.variations).length
+        ? variableFont.variation.getTransform(source, this.variations)
+        : source;
+    const path = source.getPath(
+      0,
+      0,
+      this.unitsPerEm,
+      { kerning: false, variation: this.variations } as OpenType.RenderOptions,
+      this.font,
+    );
     const commands: GlyphCommand[] = [];
     for (const raw of path.commands) {
       if (raw.type === "M" || raw.type === "L") commands.push({ type: raw.type, x: raw.x, y: -raw.y });
       else if (raw.type === "Q") commands.push({ type: "Q", x: raw.x, y: -raw.y, x1: raw.x1, y1: -raw.y1 });
-      else if (raw.type === "C") commands.push({ type: "C", x: raw.x, y: -raw.y, x1: raw.x1, y1: -raw.y1, x2: raw.x2, y2: -raw.y2 });
+      else if (raw.type === "C")
+        commands.push({ type: "C", x: raw.x, y: -raw.y, x1: raw.x1, y1: -raw.y1, x2: raw.x2, y2: -raw.y2 });
       else if (raw.type === "Z") commands.push({ type: "Z" });
     }
-    const glyph = { id: source.index, advance: transformed.advanceWidth ?? source.advanceWidth ?? this.unitsPerEm, commands };
+    const glyph = {
+      id: source.index,
+      advance: transformed.advanceWidth ?? source.advanceWidth ?? this.unitsPerEm,
+      commands,
+    };
     this.glyphCache.set(character, glyph);
     this.glyphById.set(glyph.id, source);
     return glyph;
@@ -157,7 +188,9 @@ class OpenTypeGlyphSource implements GlyphSource {
     return value;
   }
 
-  cacheSize() { return this.glyphCache.size; }
+  cacheSize() {
+    return this.glyphCache.size;
+  }
 }
 
 const defaultFont = new TypefaceGlyphSource(helvetikerData as unknown as TypefaceData);
@@ -176,7 +209,10 @@ export function registerGfxTextFontVariation(fontId: string, sourceFontId: strin
 }
 
 export function releaseGfxTextFonts(fontIds?: string[]) {
-  for (const id of fontIds ?? [...localFonts.keys()]) { localFonts.delete(id); registeredOpenTypeFonts.delete(id); }
+  for (const id of fontIds ?? [...localFonts.keys()]) {
+    localFonts.delete(id);
+    registeredOpenTypeFonts.delete(id);
+  }
   derivedVariationFonts.clear();
 }
 
@@ -213,8 +249,22 @@ function glyphShapes(glyph: PreparedGlyph, scale: number, penX: number, penY: nu
   for (const command of glyph.commands) {
     if (command.type === "M") path.moveTo(penX + command.x * scale, penY + command.y * scale);
     else if (command.type === "L") path.lineTo(penX + command.x * scale, penY + command.y * scale);
-    else if (command.type === "Q") path.quadraticCurveTo(penX + command.x1 * scale, penY + command.y1 * scale, penX + command.x * scale, penY + command.y * scale);
-    else if (command.type === "C") path.bezierCurveTo(penX + command.x1 * scale, penY + command.y1 * scale, penX + command.x2 * scale, penY + command.y2 * scale, penX + command.x * scale, penY + command.y * scale);
+    else if (command.type === "Q")
+      path.quadraticCurveTo(
+        penX + command.x1 * scale,
+        penY + command.y1 * scale,
+        penX + command.x * scale,
+        penY + command.y * scale,
+      );
+    else if (command.type === "C")
+      path.bezierCurveTo(
+        penX + command.x1 * scale,
+        penY + command.y1 * scale,
+        penX + command.x2 * scale,
+        penY + command.y2 * scale,
+        penX + command.x * scale,
+        penY + command.y * scale,
+      );
     else path.currentPath?.closePath();
   }
   return path.toShapes();
@@ -234,7 +284,15 @@ interface GeometryBuffers {
   glyphUvs: number[];
 }
 
-function pushVertex(buffers: GeometryBuffers, point: THREE.Vector2, z: number, glyphIndex: number, delay: number, origin: THREE.Vector2, size: number) {
+function pushVertex(
+  buffers: GeometryBuffers,
+  point: THREE.Vector2,
+  z: number,
+  glyphIndex: number,
+  delay: number,
+  origin: THREE.Vector2,
+  size: number,
+) {
   buffers.positions.push(point.x, point.y, z);
   buffers.uvs.push(point.x, point.y);
   buffers.glyphIndices.push(glyphIndex);
@@ -243,19 +301,62 @@ function pushVertex(buffers: GeometryBuffers, point: THREE.Vector2, z: number, g
   buffers.glyphUvs.push((point.x - origin.x) / size + 0.5, (point.y - origin.y) / size + 0.5);
 }
 
-function pushFace(buffers: GeometryBuffers, points: THREE.Vector2[], face: number[], z: number, reverse: boolean, glyphIndex: number, delay: number, origin: THREE.Vector2, size: number) {
+function pushFace(
+  buffers: GeometryBuffers,
+  points: THREE.Vector2[],
+  face: number[],
+  z: number,
+  reverse: boolean,
+  glyphIndex: number,
+  delay: number,
+  origin: THREE.Vector2,
+  size: number,
+) {
   const indices = reverse ? [face[2], face[1], face[0]] : face;
   for (const index of indices) pushVertex(buffers, points[index], z, glyphIndex, delay, origin, size);
 }
 
-function pushSide(buffers: GeometryBuffers, a: THREE.Vector2, b: THREE.Vector2, depth: number, reverse: boolean, glyphIndex: number, delay: number, origin: THREE.Vector2, size: number) {
+function pushSide(
+  buffers: GeometryBuffers,
+  a: THREE.Vector2,
+  b: THREE.Vector2,
+  depth: number,
+  reverse: boolean,
+  glyphIndex: number,
+  delay: number,
+  origin: THREE.Vector2,
+  size: number,
+) {
   const vertices = reverse
-    ? [[a, 0], [b, 0], [b, depth], [a, 0], [b, depth], [a, depth]] as const
-    : [[a, 0], [b, depth], [b, 0], [a, 0], [a, depth], [b, depth]] as const;
+    ? ([
+        [a, 0],
+        [b, 0],
+        [b, depth],
+        [a, 0],
+        [b, depth],
+        [a, depth],
+      ] as const)
+    : ([
+        [a, 0],
+        [b, depth],
+        [b, 0],
+        [a, 0],
+        [a, depth],
+        [b, depth],
+      ] as const);
   for (const [point, z] of vertices) pushVertex(buffers, point, z, glyphIndex, delay, origin, size);
 }
 
-function appendShape(buffers: GeometryBuffers, shape: THREE.Shape, depth: number, segments: number, glyphIndex: number, delay: number, origin: THREE.Vector2, size: number) {
+function appendShape(
+  buffers: GeometryBuffers,
+  shape: THREE.Shape,
+  depth: number,
+  segments: number,
+  glyphIndex: number,
+  delay: number,
+  origin: THREE.Vector2,
+  size: number,
+) {
   const extracted = shape.extractPoints(segments);
   let contour = cleanContour(extracted.shape);
   if (!THREE.ShapeUtils.isClockWise(contour)) contour.reverse();
@@ -271,7 +372,17 @@ function appendShape(buffers: GeometryBuffers, shape: THREE.Shape, depth: number
   const rings = [contour, ...holes];
   rings.forEach((ring, ringIndex) => {
     for (let index = 0; index < ring.length; index++) {
-      pushSide(buffers, ring[index], ring[(index + 1) % ring.length], depth, ringIndex > 0, glyphIndex, delay, origin, size);
+      pushSide(
+        buffers,
+        ring[index],
+        ring[(index + 1) % ring.length],
+        depth,
+        ringIndex > 0,
+        glyphIndex,
+        delay,
+        origin,
+        size,
+      );
     }
   });
 }
@@ -298,7 +409,14 @@ export class GfxTextGeometry extends THREE.BufferGeometry {
     // and a preview render are queued close together.
     const source = sourceFor(spec.fontId, spec.fontVariations);
     const scale = size / source.unitsPerEm;
-    const buffers: GeometryBuffers = { positions: [], uvs: [], glyphIndices: [], glyphDelays: [], glyphOrigins: [], glyphUvs: [] };
+    const buffers: GeometryBuffers = {
+      positions: [],
+      uvs: [],
+      glyphIndices: [],
+      glyphDelays: [],
+      glyphOrigins: [],
+      glyphUvs: [],
+    };
     const glyphs: GfxTextGlyphLayout[] = [];
     let penX = 0;
     let penY = 0;
@@ -321,8 +439,18 @@ export class GfxTextGeometry extends THREE.BufferGeometry {
       const origin = new THREE.Vector2(penX + advance / 2, penY);
       const vertexStart = buffers.positions.length / 3;
       const delay = characterIndex * stagger;
-      for (const shape of glyphShapes(glyph, scale, penX, penY)) appendShape(buffers, shape, depth, segments, characterIndex, delay, origin, size);
-      glyphs.push({ character, characterIndex, glyphId: glyph.id, origin: [origin.x, origin.y], advance, vertexStart, vertexCount: buffers.positions.length / 3 - vertexStart, delay });
+      for (const shape of glyphShapes(glyph, scale, penX, penY))
+        appendShape(buffers, shape, depth, segments, characterIndex, delay, origin, size);
+      glyphs.push({
+        character,
+        characterIndex,
+        glyphId: glyph.id,
+        origin: [origin.x, origin.y],
+        advance,
+        vertexStart,
+        vertexCount: buffers.positions.length / 3 - vertexStart,
+        delay,
+      });
       penX += advance;
       width = Math.max(width, penX);
       previous = glyph;
@@ -342,9 +470,13 @@ export class GfxTextGeometry extends THREE.BufferGeometry {
       const centerY = (bounds.min.y + bounds.max.y) / 2;
       this.translate(-centerX, -centerY, 0);
       const origins = this.getAttribute(GFX_TEXT_ATTRIBUTES.glyphOrigin) as THREE.BufferAttribute;
-      for (let index = 0; index < origins.count; index++) origins.setXYZ(index, origins.getX(index) - centerX, origins.getY(index) - centerY, 0);
+      for (let index = 0; index < origins.count; index++)
+        origins.setXYZ(index, origins.getX(index) - centerX, origins.getY(index) - centerY, 0);
       origins.needsUpdate = true;
-      for (const glyph of glyphs) { glyph.origin[0] -= centerX; glyph.origin[1] -= centerY; }
+      for (const glyph of glyphs) {
+        glyph.origin[0] -= centerX;
+        glyph.origin[1] -= centerY;
+      }
       this.computeBoundingBox();
       this.computeBoundingSphere();
     }

@@ -5,5 +5,7 @@ import { shapeFrom } from "./shape-path";
 
 export default class ShapeObject extends BuiltInObject {
   static readonly objectKind = "shape" as const;
-  static createGeometry(spec: GeometrySpec) { return new THREE.ShapeGeometry(shapeFrom(spec), spec.args?.[0]); }
+  static createGeometry(spec: GeometrySpec) {
+    return new THREE.ShapeGeometry(shapeFrom(spec), spec.args?.[0]);
+  }
 }

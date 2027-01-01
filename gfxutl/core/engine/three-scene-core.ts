@@ -1,5 +1,17 @@
 import * as THREE from "three/webgpu";
-import { float, normalLocal, positionLocal, sin, texture as textureNode, textureSize, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
+import {
+  float,
+  normalLocal,
+  positionLocal,
+  sin,
+  texture as textureNode,
+  textureSize,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} from "three/tsl";
 import type { ClipEffect, GeometrySpec, SceneMaterialSpec, SceneObjectSpec } from "../protocol/engine-protocol";
 import { OwnedResources } from "./owned-resources";
 import { createGeometry } from "./three-geometry-factory";
@@ -33,17 +45,27 @@ interface SceneRecord {
   transformSignature: string;
 }
 
-interface CachedGeometry { geometry: THREE.BufferGeometry; refs: number }
+interface CachedGeometry {
+  geometry: THREE.BufferGeometry;
+  refs: number;
+}
 
 export class ThreeSceneCore {
   private objects = new Map<string, SceneRecord>();
   private geometries = new Map<string, CachedGeometry>();
 
-  constructor(readonly scene: THREE.Scene, private resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined) {}
+  constructor(
+    readonly scene: THREE.Scene,
+    private resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+  ) {}
 
-  get size() { return this.objects.size; }
+  get size() {
+    return this.objects.size;
+  }
 
-  getObject(id: string) { return this.objects.get(id)?.root; }
+  getObject(id: string) {
+    return this.objects.get(id)?.root;
+  }
 
   async upsert(spec: SceneObjectSpec) {
     const canvasText = spec.geometry.kind === "text2d" ? spec.geometry : undefined;
@@ -51,7 +73,8 @@ export class ThreeSceneCore {
     const geometryKey = JSON.stringify(canvasText ? textShape : spec.geometry);
     const outlineWidth = Math.max(0, spec.material?.outlineWidth ?? 0);
     const shapeSignature = `${geometryKey}:${outlineWidth}:${spec.instances?.length ?? 0}`;
-    const primitive = spec.geometry.kind === "edges" || spec.geometry.kind === "wireframe" ? "line" : spec.primitive ?? "mesh";
+    const primitive =
+      spec.geometry.kind === "edges" || spec.geometry.kind === "wireframe" ? "line" : (spec.primitive ?? "mesh");
     const isLine = primitive === "line";
     const materialKind = isLine ? "line" : `${primitive}:${spec.material?.kind ?? "basic"}`;
     let record = this.objects.get(spec.id);
@@ -60,14 +83,21 @@ export class ThreeSceneCore {
       if (record) this.remove(spec.id);
       const ObjectClass = await loadBuiltInObjectClass(spec.geometry.kind);
       const geometry = await this.acquireGeometry(geometryKey, spec);
-      const material = isLine ? createLineMaterial(spec.material)
-        : primitive === "points" ? createPointsMaterial(spec.material, this.resolveTexture)
-          : primitive === "sprite" ? createSpriteMaterial(spec.material, this.resolveTexture)
+      const material = isLine
+        ? createLineMaterial(spec.material)
+        : primitive === "points"
+          ? createPointsMaterial(spec.material, this.resolveTexture)
+          : primitive === "sprite"
+            ? createSpriteMaterial(spec.material, this.resolveTexture)
             : createMeshMaterial(spec.material, this.resolveTexture);
-      const fill = isLine ? new THREE.LineSegments(geometry, material as THREE.LineBasicMaterial)
-        : primitive === "points" ? new THREE.Points(geometry, material as THREE.PointsMaterial)
-          : primitive === "sprite" ? new THREE.Sprite(material as THREE.SpriteMaterial)
-            : spec.instances?.length ? new THREE.InstancedMesh(geometry, material, spec.instances.length)
+      const fill = isLine
+        ? new THREE.LineSegments(geometry, material as THREE.LineBasicMaterial)
+        : primitive === "points"
+          ? new THREE.Points(geometry, material as THREE.PointsMaterial)
+          : primitive === "sprite"
+            ? new THREE.Sprite(material as THREE.SpriteMaterial)
+            : spec.instances?.length
+              ? new THREE.InstancedMesh(geometry, material, spec.instances.length)
               : new ObjectClass(geometry, material);
       let root: THREE.Object3D = fill;
       let outline: THREE.Mesh | undefined;
@@ -88,19 +118,37 @@ export class ThreeSceneCore {
         group.add(fill);
         root = group;
       }
-      record = { root, fill, outline, pickProxy, geometryKey, shapeSignature, materialKind, materialSignature: "", shadowSignature: "", instancesSignature: "", transformSignature: "" };
+      record = {
+        root,
+        fill,
+        outline,
+        pickProxy,
+        geometryKey,
+        shapeSignature,
+        materialKind,
+        materialSignature: "",
+        shadowSignature: "",
+        instancesSignature: "",
+        transformSignature: "",
+      };
       this.objects.set(spec.id, record);
     }
 
     // THREE-OPT: retain materials and touch GPU-facing uniforms only when their spec changed.
-    const materialSignature = JSON.stringify([optimizedMaterialSignature(spec.material), canvasText?.color, canvasText?.outlineColor]);
+    const materialSignature = JSON.stringify([
+      optimizedMaterialSignature(spec.material),
+      canvasText?.color,
+      canvasText?.outlineColor,
+    ]);
     if (record.materialSignature !== materialSignature) {
       updateMaterial(record.fill.material, spec.material, this.resolveTexture, canvasText);
       if (record.outline) updateOutlineMaterial(record.outline.material, spec.material);
       record.materialSignature = materialSignature;
     }
     if (canvasText) record.fill.userData.gfxTextCaretColor = canvasText.color ?? 0x202020;
-    record.fill.frustumCulled = !(spec.material?.effects ?? []).some((effect) => effect.enabled && !isNeutralClipEffect(effect) && effect.kind === "meshDeform");
+    record.fill.frustumCulled = !(spec.material?.effects ?? []).some(
+      (effect) => effect.enabled && !isNeutralClipEffect(effect) && effect.kind === "meshDeform",
+    );
     const instancesSignature = JSON.stringify(spec.instances ?? []);
     if (record.fill instanceof THREE.InstancedMesh && record.instancesSignature !== instancesSignature) {
       updateInstances(record.fill, spec.instances ?? []);
@@ -137,7 +185,10 @@ export class ThreeSceneCore {
 
   private async acquireGeometry(key: string, spec: SceneObjectSpec) {
     const cached = this.geometries.get(key);
-    if (cached) { cached.refs++; return cached.geometry; }
+    if (cached) {
+      cached.refs++;
+      return cached.geometry;
+    }
     const geometry = await createGeometry(spec.geometry);
     this.geometries.set(key, { geometry, refs: 1 });
     return geometry;
@@ -182,12 +233,26 @@ function createTextPickProxy(source: THREE.BufferGeometry) {
   if (!bounds || bounds.isEmpty()) return undefined;
   const z = bounds.max.z + 0.0001;
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute([
-    bounds.min.x, bounds.min.y, z,
-    bounds.max.x, bounds.min.y, z,
-    bounds.max.x, bounds.max.y, z,
-    bounds.min.x, bounds.max.y, z,
-  ], 3));
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+      [
+        bounds.min.x,
+        bounds.min.y,
+        z,
+        bounds.max.x,
+        bounds.min.y,
+        z,
+        bounds.max.x,
+        bounds.max.y,
+        z,
+        bounds.min.x,
+        bounds.max.y,
+        z,
+      ],
+      3,
+    ),
+  );
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
@@ -221,7 +286,8 @@ export function createNormalExtrudedOutlineMaterial(spec: SceneMaterialSpec = {}
 }
 
 function canParent(object: THREE.Object3D, parent: THREE.Object3D) {
-  for (let current: THREE.Object3D | null = parent; current; current = current.parent) if (current === object) return false;
+  for (let current: THREE.Object3D | null = parent; current; current = current.parent)
+    if (current === object) return false;
   return object !== parent;
 }
 
@@ -260,7 +326,13 @@ function materialSide(side: SceneMaterialSpec["side"]) {
 }
 
 function materialBlending(blending: SceneMaterialSpec["blending"]) {
-  return ({ normal: THREE.NormalBlending, add: THREE.AdditiveBlending, multiply: THREE.MultiplyBlending, subtract: THREE.SubtractiveBlending, none: THREE.NoBlending })[blending ?? "normal"];
+  return {
+    normal: THREE.NormalBlending,
+    add: THREE.AdditiveBlending,
+    multiply: THREE.MultiplyBlending,
+    subtract: THREE.SubtractiveBlending,
+    none: THREE.NoBlending,
+  }[blending ?? "normal"];
 }
 
 function optimizedMaterialSignature(spec: SceneMaterialSpec = {}) {
@@ -271,7 +343,12 @@ function optimizedMaterialSignature(spec: SceneMaterialSpec = {}) {
 }
 
 function hasEffectAlpha(spec: SceneMaterialSpec) {
-  return Boolean(spec.masks?.some((mask) => mask.enabled)) || (spec.effects ?? []).some((effect) => effect.enabled && !isNeutralClipEffect(effect) && clipEffectChangesAlpha(effect));
+  return (
+    Boolean(spec.masks?.some((mask) => mask.enabled)) ||
+    (spec.effects ?? []).some(
+      (effect) => effect.enabled && !isNeutralClipEffect(effect) && clipEffectChangesAlpha(effect),
+    )
+  );
 }
 
 function commonMaterialOptions(spec: SceneMaterialSpec = {}) {
@@ -297,27 +374,44 @@ function attachMaterialOpacityControl(material: THREE.Material, opacity: number)
   material.userData.gfxOpacityNode = opacityNode;
 }
 
-function createMeshMaterial(spec: SceneMaterialSpec = {}, resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined): THREE.Material {
+function createMeshMaterial(
+  spec: SceneMaterialSpec = {},
+  resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+): THREE.Material {
   const options = commonMaterialOptions(spec);
   let material: THREE.Material;
   if (spec.kind === "normal") material = new THREE.MeshNormalNodeMaterial(options);
-  else if (spec.kind === "lambert") material = new THREE.MeshLambertNodeMaterial({ ...options, emissive: spec.emissive ?? 0x000000 });
-  else if (spec.kind === "phong") material = new THREE.MeshPhongNodeMaterial({ ...options, emissive: spec.emissive ?? 0x000000, shininess: spec.shininess ?? 30 });
+  else if (spec.kind === "lambert")
+    material = new THREE.MeshLambertNodeMaterial({ ...options, emissive: spec.emissive ?? 0x000000 });
+  else if (spec.kind === "phong")
+    material = new THREE.MeshPhongNodeMaterial({
+      ...options,
+      emissive: spec.emissive ?? 0x000000,
+      shininess: spec.shininess ?? 30,
+    });
   else if (spec.kind === "toon") material = new THREE.MeshToonNodeMaterial(options);
-  else if (spec.kind === "standard") material = new THREE.MeshStandardNodeMaterial({ ...options, emissive: spec.emissive ?? 0x000000, emissiveIntensity: spec.emissiveIntensity ?? 1, roughness: spec.roughness ?? 0.5, metalness: spec.metalness ?? 0 });
-  else if (spec.kind === "physical") material = new THREE.MeshPhysicalNodeMaterial({
-    ...options,
-    emissive: spec.emissive ?? 0x000000,
-    emissiveIntensity: spec.emissiveIntensity ?? 1,
-    roughness: spec.roughness ?? 0.5,
-    metalness: spec.metalness ?? 0,
-    clearcoat: spec.clearcoat ?? 0,
-    clearcoatRoughness: spec.clearcoatRoughness ?? 0,
-    transmission: spec.transmission ?? 0,
-    thickness: spec.thickness ?? 0,
-    ior: spec.ior ?? 1.5,
-    sheen: spec.sheen ?? 0,
-  });
+  else if (spec.kind === "standard")
+    material = new THREE.MeshStandardNodeMaterial({
+      ...options,
+      emissive: spec.emissive ?? 0x000000,
+      emissiveIntensity: spec.emissiveIntensity ?? 1,
+      roughness: spec.roughness ?? 0.5,
+      metalness: spec.metalness ?? 0,
+    });
+  else if (spec.kind === "physical")
+    material = new THREE.MeshPhysicalNodeMaterial({
+      ...options,
+      emissive: spec.emissive ?? 0x000000,
+      emissiveIntensity: spec.emissiveIntensity ?? 1,
+      roughness: spec.roughness ?? 0.5,
+      metalness: spec.metalness ?? 0,
+      clearcoat: spec.clearcoat ?? 0,
+      clearcoatRoughness: spec.clearcoatRoughness ?? 0,
+      transmission: spec.transmission ?? 0,
+      thickness: spec.thickness ?? 0,
+      ior: spec.ior ?? 1.5,
+      sheen: spec.sheen ?? 0,
+    });
   else material = new THREE.MeshBasicNodeMaterial(options);
   if ("flatShading" in material) material.flatShading = spec.flatShading ?? false;
   attachMaterialOpacityControl(material, spec.opacity ?? 1);
@@ -327,28 +421,79 @@ function createMeshMaterial(spec: SceneMaterialSpec = {}, resolveTexture?: (asse
 }
 
 function createLineMaterial(spec: SceneMaterialSpec = {}) {
-  const material = new THREE.LineBasicNodeMaterial({ color: spec.color ?? 0xffffff, transparent: spec.transparent ?? (spec.opacity ?? 1) < 1, opacity: spec.opacity ?? 1, depthTest: spec.depthTest ?? true, depthWrite: spec.depthWrite ?? true, blending: materialBlending(spec.blending) });
+  const material = new THREE.LineBasicNodeMaterial({
+    color: spec.color ?? 0xffffff,
+    transparent: spec.transparent ?? (spec.opacity ?? 1) < 1,
+    opacity: spec.opacity ?? 1,
+    depthTest: spec.depthTest ?? true,
+    depthWrite: spec.depthWrite ?? true,
+    blending: materialBlending(spec.blending),
+  });
   attachMaterialOpacityControl(material, spec.opacity ?? 1);
   return material;
 }
 
-function createPointsMaterial(spec: SceneMaterialSpec = {}, resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined) {
-  const material = new THREE.PointsNodeMaterial({ color: spec.color ?? 0xffffff, size: spec.pointSize ?? 0.08, sizeAttenuation: spec.sizeAttenuation ?? true, transparent: spec.transparent ?? (spec.opacity ?? 1) < 1, opacity: spec.opacity ?? 1, depthTest: spec.depthTest ?? true, depthWrite: spec.depthWrite ?? true, blending: materialBlending(spec.blending) });
+function createPointsMaterial(
+  spec: SceneMaterialSpec = {},
+  resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+) {
+  const material = new THREE.PointsNodeMaterial({
+    color: spec.color ?? 0xffffff,
+    size: spec.pointSize ?? 0.08,
+    sizeAttenuation: spec.sizeAttenuation ?? true,
+    transparent: spec.transparent ?? (spec.opacity ?? 1) < 1,
+    opacity: spec.opacity ?? 1,
+    depthTest: spec.depthTest ?? true,
+    depthWrite: spec.depthWrite ?? true,
+    blending: materialBlending(spec.blending),
+  });
   attachMaterialOpacityControl(material, spec.opacity ?? 1);
   applyMaterialEffects(material, spec, resolveTexture);
   return material;
 }
 
-function createSpriteMaterial(spec: SceneMaterialSpec = {}, resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined) {
-  const material = new THREE.SpriteNodeMaterial({ color: spec.color ?? 0xffffff, transparent: spec.transparent ?? (spec.opacity ?? 1) < 1, opacity: spec.opacity ?? 1, depthTest: spec.depthTest ?? true, depthWrite: spec.depthWrite ?? true, blending: materialBlending(spec.blending) });
+function createSpriteMaterial(
+  spec: SceneMaterialSpec = {},
+  resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+) {
+  const material = new THREE.SpriteNodeMaterial({
+    color: spec.color ?? 0xffffff,
+    transparent: spec.transparent ?? (spec.opacity ?? 1) < 1,
+    opacity: spec.opacity ?? 1,
+    depthTest: spec.depthTest ?? true,
+    depthWrite: spec.depthWrite ?? true,
+    blending: materialBlending(spec.blending),
+  });
   attachMaterialOpacityControl(material, spec.opacity ?? 1);
   applyMaterialEffects(material, spec, resolveTexture);
   return material;
 }
 
-function updateMaterial(material: THREE.Material | THREE.Material[], spec: SceneMaterialSpec = {}, resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined, canvasText?: GeometrySpec) {
+function updateMaterial(
+  material: THREE.Material | THREE.Material[],
+  spec: SceneMaterialSpec = {},
+  resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+  canvasText?: GeometrySpec,
+) {
   for (const item of Array.isArray(material) ? material : [material]) {
-    const mutable = item as THREE.Material & { color?: THREE.Color; emissive?: THREE.Color; emissiveIntensity?: number; roughness?: number; metalness?: number; clearcoat?: number; clearcoatRoughness?: number; transmission?: number; thickness?: number; ior?: number; sheen?: number; shininess?: number; wireframe?: boolean; flatShading?: boolean; size?: number; sizeAttenuation?: boolean };
+    const mutable = item as THREE.Material & {
+      color?: THREE.Color;
+      emissive?: THREE.Color;
+      emissiveIntensity?: number;
+      roughness?: number;
+      metalness?: number;
+      clearcoat?: number;
+      clearcoatRoughness?: number;
+      transmission?: number;
+      thickness?: number;
+      ior?: number;
+      sheen?: number;
+      shininess?: number;
+      wireframe?: boolean;
+      flatShading?: boolean;
+      size?: number;
+      sizeAttenuation?: boolean;
+    };
     mutable.color?.setHex(spec.color ?? 0xffffff);
     mutable.emissive?.setHex(spec.emissive ?? 0x000000);
     if (mutable.emissiveIntensity !== undefined) mutable.emissiveIntensity = spec.emissiveIntensity ?? 1;
@@ -364,7 +509,10 @@ function updateMaterial(material: THREE.Material | THREE.Material[], spec: Scene
     if (mutable.wireframe !== undefined) mutable.wireframe = spec.wireframe ?? false;
     if (mutable.size !== undefined) mutable.size = Math.max(0.001, spec.pointSize ?? 0.08);
     if (mutable.sizeAttenuation !== undefined) mutable.sizeAttenuation = spec.sizeAttenuation ?? true;
-    if (mutable.flatShading !== undefined && mutable.flatShading !== (spec.flatShading ?? false)) { mutable.flatShading = spec.flatShading ?? false; mutable.needsUpdate = true; }
+    if (mutable.flatShading !== undefined && mutable.flatShading !== (spec.flatShading ?? false)) {
+      mutable.flatShading = spec.flatShading ?? false;
+      mutable.needsUpdate = true;
+    }
     const opacity = spec.opacity ?? 1;
     updateVisualOpacityControl(mutable, opacity);
     const effectAlpha = hasEffectAlpha(spec);
@@ -379,36 +527,64 @@ function updateMaterial(material: THREE.Material | THREE.Material[], spec: Scene
   }
 }
 
-function applyMaterialTextures(material: THREE.Material, spec: SceneMaterialSpec, resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined) {
+function applyMaterialTextures(
+  material: THREE.Material,
+  spec: SceneMaterialSpec,
+  resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+) {
   const mutable = material as THREE.Material & Record<string, unknown>;
   const assignments: Array<[string, string | undefined, "color" | "data" | "normal"]> = [
-    ["map", spec.mapAssetId, "color"], ["normalMap", spec.normalMapAssetId, "normal"],
-    ["roughnessMap", spec.roughnessMapAssetId, "data"], ["metalnessMap", spec.metalnessMapAssetId, "data"],
-    ["emissiveMap", spec.emissiveMapAssetId, "color"], ["alphaMap", spec.alphaMapAssetId, "data"], ["aoMap", spec.aoMapAssetId, "data"],
+    ["map", spec.mapAssetId, "color"],
+    ["normalMap", spec.normalMapAssetId, "normal"],
+    ["roughnessMap", spec.roughnessMapAssetId, "data"],
+    ["metalnessMap", spec.metalnessMapAssetId, "data"],
+    ["emissiveMap", spec.emissiveMapAssetId, "color"],
+    ["alphaMap", spec.alphaMapAssetId, "data"],
+    ["aoMap", spec.aoMapAssetId, "data"],
   ];
   let changed = false;
   for (const [property, assetId, usage] of assignments) {
     if (!(property in mutable)) continue;
-    const objectMap = property === "map" ? material.userData.gfxObjectMap as THREE.Texture | undefined : undefined;
-    const next = assetId ? resolveTexture?.(assetId, usage) ?? null : objectMap ?? null;
-    if (mutable[property] !== next) { mutable[property] = next; changed = true; }
+    const objectMap = property === "map" ? (material.userData.gfxObjectMap as THREE.Texture | undefined) : undefined;
+    const next = assetId ? (resolveTexture?.(assetId, usage) ?? null) : (objectMap ?? null);
+    if (mutable[property] !== next) {
+      mutable[property] = next;
+      changed = true;
+    }
   }
   if (changed) material.needsUpdate = true;
 }
 
-function applyMaterialEffects(material: THREE.Material, spec: SceneMaterialSpec, resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined, canvasText?: GeometrySpec) {
-  const nodeMaterial = material as THREE.Material & { colorNode?: unknown; positionNode?: unknown; map?: THREE.Texture | null };
+function applyMaterialEffects(
+  material: THREE.Material,
+  spec: SceneMaterialSpec,
+  resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+  canvasText?: GeometrySpec,
+) {
+  const nodeMaterial = material as THREE.Material & {
+    colorNode?: unknown;
+    positionNode?: unknown;
+    map?: THREE.Texture | null;
+  };
   if (!("colorNode" in nodeMaterial)) return;
   const enabledEffects = (spec.effects ?? []).filter(isShaderEffect);
   const activeMasks = (spec.masks ?? []).filter((mask) => mask.enabled);
-  const colorMask = Boolean(canvasText && material.userData.gfxTextColorMask && nodeMaterial.map && nodeMaterial.map === material.userData.gfxObjectMap);
+  const colorMask = Boolean(
+    canvasText &&
+    material.userData.gfxTextColorMask &&
+    nodeMaterial.map &&
+    nodeMaterial.map === material.userData.gfxObjectMap,
+  );
   const state = (material.userData.gfxMaterialEffects ??= new MaterialEffects()) as MaterialEffects;
-  state.color.value.setHex(canvasText && colorMask ? canvasText.color ?? 0x202020 : spec.color ?? 0xffffff);
+  state.color.value.setHex(canvasText && colorMask ? (canvasText.color ?? 0x202020) : (spec.color ?? 0xffffff));
   state.outlineColor.value.setHex(canvasText?.outlineColor ?? 0xffffff);
   state.effectColors.update(enabledEffects, activeMasks);
   const signature = JSON.stringify([
-    shaderEffectStructure(enabledEffects), maskStructure(activeMasks), nodeMaterial.map?.uuid, colorMask,
-    activeMasks.map((mask) => mask.sourceAssetId ? resolveTexture?.(mask.sourceAssetId, "data")?.uuid : null),
+    shaderEffectStructure(enabledEffects),
+    maskStructure(activeMasks),
+    nodeMaterial.map?.uuid,
+    colorMask,
+    activeMasks.map((mask) => (mask.sourceAssetId ? resolveTexture?.(mask.sourceAssetId, "data")?.uuid : null)),
   ]);
   if (state.signature === signature) return;
   state.resources.dispose();
@@ -443,19 +619,38 @@ function applyMaterialEffects(material: THREE.Material, spec: SceneMaterialSpec,
   };
   const sourceSize: any = nodeMaterial.map ? textureSize(textureNode(nodeMaterial.map)) : null;
   const texel = sourceSize ? vec2(float(1).div(sourceSize.x), float(1).div(sourceSize.y)) : vec2(1 / 1024);
-  let rgba: any = applyClipEffectNodes({ resources: state.resources, sample, effects, filterMasks, texel, resolveColor: state.effectColors.resolve, resolveScalar: state.effectColors.resolveScalar, resolveRegion: state.effectColors.resolveRegion });
-  rgba = applyClipMaskNodes(rgba, activeMasks, uv(), (assetId, coordinates) => {
-    const maskTexture = resolveTexture?.(assetId, "data");
-    if (!maskTexture) return undefined;
-    const node: any = textureNode(maskTexture, coordinates);
-    node.setUpdateMatrix(true);
-    return node;
-  }, state.effectColors.resolveMask);
+  let rgba: any = applyClipEffectNodes({
+    resources: state.resources,
+    sample,
+    effects,
+    filterMasks,
+    texel,
+    resolveColor: state.effectColors.resolve,
+    resolveScalar: state.effectColors.resolveScalar,
+    resolveRegion: state.effectColors.resolveRegion,
+  });
+  rgba = applyClipMaskNodes(
+    rgba,
+    activeMasks,
+    uv(),
+    (assetId, coordinates) => {
+      const maskTexture = resolveTexture?.(assetId, "data");
+      if (!maskTexture) return undefined;
+      const node: any = textureNode(maskTexture, coordinates);
+      node.setUpdateMatrix(true);
+      return node;
+    },
+    state.effectColors.resolveMask,
+  );
   nodeMaterial.colorNode = rgba;
   material.needsUpdate = true;
 }
 
-function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = createFilterRegionNodeCache(), bindings = new EffectColorBindings()) {
+function meshDeformedPosition(
+  effects: readonly ClipEffect[],
+  filterMasks = createFilterRegionNodeCache(),
+  bindings = new EffectColorBindings(),
+) {
   let displaced: any = positionLocal;
   let active = false;
   for (const effect of effects) {
@@ -463,8 +658,11 @@ function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = crea
     active = true;
     const angle = bindings.resolveScalar(effect, "angle", 0).mul(Math.PI / 180);
     const coordinate = displaced.x.mul(angle.cos()).add(displaced.y.mul(angle.sin()));
-    const wave = sin(coordinate.mul(bindings.resolveScalar(effect, "frequency", 2).max(0)).add(bindings.resolveScalar(effect, "phase", 0).mul(Math.PI / 180)))
-      .mul(bindings.resolveScalar(effect, "amount", 25).div(100));
+    const wave = sin(
+      coordinate
+        .mul(bindings.resolveScalar(effect, "frequency", 2).max(0))
+        .add(bindings.resolveScalar(effect, "phase", 0).mul(Math.PI / 180)),
+    ).mul(bindings.resolveScalar(effect, "amount", 25).div(100));
     const regionMask = effect.filterRegion ? bindings.resolveRegion(effect, true) : float(1);
     displaced = displaced.add(vec3(angle.sin().negate(), angle.cos(), 0).mul(wave).mul(regionMask));
   }

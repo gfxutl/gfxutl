@@ -13,7 +13,10 @@ export type GeometryResolver = (spec: GeometrySpec) => Promise<THREE.BufferGeome
 export abstract class BuiltInObject extends THREE.Mesh {
   static readonly objectKind: GeometryKind;
 
-  static createGeometry(_spec: GeometrySpec, _resolveGeometry: GeometryResolver): Promise<THREE.BufferGeometry> | THREE.BufferGeometry {
+  static createGeometry(
+    _spec: GeometrySpec,
+    _resolveGeometry: GeometryResolver,
+  ): Promise<THREE.BufferGeometry> | THREE.BufferGeometry {
     throw new Error("Built-in object did not implement createGeometry()");
   }
 
@@ -26,7 +29,10 @@ export abstract class BuiltInObject extends THREE.Mesh {
 
 export interface BuiltInObjectClass {
   readonly objectKind: GeometryKind;
-  createGeometry(spec: GeometrySpec, resolveGeometry: GeometryResolver): Promise<THREE.BufferGeometry> | THREE.BufferGeometry;
+  createGeometry(
+    spec: GeometrySpec,
+    resolveGeometry: GeometryResolver,
+  ): Promise<THREE.BufferGeometry> | THREE.BufferGeometry;
   new (geometry: THREE.BufferGeometry, material?: THREE.Material | THREE.Material[]): BuiltInObject;
 }
 

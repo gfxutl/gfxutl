@@ -31,17 +31,18 @@ export function timelineRect(clip: TimelineClip): TimelineRect {
 }
 
 export function rectContains(outer: TimelineRect, inner: TimelineRect) {
-  return inner.left >= outer.left - EPSILON
-    && inner.right <= outer.right + EPSILON
-    && inner.top >= outer.top - EPSILON
-    && inner.bottom <= outer.bottom + EPSILON;
+  return (
+    inner.left >= outer.left - EPSILON &&
+    inner.right <= outer.right + EPSILON &&
+    inner.top >= outer.top - EPSILON &&
+    inner.bottom <= outer.bottom + EPSILON
+  );
 }
 
 export function rectsOverlap(a: TimelineRect, b: TimelineRect) {
-  return a.left < b.right - EPSILON
-    && a.right > b.left + EPSILON
-    && a.top < b.bottom - EPSILON
-    && a.bottom > b.top + EPSILON;
+  return (
+    a.left < b.right - EPSILON && a.right > b.left + EPSILON && a.top < b.bottom - EPSILON && a.bottom > b.top + EPSILON
+  );
 }
 
 /** A group edge may never pass through another timeline object. */
@@ -69,8 +70,7 @@ export function assignTimelineGroups(clips: readonly TimelineClip[]): TimelineCl
       .filter((group) => {
         if (group.id === clip.id) return false;
         const groupRect = timelineRect(group);
-        return rectContains(groupRect, rect)
-          && (clip.kind !== "group" || rectArea(groupRect) > area + EPSILON);
+        return rectContains(groupRect, rect) && (clip.kind !== "group" || rectArea(groupRect) > area + EPSILON);
       })
       .sort((a, b) => rectArea(timelineRect(a)) - rectArea(timelineRect(b)))[0];
     const groupId = parent?.id;
@@ -96,7 +96,8 @@ export function timelineGroupDescendants(clips: readonly TimelineClip[], rootIds
 /** Places a newly created clip wholly inside a group or wholly outside it. */
 export function placeTimelineClip(clips: readonly TimelineClip[], source: TimelineClip) {
   let clip = source;
-  const groups = clips.filter((item) => item.kind === "group")
+  const groups = clips
+    .filter((item) => item.kind === "group")
     .sort((a, b) => rectArea(timelineRect(a)) - rectArea(timelineRect(b)));
   for (let pass = 0; pass < groups.length + 1; pass += 1) {
     let adjusted = false;
@@ -108,9 +109,14 @@ export function placeTimelineClip(clips: readonly TimelineClip[], source: Timeli
       const height = clipRect.bottom - clipRect.top;
       const centerX = (clipRect.left + clipRect.right) / 2;
       const centerY = (clipRect.top + clipRect.bottom) / 2;
-      if (centerX >= groupRect.left && centerX <= groupRect.right
-        && centerY >= groupRect.top && centerY <= groupRect.bottom
-        && width <= group.duration + EPSILON && height <= groupRect.bottom - groupRect.top + EPSILON) {
+      if (
+        centerX >= groupRect.left &&
+        centerX <= groupRect.right &&
+        centerY >= groupRect.top &&
+        centerY <= groupRect.bottom &&
+        width <= group.duration + EPSILON &&
+        height <= groupRect.bottom - groupRect.top + EPSILON
+      ) {
         clip = {
           ...clip,
           start: clamp(clip.start, groupRect.left, groupRect.right - width),
@@ -143,8 +149,12 @@ export function expandGroupToValidBoundary(clips: readonly TimelineClip[], sourc
     let changed = false;
     for (const clip of clips) {
       const other = timelineRect(clip);
-      if (!rectsOverlap(rect, other) || rectContains(rect, other)
-        || (clip.kind === "group" && rectContains(other, rect))) continue;
+      if (
+        !rectsOverlap(rect, other) ||
+        rectContains(rect, other) ||
+        (clip.kind === "group" && rectContains(other, rect))
+      )
+        continue;
       rect = {
         left: Math.min(rect.left, other.left),
         right: Math.max(rect.right, other.right),

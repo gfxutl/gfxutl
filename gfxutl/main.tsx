@@ -12,12 +12,19 @@ if (aboutRoute) {
   document.body.classList.add("about-route");
   document.title = "GfxUtlのお部屋";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#efffef");
-  document.querySelector('meta[name="viewport"]')?.setAttribute("content", "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no");
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute(
+      "content",
+      "width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no",
+    );
 }
 
 ReactDOM.createRoot(document.getElementById("main")!).render(
   <React.StrictMode>
-    <I18nProvider><UIProvider light={aboutRoute}>{aboutRoute ? <AboutPage /> : <App />}</UIProvider></I18nProvider>
+    <I18nProvider>
+      <UIProvider light={aboutRoute}>{aboutRoute ? <AboutPage /> : <App />}</UIProvider>
+    </I18nProvider>
   </React.StrictMode>,
 );
 

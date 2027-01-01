@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { FluentProvider, createDarkTheme, createLightTheme, type BrandVariants, type Theme } from "@fluentui/react-components";
+import {
+  FluentProvider,
+  createDarkTheme,
+  createLightTheme,
+  type BrandVariants,
+  type Theme,
+} from "@fluentui/react-components";
 import { useI18n } from "../../core/i18n";
 
 const whiteBrand: BrandVariants = {
@@ -36,7 +42,9 @@ const lightTheme: Theme = { ...createLightTheme(whiteBrand), ...whiteAccent };
 
 export function UIProvider({ children, light = false }: { children: ReactNode; light?: boolean }) {
   const { locale } = useI18n();
-  return <FluentProvider theme={light ? lightTheme : darkTheme} className="app-provider" lang={locale}>
-    {children}
-  </FluentProvider>;
+  return (
+    <FluentProvider theme={light ? lightTheme : darkTheme} className="app-provider" lang={locale}>
+      {children}
+    </FluentProvider>
+  );
 }

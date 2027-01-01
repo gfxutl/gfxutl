@@ -15,11 +15,19 @@ export class RamPreviewCache<T extends SizedValue = SizedValue> {
   private bytes = 0;
   private limit: number;
 
-  constructor(maxBytes = DEFAULT_LIMIT) { this.limit = Math.max(0, Math.floor(maxBytes)); }
+  constructor(maxBytes = DEFAULT_LIMIT) {
+    this.limit = Math.max(0, Math.floor(maxBytes));
+  }
 
-  get usedBytes() { return this.bytes; }
-  get size() { return this.entries.size; }
-  get maxBytes() { return this.limit; }
+  get usedBytes() {
+    return this.bytes;
+  }
+  get size() {
+    return this.entries.size;
+  }
+  get maxBytes() {
+    return this.limit;
+  }
 
   setMaxBytes(maxBytes: number) {
     this.limit = Math.max(0, Math.floor(maxBytes));

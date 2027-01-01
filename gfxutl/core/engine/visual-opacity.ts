@@ -9,7 +9,10 @@ export function resolveVisualOpacity(clipOpacity: number, effects: readonly Clip
   return Math.max(0, Math.min(1, opacity));
 }
 
-export function updateVisualOpacityControl(material: { opacity: number; userData: Record<string, unknown> }, opacity: number) {
+export function updateVisualOpacityControl(
+  material: { opacity: number; userData: Record<string, unknown> },
+  opacity: number,
+) {
   const clamped = Math.max(0, Math.min(1, opacity));
   material.opacity = clamped;
   const node = material.userData.gfxOpacityNode as { value?: number } | undefined;

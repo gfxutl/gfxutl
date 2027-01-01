@@ -31,7 +31,9 @@ export class AsyncMessageLane<T> {
   }
 
   idle() {
-    return this.active === 0 && this.pending.length === 0 ? Promise.resolve() : new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+    return this.active === 0 && this.pending.length === 0
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => this.idleWaiters.push(resolve));
   }
 
   private drain() {
@@ -39,7 +41,8 @@ export class AsyncMessageLane<T> {
       const message = this.pending.shift()!;
       this.active++;
       this.activeItems.add(message);
-      void Promise.resolve().then(() => this.handler(message))
+      void Promise.resolve()
+        .then(() => this.handler(message))
         .catch(() => undefined)
         .finally(() => {
           this.activeItems.delete(message);

@@ -65,14 +65,30 @@ export class RendererPluginRuntime {
     try {
       const api = this.createApi(source.id, objects, resources);
       const exports = evaluatePluginBundle(source.code);
-      const exported = (exports.default ?? exports.plugin ?? exports) as PluginDefinition | PluginDefinition["activate"];
-      if (!exported || (typeof exported !== "function" && typeof exported !== "object")) throw new Error("既定exportはプラグインオブジェクトまたはactivate関数である必要があります");
+      const exported = (exports.default ?? exports.plugin ?? exports) as
+        PluginDefinition | PluginDefinition["activate"];
+      if (!exported || (typeof exported !== "function" && typeof exported !== "object"))
+        throw new Error("既定exportはプラグインオブジェクトまたはactivate関数である必要があります");
       const definition: PluginDefinition = typeof exported === "function" ? { activate: exported } : exported;
       const activated = await definition.activate?.(api);
-      const activation = activated && typeof activated === "object" ? activated as PluginDefinition : undefined;
-      const dispose = typeof activated === "function" ? activated as PluginDefinition["dispose"] : activation?.dispose ?? definition.dispose;
-      const info: RendererPluginInfo = { ...baseInfo, status: "active", bundleBytes: new TextEncoder().encode(source.code).byteLength };
-      this.instances.set(source.id, { info, api, objects, resources, onFrame: activation?.onFrame ?? definition.onFrame, dispose });
+      const activation = activated && typeof activated === "object" ? (activated as PluginDefinition) : undefined;
+      const dispose =
+        typeof activated === "function"
+          ? (activated as PluginDefinition["dispose"])
+          : (activation?.dispose ?? definition.dispose);
+      const info: RendererPluginInfo = {
+        ...baseInfo,
+        status: "active",
+        bundleBytes: new TextEncoder().encode(source.code).byteLength,
+      };
+      this.instances.set(source.id, {
+        info,
+        api,
+        objects,
+        resources,
+        onFrame: activation?.onFrame ?? definition.onFrame,
+        dispose,
+      });
       this.host.state(info);
       this.host.requestRender();
       return info;
@@ -89,7 +105,11 @@ export class RendererPluginRuntime {
     const instance = this.instances.get(id);
     if (!instance) return;
     this.instances.delete(id);
-    try { await instance.dispose?.(); } catch (error) { console.error(`[plugin:${id}] dispose`, error); }
+    try {
+      await instance.dispose?.();
+    } catch (error) {
+      console.error(`[plugin:${id}] dispose`, error);
+    }
     releasePluginObjects(instance.objects, this.host.context()?.scene);
     instance.resources.dispose();
     if (notify) this.host.requestRender();
@@ -99,7 +119,10 @@ export class RendererPluginRuntime {
     for (const id of [...this.instances.keys()]) await this.unload(id, false);
   }
 
-  get hasFrameHooks() { for (const instance of this.instances.values()) if (instance.onFrame) return true; return false; }
+  get hasFrameHooks() {
+    for (const instance of this.instances.values()) if (instance.onFrame) return true;
+    return false;
+  }
 
   async runFrame(frame: RendererPluginFrame, context?: RendererContext) {
     this.frameContext = context;
@@ -126,9 +149,15 @@ export class RendererPluginRuntime {
       version: 1 as const,
       own: <T extends { dispose(): void }>(resource: T) => resources.own(resource),
       three: THREE,
-      get renderer() { return context()?.renderer; },
-      get scene() { return context()?.scene; },
-      get camera() { return context()?.camera; },
+      get renderer() {
+        return context()?.renderer;
+      },
+      get scene() {
+        return context()?.scene;
+      },
+      get camera() {
+        return context()?.camera;
+      },
       addObject(object: THREE.Object3D) {
         const scene = context()?.scene;
         if (!scene) throw new Error("レンダラーはまだ初期化されていません");
@@ -161,17 +190,18 @@ function errorMessage(error: unknown) {
 function releasePluginObjects(objects: Set<THREE.Object3D>, scene?: THREE.Scene) {
   const collect = (roots: Iterable<THREE.Object3D>) => {
     const resources = new Set<{ dispose(): void }>();
-    for (const root of roots) root.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (mesh.geometry) resources.add(mesh.geometry);
-      const skeleton = (object as THREE.SkinnedMesh).skeleton;
-      if (skeleton) resources.add(skeleton);
-      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        if (!material) continue;
-        resources.add(material);
-        for (const value of Object.values(material)) if (value instanceof THREE.Texture) resources.add(value);
-      }
-    });
+    for (const root of roots)
+      root.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.geometry) resources.add(mesh.geometry);
+        const skeleton = (object as THREE.SkinnedMesh).skeleton;
+        if (skeleton) resources.add(skeleton);
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          if (!material) continue;
+          resources.add(material);
+          for (const value of Object.values(material)) if (value instanceof THREE.Texture) resources.add(value);
+        }
+      });
     return resources;
   };
   for (const object of objects) object.removeFromParent();
@@ -181,7 +211,11 @@ function releasePluginObjects(objects: Set<THREE.Object3D>, scene?: THREE.Scene)
   if (scene?.environment) protectedResources.add(scene.environment);
   for (const resource of resources) {
     if (protectedResources.has(resource)) continue;
-    try { resource.dispose(); } catch (error) { console.error("Plugin resource disposal failed", error); }
+    try {
+      resource.dispose();
+    } catch (error) {
+      console.error("Plugin resource disposal failed", error);
+    }
   }
   objects.clear();
 }

@@ -10,9 +10,14 @@ export interface FontVariationAxis {
 
 export function normalizeFontVariations(value: unknown): FontVariationSettings {
   if (!value || typeof value !== "object") return {};
-  return Object.fromEntries(Object.entries(value)
-    .filter(([tag, coordinate]) => /^[\x20-\x7e]{4}$/.test(tag) && typeof coordinate === "number" && Number.isFinite(coordinate))
-    .sort(([left], [right]) => left.localeCompare(right)));
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([tag, coordinate]) =>
+          /^[\x20-\x7e]{4}$/.test(tag) && typeof coordinate === "number" && Number.isFinite(coordinate),
+      )
+      .sort(([left], [right]) => left.localeCompare(right)),
+  );
 }
 
 export function fontVariationKey(value: FontVariationSettings | undefined) {
@@ -43,8 +48,10 @@ export function defaultFontVariations(axes: FontVariationAxis[]) {
 
 export function clampFontVariations(value: FontVariationSettings | undefined, axes: FontVariationAxis[]) {
   const normalized = normalizeFontVariations(value);
-  return Object.fromEntries(axes.map((axis) => [
-    axis.tag,
-    Math.max(axis.minValue, Math.min(axis.maxValue, normalized[axis.tag] ?? axis.defaultValue)),
-  ]));
+  return Object.fromEntries(
+    axes.map((axis) => [
+      axis.tag,
+      Math.max(axis.minValue, Math.min(axis.maxValue, normalized[axis.tag] ?? axis.defaultValue)),
+    ]),
+  );
 }

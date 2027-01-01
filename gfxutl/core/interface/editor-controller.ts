@@ -1,14 +1,64 @@
 import { collectExportAssetIds } from "./export-resources";
 import { ByteLru } from "../byte-lru";
 import { retainRemoteFile } from "./s3-media-source";
-import type { AudioProcessingSpec, CameraHandleKind, CameraSettings, ClipEffect, ClipEffectKind, ClipKeyframe, ClipMask, ClipPropertyActionKind, ContextMenuState, EditorLayout, EditorSettings, EditorState, EngineResponse, ExportSettings, FontFaceInfo, GeometryKind, KeyframeProperty, MediaAsset, RenderClip, SceneKeyframe, SceneObjectSpec, SceneSettings, TimelineClip } from "./types";
-import { applicableClipActionKinds, resetPatchForClipAction, resolveClipPropertyActions, resolveColorGrading } from "./clip-actions";
+import type {
+  AudioProcessingSpec,
+  CameraHandleKind,
+  CameraSettings,
+  ClipEffect,
+  ClipEffectKind,
+  ClipKeyframe,
+  ClipMask,
+  ClipPropertyActionKind,
+  ContextMenuState,
+  EditorLayout,
+  EditorSettings,
+  EditorState,
+  EngineResponse,
+  ExportSettings,
+  FontFaceInfo,
+  GeometryKind,
+  KeyframeProperty,
+  MediaAsset,
+  RenderClip,
+  SceneKeyframe,
+  SceneObjectSpec,
+  SceneSettings,
+  TimelineClip,
+} from "./types";
+import {
+  applicableClipActionKinds,
+  resetPatchForClipAction,
+  resolveClipPropertyActions,
+  resolveColorGrading,
+} from "./clip-actions";
 import { estimateRetainedBytes } from "./history-memory";
 import { EngineClient } from "./engine-client";
 import { VirtualTimeline } from "./virtual-timeline";
-import { assignTimelineGroups, expandGroupToValidBoundary, hasGroupBoundaryCrossing, MIN_GROUP_HEIGHT, placeTimelineClip, timelineGroupDescendants } from "./timeline-groups";
-import { loadAutosaveProject, loadHandleProjects, loadPluginDirectory, removeHandleProject, removePluginDirectory, saveAutosaveProject, saveHandleProject, savePluginDirectory } from "../persistence/handle-project-store";
-import { loadLocalFontCatalog, loadLocalFontData, saveLocalFontCatalog, saveLocalFontData } from "../persistence/local-font-store";
+import {
+  assignTimelineGroups,
+  expandGroupToValidBoundary,
+  hasGroupBoundaryCrossing,
+  MIN_GROUP_HEIGHT,
+  placeTimelineClip,
+  timelineGroupDescendants,
+} from "./timeline-groups";
+import {
+  loadAutosaveProject,
+  loadHandleProjects,
+  loadPluginDirectory,
+  removeHandleProject,
+  removePluginDirectory,
+  saveAutosaveProject,
+  saveHandleProject,
+  savePluginDirectory,
+} from "../persistence/handle-project-store";
+import {
+  loadLocalFontCatalog,
+  loadLocalFontData,
+  saveLocalFontCatalog,
+  saveLocalFontData,
+} from "../persistence/local-font-store";
 import { createProjectDocument, parseProjectDocument, type ProjectDocument } from "../project/project-document";
 import { clampTimelineVerticalZoom, clampTimelineZoom } from "./timeline-zoom";
 import { MediaReadPlanner } from "./media-read-graph";
@@ -23,12 +73,24 @@ import { translateCurrent as t } from "../i18n";
 import { clipTransitionGain } from "./sequencer-state";
 import { convertLocalFontWithFacetype, facetypeCharacterSet, readFontVariationAxes } from "../fonts/facetype";
 import { loadGoogleFontCatalog, loadGoogleFontData, clearGoogleFontData } from "../fonts/google-fonts";
-import { fontVariationCss, fontVariationId, fontVariationKey, normalizeFontVariations, type FontVariationAxis, type FontVariationSettings } from "../fonts/font-variation";
+import {
+  fontVariationCss,
+  fontVariationId,
+  fontVariationKey,
+  normalizeFontVariations,
+  type FontVariationAxis,
+  type FontVariationSettings,
+} from "../fonts/font-variation";
 import { AUDIO_WAVEFORM_VERSION } from "./audio-waveform";
 import { orderedTimelineFilters, orderedVisualClips } from "./timeline-draw-order";
 import { defaultThreeGeometry, isThreeGeometryKind, threeGeometryClassName } from "../protocol/three-geometry-catalog";
 import { nativePreviewPixelRatio } from "../protocol/preview-resolution";
-import { createEmptyTimelineKeyframe, resolveTimelineKeyframeTime, scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } from "./timeline-keyframe";
+import {
+  createEmptyTimelineKeyframe,
+  resolveTimelineKeyframeTime,
+  scaleTimelineKeyframeTimes,
+  shouldScaleTimelineKeyframesWithDuration,
+} from "./timeline-keyframe";
 import { isSvgImageFile, isTextureImageFile, mediaKindForFile } from "./media-format";
 import type { FontData } from "three/addons/loaders/FontLoader.js";
 import type { PreviewTextCaretLocation } from "../protocol/engine-protocol";
@@ -38,17 +100,90 @@ type Listener = () => void;
 const MiB = 1024 * 1024;
 
 const defaultLayout: EditorLayout = { leftPanelWidth: 286, rightPanelWidth: 294, timelineHeight: 309 };
-const defaultSettings: EditorSettings = { ramPreviewEnabled: true, ramPreviewMaxBytes: 128 * MiB, audioChannels: "stereo", autoKeyEnabled: false };
+const defaultSettings: EditorSettings = {
+  ramPreviewEnabled: true,
+  ramPreviewMaxBytes: 128 * MiB,
+  audioChannels: "stereo",
+  autoKeyEnabled: false,
+};
 
 const defaultSceneSettings: SceneSettings = {
-  background: { color: 0xffffff, alpha: 1, fogEnabled: false, fogColor: 0xffffff, fogNear: 5, fogFar: 30, environmentIntensity: 1, environmentRotation: 0, backgroundBlurriness: 0 },
-  camera: { id: "camera-1", name: "Camera 1", projection: "orthographic", position: [0, 0, 10], target: [0, 0, 0], near: 0.01, far: 1_000, fov: 50, zoom: 1, orthographicHeight: 9 },
-  cameras: [{ id: "camera-1", name: "Camera 1", projection: "orthographic", position: [0, 0, 10], target: [0, 0, 0], near: 0.01, far: 1_000, fov: 50, zoom: 1, orthographicHeight: 9 }],
+  background: {
+    color: 0xffffff,
+    alpha: 1,
+    fogEnabled: false,
+    fogColor: 0xffffff,
+    fogNear: 5,
+    fogFar: 30,
+    environmentIntensity: 1,
+    environmentRotation: 0,
+    backgroundBlurriness: 0,
+  },
+  camera: {
+    id: "camera-1",
+    name: "Camera 1",
+    projection: "orthographic",
+    position: [0, 0, 10],
+    target: [0, 0, 0],
+    near: 0.01,
+    far: 1_000,
+    fov: 50,
+    zoom: 1,
+    orthographicHeight: 9,
+  },
+  cameras: [
+    {
+      id: "camera-1",
+      name: "Camera 1",
+      projection: "orthographic",
+      position: [0, 0, 10],
+      target: [0, 0, 0],
+      near: 0.01,
+      far: 1_000,
+      fov: 50,
+      zoom: 1,
+      orthographicHeight: 9,
+    },
+  ],
   cameraCuts: [],
-  renderer: { previewScale: 1, toneMapping: "aces", exposure: 1, outputBuffer: "uint8", antialias: true, samples: 2, shadows: true, shadowType: "pcf", transparentBackground: false, postProcessing: false, fxaa: false, bloomStrength: 0, bloomRadius: 0.25, bloomThreshold: 0.8, gtaoEnabled: false, gtaoRadius: 0.25, gtaoThickness: 1, gtaoScale: 1, gtaoSamples: 16, depthOfFieldEnabled: false, depthOfFieldFocusDistance: 10, depthOfFieldFocalLength: 1, depthOfFieldBokehScale: 1, motionBlurEnabled: false, motionBlurSamples: 12 },
+  renderer: {
+    previewScale: 1,
+    toneMapping: "aces",
+    exposure: 1,
+    outputBuffer: "uint8",
+    antialias: true,
+    samples: 2,
+    shadows: true,
+    shadowType: "pcf",
+    transparentBackground: false,
+    postProcessing: false,
+    fxaa: false,
+    bloomStrength: 0,
+    bloomRadius: 0.25,
+    bloomThreshold: 0.8,
+    gtaoEnabled: false,
+    gtaoRadius: 0.25,
+    gtaoThickness: 1,
+    gtaoScale: 1,
+    gtaoSamples: 16,
+    depthOfFieldEnabled: false,
+    depthOfFieldFocusDistance: 10,
+    depthOfFieldFocalLength: 1,
+    depthOfFieldBokehScale: 1,
+    motionBlurEnabled: false,
+    motionBlurSamples: 12,
+  },
   lights: [
     { id: "ambient", kind: "ambient", color: 0xffffff, intensity: 1.2, position: [0, 0, 0] },
-    { id: "key", kind: "directional", color: 0xffffff, intensity: 2.5, position: [4, 6, 8], target: [0, 0, 0], castShadow: true },
+    {
+      id: "key",
+      kind: "directional",
+      color: 0xffffff,
+      intensity: 2.5,
+      position: [4, 6, 8],
+      target: [0, 0, 0],
+      castShadow: true,
+    },
   ],
 };
 
@@ -65,7 +200,10 @@ function loadSettings(): EditorSettings {
   try {
     const stored = JSON.parse(localStorage.getItem("gfxutl:settings") ?? "null") as Partial<EditorSettings> | null;
     if (!stored) return defaultSettings;
-    const maxBytes = Math.max(32 * MiB, Math.min(2_048 * MiB, Number(stored.ramPreviewMaxBytes) || defaultSettings.ramPreviewMaxBytes));
+    const maxBytes = Math.max(
+      32 * MiB,
+      Math.min(2_048 * MiB, Number(stored.ramPreviewMaxBytes) || defaultSettings.ramPreviewMaxBytes),
+    );
     return {
       ramPreviewEnabled: stored.ramPreviewEnabled !== false,
       ramPreviewMaxBytes: maxBytes,
@@ -82,7 +220,7 @@ const loadedSettings = loadSettings();
 function upsertPlugin(plugins: EditorState["plugins"], plugin: EditorState["plugins"][number]) {
   const index = plugins.findIndex((item) => item.id === plugin.id);
   if (index < 0) return [...plugins, plugin];
-  return plugins.map((item, itemIndex) => itemIndex === index ? plugin : item);
+  return plugins.map((item, itemIndex) => (itemIndex === index ? plugin : item));
 }
 
 const initialState: EditorState = {
@@ -108,7 +246,13 @@ const initialState: EditorState = {
   activePreviewView: "camera",
   selectedAssetId: null,
   backgroundSelected: true,
-  background: { id: "background", name: t("背景オブジェクト"), color: 0xffffff, ...DEFAULT_COMPOSITION_SIZE, scene: structuredClone(defaultSceneSettings) },
+  background: {
+    id: "background",
+    name: t("背景オブジェクト"),
+    color: 0xffffff,
+    ...DEFAULT_COMPOSITION_SIZE,
+    scene: structuredClone(defaultSceneSettings),
+  },
   assets: [],
   clips: [],
   fonts: [],
@@ -125,7 +269,19 @@ const initialState: EditorState = {
   layout: loadLayout(),
   settings: loadedSettings,
   leftPanelTab: "media",
-  exportSettings: { format: "mp4", videoCodec: "avc", audioCodec: "aac", width: 1920, height: 1080, fps: 30, bitrate: 8_000_000, audioBitrate: 192_000, filename: "Untitled Project", startTime: 0, endTime: 32 },
+  exportSettings: {
+    format: "mp4",
+    videoCodec: "avc",
+    audioCodec: "aac",
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    bitrate: 8_000_000,
+    audioBitrate: 192_000,
+    filename: "Untitled Project",
+    startTime: 0,
+    endTime: 32,
+  },
   exportStatus: "idle",
   exportProgress: 0,
   videoFramesRendered: 0,
@@ -175,12 +331,37 @@ interface PreviewAudioVoice {
   nodes: AudioNode[];
 }
 
-type ProjectHistoryState = Pick<EditorState, "projectName" | "fps" | "duration" | "snapEnabled" | "background" | "assets" | "clips" | "markers" | "loopPlayback" | "settings" | "exportSettings">;
+type ProjectHistoryState = Pick<
+  EditorState,
+  | "projectName"
+  | "fps"
+  | "duration"
+  | "snapEnabled"
+  | "background"
+  | "assets"
+  | "clips"
+  | "markers"
+  | "loopPlayback"
+  | "settings"
+  | "exportSettings"
+>;
 
 type HistorySnapshot = Partial<ProjectHistoryState>;
 const HISTORY_MAX_BYTES = 32 * 1024 * 1024;
 
-const HISTORY_KEYS = new Set<keyof EditorState>(["projectName", "fps", "duration", "snapEnabled", "background", "assets", "clips", "markers", "loopPlayback", "settings", "exportSettings"]);
+const HISTORY_KEYS = new Set<keyof EditorState>([
+  "projectName",
+  "fps",
+  "duration",
+  "snapEnabled",
+  "background",
+  "assets",
+  "clips",
+  "markers",
+  "loopPlayback",
+  "settings",
+  "exportSettings",
+]);
 const PERSISTED_KEYS = new Set<keyof EditorState>([...HISTORY_KEYS, "fonts", "plugins"]);
 
 export class EditorController {
@@ -233,7 +414,10 @@ export class EditorController {
   private audioPreviewToken = 0;
   private audioVoiceRequests = new Map<string, { signature: string }>();
   private reverbImpulses = new ByteLru<string, AudioBuffer>(8 * MiB, 8);
-  private explorerFiles = new Map<string, { file?: File; handle?: FileSystemFileHandle; loadFile?: () => Promise<File> }>();
+  private explorerFiles = new Map<
+    string,
+    { file?: File; handle?: FileSystemFileHandle; loadFile?: () => Promise<File> }
+  >();
   private remoteFileReleases = new Map<string, () => void>();
   private runtimeFiles = new Map<string, File>();
   private runtimeInitFiles = new Map<string, File>();
@@ -258,7 +442,9 @@ export class EditorController {
     this.engine = new EngineClient(workerFactory, (message) => this.onEngineMessage(message));
     this.engine.configurePreviewCache(this.state.settings.ramPreviewEnabled, this.state.settings.ramPreviewMaxBytes);
     void this.restoreLocalFonts();
-    void this.restoreGoogleFonts().catch(() => { /* The font picker retries and reports remote catalog failures. */ });
+    void this.restoreGoogleFonts().catch(() => {
+      /* The font picker retries and reports remote catalog failures. */
+    });
     void this.restoreHandleProjects();
   }
 
@@ -270,7 +456,9 @@ export class EditorController {
 
   subscribePreviewTextCaret = (listener: (location: PreviewTextCaretLocation) => void) => {
     this.textCaretListeners.add(listener);
-    return () => { this.textCaretListeners.delete(listener); };
+    return () => {
+      this.textCaretListeners.delete(listener);
+    };
   };
 
   private update(patch: Partial<EditorState>) {
@@ -281,19 +469,34 @@ export class EditorController {
       if (currentTime > duration) patch.currentTime = duration;
     }
     if (patch.duration !== undefined) {
-      patch.exportSettings = alignExportRangeToSequence(patch.exportSettings ?? this.state.exportSettings, patch.duration);
+      patch.exportSettings = alignExportRangeToSequence(
+        patch.exportSettings ?? this.state.exportSettings,
+        patch.duration,
+      );
     }
     this.recordHistory(patch);
-    if (patch.projectDirty === undefined && Object.keys(patch).some((key) => PERSISTED_KEYS.has(key as keyof EditorState))) patch.projectDirty = true;
+    if (
+      patch.projectDirty === undefined &&
+      Object.keys(patch).some((key) => PERSISTED_KEYS.has(key as keyof EditorState))
+    )
+      patch.projectDirty = true;
     const nextState = { ...this.state, ...patch };
-    if (!nextState.selectedClipId && nextState.selectedClipIds.length === 0 && !nextState.selectedAssetId && nextState.selectedCameraKeyframeIds.length === 0) {
+    if (
+      !nextState.selectedClipId &&
+      nextState.selectedClipIds.length === 0 &&
+      !nextState.selectedAssetId &&
+      nextState.selectedCameraKeyframeIds.length === 0
+    ) {
       nextState.backgroundSelected = true;
     }
     this.state = nextState;
     if (patch.clips) this.scheduleAudioPreparation();
     if (patch.clips && !this.fontRegistrationScheduled) {
       this.fontRegistrationScheduled = true;
-      queueMicrotask(() => { this.fontRegistrationScheduled = false; void this.registerTimelineFonts(); });
+      queueMicrotask(() => {
+        this.fontRegistrationScheduled = false;
+        void this.registerTimelineFonts();
+      });
     }
     this.listeners.forEach((listener) => listener());
   }
@@ -323,7 +526,9 @@ export class EditorController {
 
   private recordHistory(patch: Partial<EditorState>) {
     if (this.historySuspended) return;
-    const keys = Object.keys(patch).filter((key) => HISTORY_KEYS.has(key as keyof EditorState)).sort();
+    const keys = Object.keys(patch)
+      .filter((key) => HISTORY_KEYS.has(key as keyof EditorState))
+      .sort();
     if (!keys.length) return;
     const signature = keys.join("|");
     const now = performance.now();
@@ -345,11 +550,18 @@ export class EditorController {
   }
 
   private trimHistory() {
-    while (this.undoStack.length + this.redoStack.length > 1 && estimateRetainedBytes([...this.undoStack, ...this.redoStack]) > HISTORY_MAX_BYTES) {
-      if (this.undoStack.length) this.undoStack.shift(); else this.redoStack.shift();
+    while (
+      this.undoStack.length + this.redoStack.length > 1 &&
+      estimateRetainedBytes([...this.undoStack, ...this.redoStack]) > HISTORY_MAX_BYTES
+    ) {
+      if (this.undoStack.length) this.undoStack.shift();
+      else this.redoStack.shift();
     }
     // An individual edit can exceed the budget; retain no unbounded history entry.
-    if (estimateRetainedBytes([...this.undoStack, ...this.redoStack]) > HISTORY_MAX_BYTES) { this.undoStack.length = 0; this.redoStack.length = 0; }
+    if (estimateRetainedBytes([...this.undoStack, ...this.redoStack]) > HISTORY_MAX_BYTES) {
+      this.undoStack.length = 0;
+      this.redoStack.length = 0;
+    }
   }
 
   private restoreHistory(delta: HistorySnapshot, canUndo: boolean, canRedo: boolean) {
@@ -357,9 +569,13 @@ export class EditorController {
     const duration = sequenceEnd(snapshot.clips, snapshot.fps, snapshot.duration);
     const exportSettings = alignExportRangeToSequence(snapshot.exportSettings, duration);
     const selectedClipIds = this.state.selectedClipIds.filter((id) => snapshot.clips.some((clip) => clip.id === id));
-    const selectedClipId = snapshot.clips.some((clip) => clip.id === this.state.selectedClipId) ? this.state.selectedClipId : selectedClipIds.at(-1) ?? null;
+    const selectedClipId = snapshot.clips.some((clip) => clip.id === this.state.selectedClipId)
+      ? this.state.selectedClipId
+      : (selectedClipIds.at(-1) ?? null);
     const selectionWasClip = this.state.selectedClipId !== null || this.state.selectedClipIds.length > 0;
-    const selectedAssetId = selectionWasClip ? snapshot.clips.find((clip) => clip.id === selectedClipId)?.assetId ?? null : this.state.selectedAssetId;
+    const selectedAssetId = selectionWasClip
+      ? (snapshot.clips.find((clip) => clip.id === selectedClipId)?.assetId ?? null)
+      : this.state.selectedAssetId;
     const sceneKeyframeIds = new Set(snapshot.background.scene.keyframes?.map((keyframe) => keyframe.id) ?? []);
     const selectedCameraKeyframeIds = this.state.selectedCameraKeyframeIds.filter((id) => sceneKeyframeIds.has(id));
     this.historySuspended = true;
@@ -375,7 +591,10 @@ export class EditorController {
       selectedClipIds,
       selectedCameraKeyframeIds,
       selectedAssetId,
-      backgroundSelected: !selectedClipId && selectedClipIds.length === 0 && !selectedAssetId && selectedCameraKeyframeIds.length === 0 ? true : this.state.backgroundSelected,
+      backgroundSelected:
+        !selectedClipId && selectedClipIds.length === 0 && !selectedAssetId && selectedCameraKeyframeIds.length === 0
+          ? true
+          : this.state.backgroundSelected,
     };
     this.historySuspended = false;
     this.renderClipSource = null;
@@ -419,14 +638,21 @@ export class EditorController {
     this.persistenceTimer = window.setTimeout(() => {
       const document = this.currentProjectDocument();
       const { assets: _assets, clips: _clips, ...project } = document;
-      void saveAutosaveProject(document).catch(() => { /* Autosave may be unavailable in private browsing. */ });
+      void saveAutosaveProject(document).catch(() => {
+        /* Autosave may be unavailable in private browsing. */
+      });
       for (const asset of this.state.assets) {
         if (!asset.handle) continue;
         const signature = handleAssetSignature(asset);
         if (this.persistedHandleSignatures.get(asset.id) === signature) continue;
-        void saveHandleProject(asset, this.state.clips, project).then(() => {
-          if (this.state.assets.some((item) => item.id === asset.id && handleAssetSignature(item) === signature)) this.persistedHandleSignatures.set(asset.id, signature);
-        }).catch(() => { /* Editing remains available if handle persistence is blocked. */ });
+        void saveHandleProject(asset, this.state.clips, project)
+          .then(() => {
+            if (this.state.assets.some((item) => item.id === asset.id && handleAssetSignature(item) === signature))
+              this.persistedHandleSignatures.set(asset.id, signature);
+          })
+          .catch(() => {
+            /* Editing remains available if handle persistence is blocked. */
+          });
       }
     }, 200);
   }
@@ -453,15 +679,27 @@ export class EditorController {
       const [records, autosave] = await Promise.all([loadHandleProjects(), loadAutosaveProject()]);
       if (!records.length && !autosave) return;
       const handles = new Map(records.map((record) => [record.asset.id, record]));
-      for (const record of records) if (record.version === 3) this.persistedHandleSignatures.set(record.asset.id, handleAssetSignature(record.asset));
+      for (const record of records)
+        if (record.version === 3)
+          this.persistedHandleSignatures.set(record.asset.id, handleAssetSignature(record.asset));
       const assets = autosave
         ? autosave.assets.map((asset) => {
-          const record = handles.get(asset.id);
-          return record ? { ...asset, handle: record.handle, initHandle: record.initHandle, fileStatus: "loading" as const } : { ...asset, fileStatus: "missing" as const };
-        })
-        : records.map((record) => ({ ...record.asset, handle: record.handle, initHandle: record.initHandle, fileStatus: "loading" as const }));
-      const clips = autosave?.clips ?? [...new Map(records.flatMap((record) => record.clips ?? []).map((clip) => [clip.id, clip])).values()];
-      const project = autosave ?? [...records].sort((a, b) => b.savedAt - a.savedAt).find((record) => record.project)?.project;
+            const record = handles.get(asset.id);
+            return record
+              ? { ...asset, handle: record.handle, initHandle: record.initHandle, fileStatus: "loading" as const }
+              : { ...asset, fileStatus: "missing" as const };
+          })
+        : records.map((record) => ({
+            ...record.asset,
+            handle: record.handle,
+            initHandle: record.initHandle,
+            fileStatus: "loading" as const,
+          }));
+      const clips = autosave?.clips ?? [
+        ...new Map(records.flatMap((record) => record.clips ?? []).map((clip) => [clip.id, clip])).values(),
+      ];
+      const project =
+        autosave ?? [...records].sort((a, b) => b.savedAt - a.savedAt).find((record) => record.project)?.project;
       this.hydrateGoogleFontEntries(project?.fonts ?? []);
       this.historySuspended = true;
       this.update({
@@ -472,11 +710,21 @@ export class EditorController {
         loopPlayback: project?.loopPlayback ?? false,
         projectName: project?.name ?? this.state.projectName,
         fps: project?.fps ?? this.state.fps,
-        background: project?.background ? normalizeBackgroundSize(project.background, project.exportSettings) : this.state.background,
+        background: project?.background
+          ? normalizeBackgroundSize(project.background, project.exportSettings)
+          : this.state.background,
         settings: project?.settings ?? this.state.settings,
         exportSettings: project?.exportSettings ?? this.state.exportSettings,
         fonts: combineFontCatalog(project?.fonts ?? [], this.state.fonts),
-        plugins: (project?.plugins ?? []).map((plugin) => ({ ...plugin, status: "error" as const, error: t(plugin.source ? "再読込でGitHubから復元できます" : "再利用するにはプラグインのディレクトリを選択してください") })),
+        plugins: (project?.plugins ?? []).map((plugin) => ({
+          ...plugin,
+          status: "error" as const,
+          error: t(
+            plugin.source
+              ? "再読込でGitHubから復元できます"
+              : "再利用するにはプラグインのディレクトリを選択してください",
+          ),
+        })),
         projectDirty: false,
       });
       this.historySuspended = false;
@@ -484,7 +732,9 @@ export class EditorController {
       // frame. File handles, decoders, fonts and plugins hydrate afterwards.
       this.renderPreview(true);
       void this.registerTimelineFonts();
-      const prioritizedAssets = [...assets].sort((left, right) => this.assetRestorePriority(left.id) - this.assetRestorePriority(right.id));
+      const prioritizedAssets = [...assets].sort(
+        (left, right) => this.assetRestorePriority(left.id) - this.assetRestorePriority(right.id),
+      );
       void runWithConcurrency(prioritizedAssets, 3, (asset) => this.restoreAssetFile(asset.id, false)).then(() => {
         this.updateRuntime({ projectDirty: false });
         this.renderPreview(true);
@@ -492,13 +742,18 @@ export class EditorController {
         // shape after the non-blocking restoration pass has completed.
         this.schedulePersistence();
       });
-      void Promise.allSettled((project?.plugins ?? []).map(async (plugin) => {
-        if (plugin.source) { await this.reloadRendererPlugin(plugin.id); return; }
-        const directory = await loadPluginDirectory(plugin.id);
-        if (!directory || await queryDirectoryReadPermission(directory) !== "granted") return;
-        this.pluginDirectories.set(plugin.id, directory);
-        await this.reloadRendererPlugin(plugin.id);
-      })).then(() => this.updateRuntime({ projectDirty: false }));
+      void Promise.allSettled(
+        (project?.plugins ?? []).map(async (plugin) => {
+          if (plugin.source) {
+            await this.reloadRendererPlugin(plugin.id);
+            return;
+          }
+          const directory = await loadPluginDirectory(plugin.id);
+          if (!directory || (await queryDirectoryReadPermission(directory)) !== "granted") return;
+          this.pluginDirectories.set(plugin.id, directory);
+          await this.reloadRendererPlugin(plugin.id);
+        }),
+      ).then(() => this.updateRuntime({ projectDirty: false }));
     } catch {
       // IndexedDB or a persisted handle may be unavailable in private browsing.
     } finally {
@@ -507,9 +762,12 @@ export class EditorController {
   }
 
   private assetRestorePriority(assetId: string) {
-    const clip = this.state.clips.find((item) => item.assetId === assetId
-      && item.start <= this.state.currentTime + 5
-      && item.start + item.duration >= this.state.currentTime - 1);
+    const clip = this.state.clips.find(
+      (item) =>
+        item.assetId === assetId &&
+        item.start <= this.state.currentTime + 5 &&
+        item.start + item.duration >= this.state.currentTime - 1,
+    );
     return clip ? Math.max(0, clip.start - this.state.currentTime) : Number.MAX_SAFE_INTEGER;
   }
 
@@ -540,7 +798,12 @@ export class EditorController {
       this.update({ projectDirty: false });
       this.toast(t("{name} を保存しました", { name: filename }));
     } catch (error) {
-      if ((error as DOMException).name !== "AbortError") this.toast(error instanceof Error ? t("保存失敗: {message}", { message: error.message }) : t("プロジェクトを保存できませんでした"));
+      if ((error as DOMException).name !== "AbortError")
+        this.toast(
+          error instanceof Error
+            ? t("保存失敗: {message}", { message: error.message })
+            : t("プロジェクトを保存できませんでした"),
+        );
     }
   };
 
@@ -553,27 +816,47 @@ export class EditorController {
     try {
       let file: File;
       if (window.showOpenFilePicker) {
-        const handles = await window.showOpenFilePicker({ multiple: false, types: [{ description: "GfxUtl Project", accept: { "application/json": [".gfxutl"] } }] });
+        const handles = await window.showOpenFilePicker({
+          multiple: false,
+          types: [{ description: "GfxUtl Project", accept: { "application/json": [".gfxutl"] } }],
+        });
         this.projectFileHandle = handles[0];
         file = await handles[0].getFile();
       } else file = await this.openWithInput(".gfxutl,application/json");
       const project = parseProjectDocument(await file.text());
       this.hydrateGoogleFontEntries(project.fonts);
       const assets = project.assets.map((asset) => {
-        const connected = this.state.assets.find((item) => item.sourcePath && item.sourcePath === asset.sourcePath)
-          ?? this.state.assets.find((item) => item.name === asset.name && item.size === asset.size);
-        return connected ? { ...asset, handle: connected.handle, initHandle: connected.initHandle, fileStatus: connected.fileStatus } : { ...asset, fileStatus: "missing" as const };
+        const connected =
+          this.state.assets.find((item) => item.sourcePath && item.sourcePath === asset.sourcePath) ??
+          this.state.assets.find((item) => item.name === asset.name && item.size === asset.size);
+        return connected
+          ? { ...asset, handle: connected.handle, initHandle: connected.initHandle, fileStatus: connected.fileStatus }
+          : { ...asset, fileStatus: "missing" as const };
       });
       const files = assets.flatMap((asset) => {
-        const connected = this.state.assets.find((item) => item.sourcePath && item.sourcePath === asset.sourcePath)
-          ?? this.state.assets.find((item) => item.name === asset.name && item.size === asset.size);
+        const connected =
+          this.state.assets.find((item) => item.sourcePath && item.sourcePath === asset.sourcePath) ??
+          this.state.assets.find((item) => item.name === asset.name && item.size === asset.size);
         const file = connected && this.runtimeFiles.get(connected.id);
-        return file ? [{ id: asset.id, file, initFile: this.runtimeInitFiles.get(connected!.id), release: retainRemoteFile(file) }] : [];
+        return file
+          ? [
+              {
+                id: asset.id,
+                file,
+                initFile: this.runtimeInitFiles.get(connected!.id),
+                release: retainRemoteFile(file),
+              },
+            ]
+          : [];
       });
       this.resetProjectRuntime();
       this.historySuspended = true;
       this.update({
-        playing: false, canUndo: false, canRedo: false, exportStatus: "idle", exportProgress: 0,
+        playing: false,
+        canUndo: false,
+        canRedo: false,
+        exportStatus: "idle",
+        exportProgress: 0,
         projectName: project.name,
         fps: project.fps,
         duration: project.duration,
@@ -585,7 +868,15 @@ export class EditorController {
         settings: project.settings,
         exportSettings: project.exportSettings,
         fonts: combineFontCatalog(project.fonts, this.state.fonts),
-        plugins: project.plugins.map((plugin) => ({ ...plugin, status: "error" as const, error: t(plugin.source ? "再読込でGitHubから復元できます" : "再利用するにはプラグインのディレクトリを選択してください") })),
+        plugins: project.plugins.map((plugin) => ({
+          ...plugin,
+          status: "error" as const,
+          error: t(
+            plugin.source
+              ? "再読込でGitHubから復元できます"
+              : "再利用するにはプラグインのディレクトリを選択してください",
+          ),
+        })),
         selectedClipId: null,
         selectedClipIds: [],
         selectedCameraKeyframeIds: [],
@@ -599,7 +890,10 @@ export class EditorController {
       });
       this.renderClipSource = null;
       this.historySuspended = false;
-      for (const entry of files) { this.registerAvailableFile(entry.id, entry.file, entry.initFile); entry.release(); }
+      for (const entry of files) {
+        this.registerAvailableFile(entry.id, entry.file, entry.initFile);
+        entry.release();
+      }
       this.engine.configurePreviewCache(project.settings.ramPreviewEnabled, project.settings.ramPreviewMaxBytes);
       this.engine.clearCache();
       this.renderPreview(true);
@@ -607,7 +901,8 @@ export class EditorController {
       this.schedulePersistence();
       this.toast(t("{name} を開きました", { name: project.name }));
     } catch (error) {
-      if ((error as DOMException).name !== "AbortError") this.toast(error instanceof Error ? error.message : t("プロジェクトを開けませんでした"));
+      if ((error as DOMException).name !== "AbortError")
+        this.toast(error instanceof Error ? error.message : t("プロジェクトを開けませんでした"));
     }
   };
 
@@ -622,23 +917,51 @@ export class EditorController {
   private resetProjectRuntime() {
     this.projectGeneration++;
     this.stopAudioPreview();
-    window.cancelAnimationFrame(this.frame); this.frame = 0;
-    window.clearTimeout(this.persistenceTimer); window.clearTimeout(this.previewCacheTimer); window.clearTimeout(this.previewMetricTimer);
-    this.pendingPreviewFrames = 0; this.pendingCachedFrames = 0; this.previewCacheDirty = false;
+    window.cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    window.clearTimeout(this.persistenceTimer);
+    window.clearTimeout(this.previewCacheTimer);
+    window.clearTimeout(this.previewMetricTimer);
+    this.pendingPreviewFrames = 0;
+    this.pendingCachedFrames = 0;
+    this.previewCacheDirty = false;
     for (const operation of this.pluginLoads.values()) operation.abort();
-    this.pluginLoads.clear(); this.pluginDirectories.clear();
+    this.pluginLoads.clear();
+    this.pluginDirectories.clear();
     this.engine.resetProject();
-    for (const release of this.remoteFileReleases.values()) release(); this.remoteFileReleases.clear();
-    this.runtimeFiles.clear(); this.runtimeInitFiles.clear(); this.runtimeReadyAssetIds.clear(); this.runtimeAssetLoads.clear(); this.persistedHandleSignatures.clear();
-    this.registeredFonts.clear(); this.registeredFontVariations.clear(); this.fontVariationUpdates.clear();
+    for (const release of this.remoteFileReleases.values()) release();
+    this.remoteFileReleases.clear();
+    this.runtimeFiles.clear();
+    this.runtimeInitFiles.clear();
+    this.runtimeReadyAssetIds.clear();
+    this.runtimeAssetLoads.clear();
+    this.persistedHandleSignatures.clear();
+    this.registeredFonts.clear();
+    this.registeredFontVariations.clear();
+    this.fontVariationUpdates.clear();
     for (const face of this.fontPreviewFaces.values()) document.fonts.delete(face);
-    this.fontPreviewFaces.clear(); this.fontPreviewBytes.clear(); this.fontPreviewLoads.clear(); clearGoogleFontData(); this.facetypeFontLoads.clear(); this.facetypeFonts.clear(); this.fontVariationAxisLoads.clear();
+    this.fontPreviewFaces.clear();
+    this.fontPreviewBytes.clear();
+    this.fontPreviewLoads.clear();
+    clearGoogleFontData();
+    this.facetypeFontLoads.clear();
+    this.facetypeFonts.clear();
+    this.fontVariationAxisLoads.clear();
     for (const source of this.explorerFiles.values()) if (source.handle || source.loadFile) source.file = undefined;
-    this.undoStack.length = 0; this.redoStack.length = 0; this.lastHistorySignature = "";
-    this.memoryClipboard = null; this.previewTextDraft = undefined; this.previewTextCaretClipId = undefined;
-    this.virtualTimeline = new VirtualTimeline(); this.mediaReadPlanner = new MediaReadPlanner();
-    this.renderClipSource = null; this.renderClipCache = []; this.renderNodeCache = new WeakMap();
-    this.mediaPlanClipSource = null; this.mediaPlanAssetSource = null; this.mediaPlanTimeBucket = -1;
+    this.undoStack.length = 0;
+    this.redoStack.length = 0;
+    this.lastHistorySignature = "";
+    this.memoryClipboard = null;
+    this.previewTextDraft = undefined;
+    this.previewTextCaretClipId = undefined;
+    this.virtualTimeline = new VirtualTimeline();
+    this.mediaReadPlanner = new MediaReadPlanner();
+    this.renderClipSource = null;
+    this.renderClipCache = [];
+    this.renderNodeCache = new WeakMap();
+    this.mediaPlanClipSource = null;
+    this.mediaPlanAssetSource = null;
+    this.mediaPlanTimeBucket = -1;
     window.dispatchEvent(new Event("gfxutl:project-reset"));
   }
 
@@ -647,13 +970,22 @@ export class EditorController {
     this.projectFileHandle = undefined;
     this.historySuspended = true;
     this.update({
-      canUndo: false, canRedo: false, exportStatus: "idle", exportProgress: 0,
+      canUndo: false,
+      canRedo: false,
+      exportStatus: "idle",
+      exportProgress: 0,
       projectName: "Untitled Project",
       fps: 30,
       duration: DEFAULT_SEQUENCE_DURATION,
       currentTime: 0,
       playing: false,
-      background: { id: "background", name: t("背景オブジェクト"), color: 0xffffff, ...DEFAULT_COMPOSITION_SIZE, scene: structuredClone(defaultSceneSettings) },
+      background: {
+        id: "background",
+        name: t("背景オブジェクト"),
+        color: 0xffffff,
+        ...DEFAULT_COMPOSITION_SIZE,
+        scene: structuredClone(defaultSceneSettings),
+      },
       assets: [],
       clips: [],
       markers: [],
@@ -711,9 +1043,14 @@ export class EditorController {
       let permission = await queryReadPermission(asset.handle);
       if (permission !== "granted" && requestPermission) permission = await requestReadPermission(asset.handle);
       let initPermission = asset.initHandle ? await queryReadPermission(asset.initHandle) : "granted";
-      if (asset.initHandle && initPermission !== "granted" && requestPermission) initPermission = await requestReadPermission(asset.initHandle);
+      if (asset.initHandle && initPermission !== "granted" && requestPermission)
+        initPermission = await requestReadPermission(asset.initHandle);
       if (permission !== "granted" || initPermission !== "granted") {
-        this.updateRuntime({ assets: this.state.assets.map((item) => item.id === assetId ? { ...item, fileStatus: "permission-required" } : item) });
+        this.updateRuntime({
+          assets: this.state.assets.map((item) =>
+            item.id === assetId ? { ...item, fileStatus: "permission-required" } : item,
+          ),
+        });
         return false;
       }
       const file = await asset.handle.getFile();
@@ -722,23 +1059,43 @@ export class EditorController {
       this.registerAvailableFile(asset.id, file, initFile);
       const changed = asset.size !== file.size || asset.lastModified !== file.lastModified || Boolean(initFile);
       const info: Partial<MediaAsset> = { size: file.size, lastModified: file.lastModified };
-      if (changed) Object.assign(info, await this.registerRuntimeFile(asset, file, initFile), { waveformPeaks: undefined, waveformVersion: undefined });
-      this.updateRuntime({ assets: this.state.assets.map((item) => item.id === assetId ? { ...item, ...info, fileStatus: "ready" } : item) });
+      if (changed)
+        Object.assign(info, await this.registerRuntimeFile(asset, file, initFile), {
+          waveformPeaks: undefined,
+          waveformVersion: undefined,
+        });
+      this.updateRuntime({
+        assets: this.state.assets.map((item) =>
+          item.id === assetId ? { ...item, ...info, fileStatus: "ready" } : item,
+        ),
+      });
       if (this.assetRestorePriority(assetId) !== Number.MAX_SAFE_INTEGER) this.renderPreview(true);
       return true;
     } catch {
-      this.updateRuntime({ assets: this.state.assets.map((item) => item.id === assetId ? { ...item, fileStatus: "missing" } : item) });
+      this.updateRuntime({
+        assets: this.state.assets.map((item) => (item.id === assetId ? { ...item, fileStatus: "missing" } : item)),
+      });
       return false;
     }
   }
 
   restoreMediaAccess = async (assetId?: string) => {
-    const targets = this.state.assets.filter((asset) => asset.handle && (!assetId || asset.id === assetId) && asset.fileStatus !== "ready");
+    const targets = this.state.assets.filter(
+      (asset) => asset.handle && (!assetId || asset.id === assetId) && asset.fileStatus !== "ready",
+    );
     if (!targets.length) return;
-    this.update({ assets: this.state.assets.map((asset) => targets.some((target) => target.id === asset.id) ? { ...asset, fileStatus: "loading" } : asset) });
+    this.update({
+      assets: this.state.assets.map((asset) =>
+        targets.some((target) => target.id === asset.id) ? { ...asset, fileStatus: "loading" } : asset,
+      ),
+    });
     const results = await Promise.all(targets.map((asset) => this.restoreAssetFile(asset.id, true)));
     const restored = results.filter(Boolean).length;
-    this.toast(restored ? t("{count} 件のメディアを再接続しました", { count: restored }) : t("ファイルへのアクセス許可が必要です"));
+    this.toast(
+      restored
+        ? t("{count} 件のメディアを再接続しました", { count: restored })
+        : t("ファイルへのアクセス許可が必要です"),
+    );
     this.renderPreview(true);
   };
 
@@ -754,22 +1111,41 @@ export class EditorController {
         file = await handle.getFile();
       } else file = await this.openWithInput("video/*,audio/*,image/*,.m4s,.cmfv,.cmfa,.svg,.hdr,.exr,.glb");
       if (mediaKindForFile(file) !== asset.kind) throw new Error(t("同じ種類の素材を選択してください"));
-      const pending: MediaAsset = { ...asset, handle, size: file.size, lastModified: file.lastModified, fileStatus: "loading" };
+      const pending: MediaAsset = {
+        ...asset,
+        handle,
+        size: file.size,
+        lastModified: file.lastModified,
+        fileStatus: "loading",
+      };
       let initFile: File | undefined;
       let initHandle: FileSystemFileHandle | undefined;
       if (isCmafMediaSegmentName(file.name)) {
         if (window.showOpenFilePicker) {
-          [initHandle] = await window.showOpenFilePicker({ multiple: false, types: [{ description: "CMAF Initialization Segment", accept: { "video/mp4": [".mp4"] } }] });
+          [initHandle] = await window.showOpenFilePicker({
+            multiple: false,
+            types: [{ description: "CMAF Initialization Segment", accept: { "video/mp4": [".mp4"] } }],
+          });
           initFile = await initHandle.getFile();
         } else initFile = await this.openWithInput(".mp4,video/mp4");
       }
       if (generation !== this.projectGeneration) return;
       const pendingWithInit: MediaAsset = { ...pending, initHandle };
-      this.update({ assets: this.state.assets.map((item) => item.id === assetId ? pendingWithInit : item) });
+      this.update({ assets: this.state.assets.map((item) => (item.id === assetId ? pendingWithInit : item)) });
       const info = await this.registerRuntimeFile(pendingWithInit, file, initFile);
-      const retainWaveform = asset.kind === "audio" && asset.size === file.size && asset.lastModified === file.lastModified && asset.waveformVersion === AUDIO_WAVEFORM_VERSION;
-      const ready: MediaAsset = { ...pendingWithInit, ...info, waveformPeaks: retainWaveform ? asset.waveformPeaks : undefined, waveformVersion: retainWaveform ? asset.waveformVersion : undefined, fileStatus: "ready" };
-      this.update({ assets: this.state.assets.map((item) => item.id === assetId ? ready : item) });
+      const retainWaveform =
+        asset.kind === "audio" &&
+        asset.size === file.size &&
+        asset.lastModified === file.lastModified &&
+        asset.waveformVersion === AUDIO_WAVEFORM_VERSION;
+      const ready: MediaAsset = {
+        ...pendingWithInit,
+        ...info,
+        waveformPeaks: retainWaveform ? asset.waveformPeaks : undefined,
+        waveformVersion: retainWaveform ? asset.waveformVersion : undefined,
+        fileStatus: "ready",
+      };
+      this.update({ assets: this.state.assets.map((item) => (item.id === assetId ? ready : item)) });
       if (handle) {
         const { assets: _assets, clips: _clips, ...project } = this.currentProjectDocument();
         await saveHandleProject(ready, this.state.clips, project).catch(() => undefined);
@@ -778,7 +1154,8 @@ export class EditorController {
       this.schedulePersistence();
       this.toast(t("{name} を再接続しました", { name: asset.name }));
     } catch (error) {
-      if ((error as DOMException).name !== "AbortError") this.toast(error instanceof Error ? error.message : t("素材を再接続できませんでした"));
+      if ((error as DOMException).name !== "AbortError")
+        this.toast(error instanceof Error ? error.message : t("素材を再接続できませんでした"));
     }
   };
 
@@ -786,27 +1163,39 @@ export class EditorController {
     const generation = this.projectGeneration;
     this.registerAvailableFile(asset.id, file, initFile);
     this.runtimeReadyAssetIds.delete(asset.id);
-    const svg = asset.kind === "image" && isSvgImageFile(file)
-      ? await import("./svg-image").then((module) => module.parseSvgImageFile(file))
-      : undefined;
+    const svg =
+      asset.kind === "image" && isSvgImageFile(file)
+        ? await import("./svg-image").then((module) => module.parseSvgImageFile(file))
+        : undefined;
     if (generation !== this.projectGeneration) throw new DOMException("Project changed", "AbortError");
-    const info = asset.kind === "image"
-      ? await this.engine.inspectImage(file, asset.id, asset.handle, svg)
-      : asset.kind === "model"
-        ? await this.engine.inspectModel(file, asset.id, asset.handle)
-        : await this.engine.inspectMedia(file, asset.id, asset.handle, initFile);
+    const info =
+      asset.kind === "image"
+        ? await this.engine.inspectImage(file, asset.id, asset.handle, svg)
+        : asset.kind === "model"
+          ? await this.engine.inspectModel(file, asset.id, asset.handle)
+          : await this.engine.inspectMedia(file, asset.id, asset.handle, initFile);
     if (generation !== this.projectGeneration) throw new DOMException("Project changed", "AbortError");
     this.runtimeReadyAssetIds.add(asset.id);
     return info;
   }
 
   private registerAvailableFile(assetId: string, file: File, initFile?: File) {
-    if (this.runtimeFiles.get(assetId) !== file) { this.remoteFileReleases.get(assetId)?.(); this.remoteFileReleases.set(assetId, retainRemoteFile(file)); }
+    if (this.runtimeFiles.get(assetId) !== file) {
+      this.remoteFileReleases.get(assetId)?.();
+      this.remoteFileReleases.set(assetId, retainRemoteFile(file));
+    }
     this.runtimeFiles.set(assetId, file);
     if (initFile) this.runtimeInitFiles.set(assetId, initFile);
     else this.runtimeInitFiles.delete(assetId);
     const kind = this.state.assets.find((asset) => asset.id === assetId)?.kind;
-    if (kind && !(kind === "image" && isSvgImageFile(file))) this.engine.registerMediaFile(assetId, file, kind, initFile, this.state.assets.find((asset) => asset.id === assetId)?.hasAudio);
+    if (kind && !(kind === "image" && isSvgImageFile(file)))
+      this.engine.registerMediaFile(
+        assetId,
+        file,
+        kind,
+        initFile,
+        this.state.assets.find((asset) => asset.id === assetId)?.hasAudio,
+      );
   }
 
   private ensureAssetRuntime(assetId: string) {
@@ -817,17 +1206,21 @@ export class EditorController {
     const request = (async () => {
       const asset = this.state.assets.find((item) => item.id === assetId);
       if (!asset) throw new Error("Media asset is unavailable");
-      const file = this.runtimeFiles.get(assetId) ?? await asset.handle?.getFile();
+      const file = this.runtimeFiles.get(assetId) ?? (await asset.handle?.getFile());
       if (!file) throw new Error("Media file access is unavailable");
-      const initFile = this.runtimeInitFiles.get(assetId) ?? await asset.initHandle?.getFile();
+      const initFile = this.runtimeInitFiles.get(assetId) ?? (await asset.initHandle?.getFile());
       if (generation !== this.projectGeneration) throw new DOMException("Project changed", "AbortError");
       const info = await this.registerRuntimeFile(asset, file, initFile);
       this.updateRuntime({
-        assets: this.state.assets.map((item) => item.id === assetId
-          ? { ...item, ...info, size: file.size, lastModified: file.lastModified, fileStatus: "ready" }
-          : item),
+        assets: this.state.assets.map((item) =>
+          item.id === assetId
+            ? { ...item, ...info, size: file.size, lastModified: file.lastModified, fileStatus: "ready" }
+            : item,
+        ),
       });
-    })().finally(() => { if (generation === this.projectGeneration) this.runtimeAssetLoads.delete(assetId); });
+    })().finally(() => {
+      if (generation === this.projectGeneration) this.runtimeAssetLoads.delete(assetId);
+    });
     this.runtimeAssetLoads.set(assetId, request);
     return request;
   }
@@ -836,7 +1229,13 @@ export class EditorController {
     this.audioVoiceRequests.delete(clipId);
     const voice = this.audioVoices.get(clipId);
     if (!voice) return;
-    for (const source of voice.sources) { try { source.stop(); } catch { /* Already stopped. */ } }
+    for (const source of voice.sources) {
+      try {
+        source.stop();
+      } catch {
+        /* Already stopped. */
+      }
+    }
     voice.sources.clear();
     for (const node of voice.nodes) node.disconnect();
     this.audioVoices.delete(clipId);
@@ -850,12 +1249,16 @@ export class EditorController {
   }
 
   private syncAudioPlayback(shouldPlay = this.state.playing, force = false) {
-    if (!shouldPlay) { this.stopAudioPreview(); return; }
+    if (!shouldPlay) {
+      this.stopAudioPreview();
+      return;
+    }
     if (force) this.stopAudioPreview();
     const audioSolo = this.state.clips.some((clip) => clip.solo && clipHasAudio(clip, this.state.assets));
     const active = this.state.clips.filter((clip) => {
       if (clip.muted || (audioSolo && !clip.solo)) return false;
-      if (!clip.assetId || this.state.currentTime < clip.start || this.state.currentTime >= clip.start + clip.duration) return false;
+      if (!clip.assetId || this.state.currentTime < clip.start || this.state.currentTime >= clip.start + clip.duration)
+        return false;
       const asset = this.state.assets.find((item) => item.id === clip.assetId);
       return asset?.kind === "audio" || asset?.hasAudio === true;
     });
@@ -863,7 +1266,17 @@ export class EditorController {
     for (const id of this.audioVoiceRequests.keys()) if (!ids.has(id)) this.stopAudioVoice(id);
     for (const clip of active) {
       const processing = resolveAudioProcessing(clip.audioProcessing);
-      const signature = JSON.stringify([clip.assetId, clip.start, clip.duration, clip.offset, clip.speed, this.state.settings.audioChannels, processing.enabled, processing.reverbMix > 0, processing.reverbDecay]);
+      const signature = JSON.stringify([
+        clip.assetId,
+        clip.start,
+        clip.duration,
+        clip.offset,
+        clip.speed,
+        this.state.settings.audioChannels,
+        processing.enabled,
+        processing.reverbMix > 0,
+        processing.reverbDecay,
+      ]);
       if (this.audioVoiceRequests.get(clip.id)?.signature !== signature) {
         this.stopAudioVoice(clip.id);
         this.audioVoiceRequests.set(clip.id, { signature });
@@ -877,7 +1290,10 @@ export class EditorController {
     if (!voice || voice.token !== this.audioPreviewToken) return;
     const volume = evaluateClipNumber(clip, "volume", this.state.currentTime, clip.volume ?? 0);
     const pan = evaluateClipNumber(clip, "pan", this.state.currentTime, clip.pan ?? 0);
-    const speed = Math.max(0.25, Math.min(4, evaluateClipNumber(clip, "speed", this.state.currentTime, clip.speed ?? 100) / 100));
+    const speed = Math.max(
+      0.25,
+      Math.min(4, evaluateClipNumber(clip, "speed", this.state.currentTime, clip.speed ?? 100) / 100),
+    );
     const processing = resolveAudioProcessing(clip.audioProcessing);
     const enabled = processing.enabled;
     const localTime = Math.max(0, this.state.currentTime - clip.start);
@@ -885,7 +1301,8 @@ export class EditorController {
     const fadeIn = enabled && processing.fadeIn > 0 ? Math.min(1, localTime / processing.fadeIn) : 1;
     const fadeOut = enabled && processing.fadeOut > 0 ? Math.min(1, remaining / processing.fadeOut) : 1;
     const transition = clipTransitionGain(clip, localTime);
-    voice.gain.gain.value = clip.muted || volume <= -60 ? 0 : Math.max(0, Math.min(4, 10 ** (volume / 20) * fadeIn * fadeOut * transition));
+    voice.gain.gain.value =
+      clip.muted || volume <= -60 ? 0 : Math.max(0, Math.min(4, 10 ** (volume / 20) * fadeIn * fadeOut * transition));
     if (voice.panner) voice.panner.pan.value = Math.max(-1, Math.min(1, pan / 100));
     voice.highPass.frequency.value = enabled ? Math.max(10, processing.lowCutHz) : 10;
     voice.lowPass.frequency.value = enabled ? Math.max(20, processing.highCutHz) : 22_000;
@@ -912,21 +1329,33 @@ export class EditorController {
     const generation = ++this.audioPreparationGeneration;
     // One pass over two nearby voices; do not repeatedly regenerate entries
     // that a small LRU cannot retain together.
-    const candidates = this.state.clips.filter((clip) => {
-      const p = resolveAudioProcessing(clip.audioProcessing);
-      return clip.assetId && !clip.muted && clip.start <= this.state.currentTime + 5
-        && clip.start + clip.duration > this.state.currentTime && p.enabled && p.reverbMix > 0;
-    }).slice(0, 2);
+    const candidates = this.state.clips
+      .filter((clip) => {
+        const p = resolveAudioProcessing(clip.audioProcessing);
+        return (
+          clip.assetId &&
+          !clip.muted &&
+          clip.start <= this.state.currentTime + 5 &&
+          clip.start + clip.duration > this.state.currentTime &&
+          p.enabled &&
+          p.reverbMix > 0
+        );
+      })
+      .slice(0, 2);
     let next = 0;
     const prepare = () => {
-      if (generation !== this.audioPreparationGeneration || this.state.playing || typeof AudioContext === "undefined") return;
+      if (generation !== this.audioPreparationGeneration || this.state.playing || typeof AudioContext === "undefined")
+        return;
       const clip = candidates[next++];
       if (!clip) return;
       try {
-        const context = this.audioContext ??= new AudioContext({ latencyHint: "interactive" });
+        const context = (this.audioContext ??= new AudioContext({ latencyHint: "interactive" }));
         const decay = resolveAudioProcessing(clip.audioProcessing).reverbDecay;
-        if (context.sampleRate * Math.max(0.1, Math.min(8, decay)) * 8 <= this.reverbImpulses.maxBytes) this.createReverbImpulse(context, decay);
-      } catch { /* Optional preparation retries on the next edit or playback. */ }
+        if (context.sampleRate * Math.max(0.1, Math.min(8, decay)) * 8 <= this.reverbImpulses.maxBytes)
+          this.createReverbImpulse(context, decay);
+      } catch {
+        /* Optional preparation retries on the next edit or playback. */
+      }
       if (next < candidates.length) this.audioPreparationTimer = window.setTimeout(prepare, 200);
     };
     this.audioPreparationTimer = window.setTimeout(prepare, 200);
@@ -943,8 +1372,8 @@ export class EditorController {
       const data = impulse.getChannelData(channel);
       let noise = 0x9e3779b9 ^ channel;
       for (let index = 0; index < length; index++) {
-        noise = Math.imul(noise ^ noise >>> 16, 0x21f0aaad);
-        noise = Math.imul(noise ^ noise >>> 15, 0x735a2d97);
+        noise = Math.imul(noise ^ (noise >>> 16), 0x21f0aaad);
+        noise = Math.imul(noise ^ (noise >>> 15), 0x735a2d97);
         noise ^= noise >>> 15;
         data[index] = ((noise >>> 0) / 0x80000000 - 1) * (1 - index / length) ** 2.4;
       }
@@ -956,28 +1385,42 @@ export class EditorController {
   private async scheduleAudioPreview(clip: TimelineClip, token: number) {
     if (!clip.assetId) return;
     const request = this.audioVoiceRequests.get(clip.id);
-    const isCurrent = () => token === this.audioPreviewToken && this.state.playing && this.audioVoiceRequests.get(clip.id) === request;
-    const context = this.audioContext ??= new AudioContext({ latencyHint: "interactive" });
+    const isCurrent = () =>
+      token === this.audioPreviewToken && this.state.playing && this.audioVoiceRequests.get(clip.id) === request;
+    const context = (this.audioContext ??= new AudioContext({ latencyHint: "interactive" }));
     await context.resume();
     if (!isCurrent()) return;
-    const speed = Math.max(0.25, Math.min(4, evaluateClipNumber(clip, "speed", this.state.currentTime, clip.speed ?? 100) / 100));
+    const speed = Math.max(
+      0.25,
+      Math.min(4, evaluateClipNumber(clip, "speed", this.state.currentTime, clip.speed ?? 100) / 100),
+    );
     const mediaStart = Math.max(0, clip.offset + (this.state.currentTime - clip.start) * speed);
     const mediaEnd = mediaStart + Math.max(0, clip.start + clip.duration - this.state.currentTime) * speed;
     const contextStart = context.currentTime + 0.04;
     const processing = resolveAudioProcessing(clip.audioProcessing);
     const input = context.createGain();
-    const highPass = context.createBiquadFilter(); highPass.type = "highpass";
-    const lowPass = context.createBiquadFilter(); lowPass.type = "lowpass";
-    const lowShelf = context.createBiquadFilter(); lowShelf.type = "lowshelf"; lowShelf.frequency.value = 180;
-    const midPeak = context.createBiquadFilter(); midPeak.type = "peaking"; midPeak.Q.value = 0.8;
-    const highShelf = context.createBiquadFilter(); highShelf.type = "highshelf"; highShelf.frequency.value = 4_500;
+    const highPass = context.createBiquadFilter();
+    highPass.type = "highpass";
+    const lowPass = context.createBiquadFilter();
+    lowPass.type = "lowpass";
+    const lowShelf = context.createBiquadFilter();
+    lowShelf.type = "lowshelf";
+    lowShelf.frequency.value = 180;
+    const midPeak = context.createBiquadFilter();
+    midPeak.type = "peaking";
+    midPeak.Q.value = 0.8;
+    const highShelf = context.createBiquadFilter();
+    highShelf.type = "highshelf";
+    highShelf.frequency.value = 4_500;
     const compressor = context.createDynamicsCompressor();
     compressor.knee.value = 0;
     const dry = context.createGain();
     const convolver = processing.enabled && processing.reverbMix > 0 ? context.createConvolver() : undefined;
     if (convolver) convolver.buffer = this.createReverbImpulse(context, processing.reverbDecay);
     const reverbWet = context.createGain();
-    const delay = context.createDelay(2); const delayWet = context.createGain(); const delayFeedback = context.createGain();
+    const delay = context.createDelay(2);
+    const delayWet = context.createGain();
+    const delayFeedback = context.createGain();
     const gain = context.createGain();
     const panner = this.state.settings.audioChannels === "stereo" ? context.createStereoPanner() : undefined;
     input.connect(highPass).connect(lowPass).connect(lowShelf).connect(midPeak).connect(highShelf).connect(compressor);
@@ -987,14 +1430,52 @@ export class EditorController {
     delay.connect(delayFeedback).connect(delay);
     if (panner) gain.connect(panner).connect(context.destination);
     else gain.connect(context.destination);
-    const nodes: AudioNode[] = [input, highPass, lowPass, lowShelf, midPeak, highShelf, compressor, dry, ...(convolver ? [convolver] : []), reverbWet, delay, delayWet, delayFeedback, gain, ...(panner ? [panner] : [])];
-    const voice: PreviewAudioVoice = { token, sources: new Set(), input, gain, panner, highPass, lowPass, lowShelf, midPeak, highShelf, compressor, dry, reverbWet, delay, delayWet, delayFeedback, nodes };
+    const nodes: AudioNode[] = [
+      input,
+      highPass,
+      lowPass,
+      lowShelf,
+      midPeak,
+      highShelf,
+      compressor,
+      dry,
+      ...(convolver ? [convolver] : []),
+      reverbWet,
+      delay,
+      delayWet,
+      delayFeedback,
+      gain,
+      ...(panner ? [panner] : []),
+    ];
+    const voice: PreviewAudioVoice = {
+      token,
+      sources: new Set(),
+      input,
+      gain,
+      panner,
+      highPass,
+      lowPass,
+      lowShelf,
+      midPeak,
+      highShelf,
+      compressor,
+      dry,
+      reverbWet,
+      delay,
+      delayWet,
+      delayFeedback,
+      nodes,
+    };
     this.audioVoices.set(clip.id, voice);
     this.applyAudioMix(clip, voice);
     try {
       const windowDuration = 0.75 * speed;
       for (let windowStart = mediaStart; windowStart < mediaEnd && isCurrent(); windowStart += windowDuration) {
-        const chunks = await this.engine.decodeAudioPreview(clip.assetId, windowStart, Math.min(mediaEnd, windowStart + windowDuration));
+        const chunks = await this.engine.decodeAudioPreview(
+          clip.assetId,
+          windowStart,
+          Math.min(mediaEnd, windowStart + windowDuration),
+        );
         for (const sample of chunks) {
           if (!isCurrent() || sample.channels.length === 0) break;
           const sourceOffset = Math.max(0, mediaStart - sample.timestamp);
@@ -1016,14 +1497,18 @@ export class EditorController {
             }
             buffer.copyToChannel(mixed, 0);
           } else {
-            for (let channel = 0; channel < outputChannels; channel++) buffer.copyToChannel(new Float32Array(sample.channels[channel]), channel);
+            for (let channel = 0; channel < outputChannels; channel++)
+              buffer.copyToChannel(new Float32Array(sample.channels[channel]), channel);
           }
           const source = context.createBufferSource();
           source.buffer = buffer;
           source.playbackRate.value = speed;
           source.connect(input);
           voice.sources.add(source);
-          source.onended = () => { voice.sources.delete(source); source.disconnect(); };
+          source.onended = () => {
+            voice.sources.delete(source);
+            source.disconnect();
+          };
           source.start(Math.max(context.currentTime, when), sourceOffset);
         }
       }
@@ -1034,24 +1519,43 @@ export class EditorController {
 
   private onEngineMessage(message: EngineResponse) {
     if (message.type === "text-caret-position") {
-      if (message.clipId === this.previewTextCaretClipId) this.textCaretListeners.forEach((listener) => listener(message));
+      if (message.clipId === this.previewTextCaretClipId)
+        this.textCaretListeners.forEach((listener) => listener(message));
     } else if (message.type === "ready") {
-      this.update({ engine: message.backend, mediaBunnyReady: message.mediaBunnyReady, cameraProjection: message.cameraProjection });
+      this.update({
+        engine: message.backend,
+        mediaBunnyReady: message.mediaBunnyReady,
+        cameraProjection: message.cameraProjection,
+      });
       this.renderPreview(true);
     } else if (message.type === "cache") {
-      this.update({ cache: { ...this.state.cache, usedBytes: message.usedBytes, maxBytes: message.maxBytes, entries: message.entries } });
+      this.update({
+        cache: {
+          ...this.state.cache,
+          usedBytes: message.usedBytes,
+          maxBytes: message.maxBytes,
+          entries: message.entries,
+        },
+      });
     } else if (message.type === "media-buffer-state") {
       const resident = new Set(message.residentAssetIds);
       for (const id of this.runtimeReadyAssetIds) if (!resident.has(id)) this.runtimeReadyAssetIds.delete(id);
-      this.update({ mediaBuffer: {
-        totalEstimatedBytes: message.totalEstimatedBytes, totalBudgetBytes: message.totalBudgetBytes, renderTargetBytes: message.renderTargetBytes,
-        cpuBytes: message.cpuBytes, gpuBytes: message.gpuBytes, sourceBytes: message.sourceBytes, overBudgetBytes: message.overBudgetBytes,
-        usedBytes: message.usedBytes,
-        maxBytes: message.maxBytes,
-        entries: message.residentAssetIds.length,
-        pending: message.requestedAssetIds.length,
-        instances: message.instanceCount,
-      } });
+      this.update({
+        mediaBuffer: {
+          totalEstimatedBytes: message.totalEstimatedBytes,
+          totalBudgetBytes: message.totalBudgetBytes,
+          renderTargetBytes: message.renderTargetBytes,
+          cpuBytes: message.cpuBytes,
+          gpuBytes: message.gpuBytes,
+          sourceBytes: message.sourceBytes,
+          overBudgetBytes: message.overBudgetBytes,
+          usedBytes: message.usedBytes,
+          maxBytes: message.maxBytes,
+          entries: message.residentAssetIds.length,
+          pending: message.requestedAssetIds.length,
+          instances: message.instanceCount,
+        },
+      });
     } else if (message.type === "export-progress") {
       this.update({ exportProgress: message.progress });
     } else if (message.type === "video-frame-ready") {
@@ -1063,7 +1567,8 @@ export class EditorController {
     } else if (message.type === "image-object-count") {
       this.update({ activeImageObjects: message.count });
     } else if (message.type === "render-complete") {
-      if (message.videoFramesReady) this.update({ videoFramesRendered: this.state.videoFramesRendered + message.videoFramesReady });
+      if (message.videoFramesReady)
+        this.update({ videoFramesRendered: this.state.videoFramesRendered + message.videoFramesReady });
       if (message.rendererStats) this.update({ rendererStats: message.rendererStats });
       if (message.previewSource) this.recordPreviewMetric(message.previewSource);
     } else if (message.type === "plugin-state") {
@@ -1079,7 +1584,8 @@ export class EditorController {
     this.pendingCachedFrames += source === "cache" ? 1 : 0;
     this.pendingPreviewSource = source;
     if (source !== this.state.previewSource) this.flushPreviewMetrics();
-    else if (!this.previewMetricTimer) this.previewMetricTimer = window.setTimeout(() => this.flushPreviewMetrics(), 250);
+    else if (!this.previewMetricTimer)
+      this.previewMetricTimer = window.setTimeout(() => this.flushPreviewMetrics(), 250);
   }
 
   private flushPreviewMetrics() {
@@ -1097,7 +1603,9 @@ export class EditorController {
     });
   }
 
-  private previewDpr() { return nativePreviewPixelRatio(window.devicePixelRatio); }
+  private previewDpr() {
+    return nativePreviewPixelRatio(window.devicePixelRatio);
+  }
 
   connectPreview(canvas: HTMLCanvasElement, width: number, height: number, dpr = this.previewDpr()) {
     if (this.previewCanvases.has(canvas)) return;
@@ -1125,11 +1633,17 @@ export class EditorController {
     const patch = this.virtualTimeline.reconcile(renderClips);
     if (patch) this.engine.patchTimeline(patch);
     const mediaPlanTimeBucket = Math.floor(this.state.currentTime * 2);
-    if (this.mediaPlanClipSource !== this.state.clips || this.mediaPlanAssetSource !== this.state.assets || this.mediaPlanTimeBucket !== mediaPlanTimeBucket) {
+    if (
+      this.mediaPlanClipSource !== this.state.clips ||
+      this.mediaPlanAssetSource !== this.state.assets ||
+      this.mediaPlanTimeBucket !== mediaPlanTimeBucket
+    ) {
       this.mediaPlanClipSource = this.state.clips;
       this.mediaPlanAssetSource = this.state.assets;
       this.mediaPlanTimeBucket = mediaPlanTimeBucket;
-      this.engine.setMediaReadGraph(this.mediaReadPlanner.build(this.state.clips, this.state.assets, this.state.currentTime));
+      this.engine.setMediaReadGraph(
+        this.mediaReadPlanner.build(this.state.clips, this.state.assets, this.state.currentTime),
+      );
     }
     const activePreviewClip = this.state.activePreviewClipId
       ? this.state.clips.find((clip) => clip.id === this.state.activePreviewClipId)
@@ -1145,7 +1659,15 @@ export class EditorController {
       this.lastPlaybackFrame = -1;
     }
     const previewView = this.state.activePreviewClipId ? "camera" : this.state.activePreviewView;
-    this.engine.render(this.state.currentTime, cache && this.state.settings.ramPreviewEnabled && !this.state.activePreviewClipId && previewView === "camera", this.state.playing ? "playback" : "realtime", this.state.fps, this.state.background.scene, previewView, this.state.activePreviewClipId ?? undefined);
+    this.engine.render(
+      this.state.currentTime,
+      cache && this.state.settings.ramPreviewEnabled && !this.state.activePreviewClipId && previewView === "camera",
+      this.state.playing ? "playback" : "realtime",
+      this.state.fps,
+      this.state.background.scene,
+      previewView,
+      this.state.activePreviewClipId ?? undefined,
+    );
   }
 
   private getRenderClips(): RenderClip[] {
@@ -1156,13 +1678,18 @@ export class EditorController {
       this.state.background.scene.camera.zoom,
       this.state.assets.map((asset) => `${asset.id}:${asset.kind}:${asset.hasAudio === true}`).join(","),
     ].join(":");
-    if (this.renderClipSource === this.state.clips && this.renderClipContextSignature === renderClipContextSignature) return this.renderClipCache;
+    if (this.renderClipSource === this.state.clips && this.renderClipContextSignature === renderClipContextSignature)
+      return this.renderClipCache;
     const visualSolo = this.state.clips.some((clip) => clip.solo && clip.kind !== "group" && clip.kind !== "audio");
     const audioSolo = this.state.clips.some((clip) => clip.solo && clipHasAudio(clip, this.state.assets));
-    const visualClips = this.state.clips.filter((clip) => clip.kind !== "group" && clip.kind !== "filter")
-      .map((clip) => this.previewTextDraft?.clipId === clip.id ? { ...clip, text: this.previewTextDraft.text } : clip);
-    const filters = orderedTimelineFilters(this.state.clips)
-      .filter((clip) => !clip.muted && (!visualSolo || clip.solo));
+    const visualClips = this.state.clips
+      .filter((clip) => clip.kind !== "group" && clip.kind !== "filter")
+      .map((clip) =>
+        this.previewTextDraft?.clipId === clip.id ? { ...clip, text: this.previewTextDraft.text } : clip,
+      );
+    const filters = orderedTimelineFilters(this.state.clips).filter(
+      (clip) => !clip.muted && (!visualSolo || clip.solo),
+    );
     this.renderClipSource = this.state.clips;
     this.renderClipContextSignature = renderClipContextSignature;
     const nodeContext = JSON.stringify([renderClipContextSignature, visualSolo, audioSolo, filters]);
@@ -1190,7 +1717,7 @@ export class EditorController {
         opacity: clip.opacity ?? 100,
         transitionIn: Math.max(0, clip.transitionIn ?? 0),
         transitionOut: Math.max(0, clip.transitionOut ?? 0),
-        volume: clip.muted || (audioSolo && !clip.solo) ? -60 : clip.volume ?? 0,
+        volume: clip.muted || (audioSolo && !clip.solo) ? -60 : (clip.volume ?? 0),
         pan: clip.pan ?? 0,
         speed: clip.speed ?? 100,
         audioProcessing: clip.audioProcessing,
@@ -1201,25 +1728,30 @@ export class EditorController {
         effects: clip.effects ?? [],
         colorGrading: resolveColorGrading(clip.colorGrading),
         propertyActionOrder: resolveClipPropertyActions(clip).map((action) => action.kind),
-        filterStack: clip.kind === "audio" ? [] : filters
-          .filter((filter) => filter.start < clip.start + clip.duration && filter.start + filter.duration > clip.start)
-          .map((filter) => ({
-            id: filter.id,
-            start: filter.start,
-            duration: filter.duration,
-            enabled: filter.visible !== false,
-            positionX: filter.positionX ?? 0,
-            positionY: filter.positionY ?? 0,
-            positionZ: filter.positionZ ?? 0,
-            scale: filter.scale ?? 100,
-            scaleX: filter.scaleX ?? 100,
-            scaleY: filter.scaleY ?? 100,
-            rotation: filter.rotation ?? 0,
-            opacity: filter.opacity ?? 100,
-            compositionAspect: this.state.background.width / Math.max(1, this.state.background.height),
-            effects: filter.effects ?? [],
-            keyframes: filter.keyframes ?? [],
-          })),
+        filterStack:
+          clip.kind === "audio"
+            ? []
+            : filters
+                .filter(
+                  (filter) => filter.start < clip.start + clip.duration && filter.start + filter.duration > clip.start,
+                )
+                .map((filter) => ({
+                  id: filter.id,
+                  start: filter.start,
+                  duration: filter.duration,
+                  enabled: filter.visible !== false,
+                  positionX: filter.positionX ?? 0,
+                  positionY: filter.positionY ?? 0,
+                  positionZ: filter.positionZ ?? 0,
+                  scale: filter.scale ?? 100,
+                  scaleX: filter.scaleX ?? 100,
+                  scaleY: filter.scaleY ?? 100,
+                  rotation: filter.rotation ?? 0,
+                  opacity: filter.opacity ?? 100,
+                  compositionAspect: this.state.background.width / Math.max(1, this.state.background.height),
+                  effects: filter.effects ?? [],
+                  keyframes: filter.keyframes ?? [],
+                })),
         masks: clip.masks ?? [],
         keyframes: clip.keyframes ?? [],
         particleSystem: clip.particleSystem,
@@ -1242,28 +1774,44 @@ export class EditorController {
     if (clip.particleSystem) return undefined;
     const isText2D = clip.kind === "title" && clip.textMode === "2d";
     const visual = applySceneClipEffects(clip);
-    const previewPixelsPerWorldUnit = this.state.background.height
-      / Math.max(0.001, this.state.background.scene.camera.orthographicHeight)
-      * Math.max(0.001, this.state.background.scene.camera.zoom);
-    const geometry = clip.kind === "title"
-      ? isText2D
-        ? {
-            id: `${clip.id}:text2d`, kind: "text2d" as const, text: clip.text ?? clip.name,
-            fontId: timelineFontId(clip), fontFamily: clip.fontFamily, fontVariations: clip.fontVariations, size: clip.fontSize ?? 1.2,
-            letterSpacing: clip.letterSpacing ?? 0,
-            bold: clip.textBold ?? false, italic: clip.textItalic ?? false, underline: clip.textUnderline ?? false,
-            textAlign: clip.textAlign ?? "center",
-            color: clip.textColor ?? 0x202020, outlineColor: clip.textOutlineColor ?? 0xffffff,
-            outlineWidth: clip.textOutlineWidth ?? 0,
-            rasterPixelsPerUnit: previewPixelsPerWorldUnit * Math.max(visual.scaleX, visual.scaleY),
-          }
-        : {
-            id: `${clip.id}:text`, kind: "text" as const, text: clip.text ?? clip.name,
-            fontId: clip.fontId, fontFamily: clip.fontFamily, fontVariations: clip.fontVariations, size: clip.fontSize ?? 1.2, depth: clip.textDepth ?? 0.12,
-            letterSpacing: clip.letterSpacing ?? 0,
-            curveSegments: 8, bevelEnabled: false,
-          }
-      : clip.geometry;
+    const previewPixelsPerWorldUnit =
+      (this.state.background.height / Math.max(0.001, this.state.background.scene.camera.orthographicHeight)) *
+      Math.max(0.001, this.state.background.scene.camera.zoom);
+    const geometry =
+      clip.kind === "title"
+        ? isText2D
+          ? {
+              id: `${clip.id}:text2d`,
+              kind: "text2d" as const,
+              text: clip.text ?? clip.name,
+              fontId: timelineFontId(clip),
+              fontFamily: clip.fontFamily,
+              fontVariations: clip.fontVariations,
+              size: clip.fontSize ?? 1.2,
+              letterSpacing: clip.letterSpacing ?? 0,
+              bold: clip.textBold ?? false,
+              italic: clip.textItalic ?? false,
+              underline: clip.textUnderline ?? false,
+              textAlign: clip.textAlign ?? "center",
+              color: clip.textColor ?? 0x202020,
+              outlineColor: clip.textOutlineColor ?? 0xffffff,
+              outlineWidth: clip.textOutlineWidth ?? 0,
+              rasterPixelsPerUnit: previewPixelsPerWorldUnit * Math.max(visual.scaleX, visual.scaleY),
+            }
+          : {
+              id: `${clip.id}:text`,
+              kind: "text" as const,
+              text: clip.text ?? clip.name,
+              fontId: clip.fontId,
+              fontFamily: clip.fontFamily,
+              fontVariations: clip.fontVariations,
+              size: clip.fontSize ?? 1.2,
+              depth: clip.textDepth ?? 0.12,
+              letterSpacing: clip.letterSpacing ?? 0,
+              curveSegments: 8,
+              bevelEnabled: false,
+            }
+        : clip.geometry;
     if (!geometry) return undefined;
     const instanceCount = Math.max(1, Math.min(1_000, Math.floor(clip.instanceCount ?? 1)));
     const instanceSpacing = clip.instanceSpacing ?? 2.5;
@@ -1272,31 +1820,39 @@ export class EditorController {
       geometry,
       primitive: clip.primitive ?? "mesh",
       material: {
-        kind: clip.kind === "title" ? "basic" : clip.material?.kind ?? "standard",
-        color: clip.kind === "title" ? isText2D ? 0xffffff : clip.textColor ?? 0x202020 : clip.material?.color ?? clip.textColor ?? 0x3d73a0,
+        kind: clip.kind === "title" ? "basic" : (clip.material?.kind ?? "standard"),
+        color:
+          clip.kind === "title"
+            ? isText2D
+              ? 0xffffff
+              : (clip.textColor ?? 0x202020)
+            : (clip.material?.color ?? clip.textColor ?? 0x3d73a0),
         ...clip.material,
         effects: clip.effects ?? [],
         masks: clip.masks ?? [],
         opacity: visual.opacity,
-        side: clip.kind === "title" ? "double" : clip.material?.side ?? "front",
-        depthTest: true, depthWrite: isText2D ? false : (clip.opacity ?? 100) >= 100, transparent: true,
-        outlineColor: clip.kind === "title" && !isText2D ? clip.textOutlineColor ?? 0xffffff : undefined,
-        outlineWidth: clip.kind === "title" && !isText2D ? clip.textOutlineWidth ?? 0.02 : undefined,
+        side: clip.kind === "title" ? "double" : (clip.material?.side ?? "front"),
+        depthTest: true,
+        depthWrite: isText2D ? false : (clip.opacity ?? 100) >= 100,
+        transparent: true,
+        outlineColor: clip.kind === "title" && !isText2D ? (clip.textOutlineColor ?? 0xffffff) : undefined,
+        outlineWidth: clip.kind === "title" && !isText2D ? (clip.textOutlineWidth ?? 0.02) : undefined,
       },
       transform: {
         position: [visual.positionX, visual.positionY, (clip.positionZ ?? 0) / 100],
         rotation: [((clip.rotationX ?? 0) * Math.PI) / 180, ((clip.rotationY ?? 0) * Math.PI) / 180, visual.rotation],
-        scale: [
-          visual.scaleX,
-          visual.scaleY,
-          Math.max(0.001, (clip.scale ?? 100) / 100),
-        ],
+        scale: [visual.scaleX, visual.scaleY, Math.max(0.001, (clip.scale ?? 100) / 100)],
       },
       renderOrder: 0,
       visible: clip.visible ?? true,
       layer: clip.layer ?? 0,
       parentId: clip.parentId ? `timeline:${clip.parentId}` : undefined,
-      instances: clip.kind === "object" && instanceCount > 1 ? Array.from({ length: instanceCount }, (_, index) => ({ position: [(index - (instanceCount - 1) / 2) * instanceSpacing, 0, 0] as [number, number, number] })) : undefined,
+      instances:
+        clip.kind === "object" && instanceCount > 1
+          ? Array.from({ length: instanceCount }, (_, index) => ({
+              position: [(index - (instanceCount - 1) / 2) * instanceSpacing, 0, 0] as [number, number, number],
+            }))
+          : undefined,
       castShadow: clip.castShadow ?? clip.kind === "object",
       receiveShadow: clip.receiveShadow ?? clip.kind === "object",
     };
@@ -1314,11 +1870,23 @@ export class EditorController {
 
   togglePlayback = () => {
     const playing = !this.state.playing;
-    const focusedAudio = this.state.clips.find((clip) => clip.id === this.state.activePreviewClipId && clip.kind === "audio");
-    if (playing && focusedAudio && (this.state.currentTime < focusedAudio.start || this.state.currentTime >= focusedAudio.start + focusedAudio.duration)) {
+    const focusedAudio = this.state.clips.find(
+      (clip) => clip.id === this.state.activePreviewClipId && clip.kind === "audio",
+    );
+    if (
+      playing &&
+      focusedAudio &&
+      (this.state.currentTime < focusedAudio.start ||
+        this.state.currentTime >= focusedAudio.start + focusedAudio.duration)
+    ) {
       this.state = { ...this.state, currentTime: focusedAudio.start };
     }
-    if (playing && this.state.loopPlayback && (this.state.currentTime < this.state.exportSettings.startTime || this.state.currentTime >= this.state.exportSettings.endTime)) {
+    if (
+      playing &&
+      this.state.loopPlayback &&
+      (this.state.currentTime < this.state.exportSettings.startTime ||
+        this.state.currentTime >= this.state.exportSettings.endTime)
+    ) {
       this.state = { ...this.state, currentTime: this.state.exportSettings.startTime };
     }
     this.update({ playing });
@@ -1342,7 +1910,9 @@ export class EditorController {
     if (!this.state.playing) return;
     this.lastTick = now;
     const next = this.playbackStartTime + (now - this.playbackStartedAt) / 1000;
-    const playbackEnd = this.state.loopPlayback ? Math.min(this.state.duration, this.state.exportSettings.endTime) : this.state.duration;
+    const playbackEnd = this.state.loopPlayback
+      ? Math.min(this.state.duration, this.state.exportSettings.endTime)
+      : this.state.duration;
     if (next >= playbackEnd && this.state.loopPlayback) {
       const start = Math.max(0, Math.min(this.state.exportSettings.startTime, playbackEnd - 1 / this.state.fps));
       this.playbackStartedAt = now;
@@ -1379,11 +1949,25 @@ export class EditorController {
     const existing = this.state.markers.find((marker) => Math.abs(marker.time - markerTime) < 0.5 / this.state.fps);
     if (existing) return;
     const colors = ["#f0c36a", "#72b7d2", "#c481d8", "#7dc58b"];
-    this.update({ markers: [...this.state.markers, { id: crypto.randomUUID(), time: markerTime, label: label?.trim() || t("マーカー {number}", { number: this.state.markers.length + 1 }), color: colors[this.state.markers.length % colors.length] }].sort((a, b) => a.time - b.time) });
+    this.update({
+      markers: [
+        ...this.state.markers,
+        {
+          id: crypto.randomUUID(),
+          time: markerTime,
+          label: label?.trim() || t("マーカー {number}", { number: this.state.markers.length + 1 }),
+          color: colors[this.state.markers.length % colors.length],
+        },
+      ].sort((a, b) => a.time - b.time),
+    });
     this.schedulePersistence();
   };
   updateMarker = (id: string, patch: Partial<EditorState["markers"][number]>) => {
-    this.update({ markers: this.state.markers.map((marker) => marker.id === id ? { ...marker, ...patch, id: marker.id } : marker).sort((a, b) => a.time - b.time) });
+    this.update({
+      markers: this.state.markers
+        .map((marker) => (marker.id === id ? { ...marker, ...patch, id: marker.id } : marker))
+        .sort((a, b) => a.time - b.time),
+    });
     this.schedulePersistence();
   };
   removeMarker = (id: string) => {
@@ -1393,9 +1977,11 @@ export class EditorController {
   selectClip = (id: string, additive = false) => {
     const clip = this.state.clips.find((item) => item.id === id);
     const selectedClipIds = additive
-      ? this.state.selectedClipIds.includes(id) ? this.state.selectedClipIds.filter((item) => item !== id) : [...this.state.selectedClipIds, id]
+      ? this.state.selectedClipIds.includes(id)
+        ? this.state.selectedClipIds.filter((item) => item !== id)
+        : [...this.state.selectedClipIds, id]
       : [id];
-    const selectedClipId = selectedClipIds.includes(id) ? id : selectedClipIds.at(-1) ?? null;
+    const selectedClipId = selectedClipIds.includes(id) ? id : (selectedClipIds.at(-1) ?? null);
     const selectedClip = this.state.clips.find((item) => item.id === selectedClipId);
     const previewable = clip && clip.kind !== "group" && clip.kind !== "filter";
     this.update({
@@ -1404,10 +1990,16 @@ export class EditorController {
       selectedCameraKeyframeIds: [],
       selectedAssetId: selectedClip?.assetId ?? null,
       backgroundSelected: false,
-      ...(previewable ? {
-        previewClipTabs: this.state.previewClipTabs.includes(id) ? this.state.previewClipTabs : [...this.state.previewClipTabs, id],
-        activePreviewClipId: id,
-      } : clip?.kind === "filter" ? { activePreviewClipId: null, activePreviewView: "camera" as const } : {}),
+      ...(previewable
+        ? {
+            previewClipTabs: this.state.previewClipTabs.includes(id)
+              ? this.state.previewClipTabs
+              : [...this.state.previewClipTabs, id],
+            activePreviewClipId: id,
+          }
+        : clip?.kind === "filter"
+          ? { activePreviewClipId: null, activePreviewView: "camera" as const }
+          : {}),
     });
     if (previewable || clip?.kind === "filter") this.renderPreview(false);
   };
@@ -1417,11 +2009,21 @@ export class EditorController {
     const clip = this.state.clips.find((item) => item.id === selectedClipId);
     const previewable = clip && clip.kind !== "group" && clip.kind !== "filter";
     this.update({
-      selectedClipIds, selectedClipId, selectedCameraKeyframeIds: [], selectedAssetId: clip?.assetId ?? null, backgroundSelected: false,
-      ...(previewable ? {
-        previewClipTabs: this.state.previewClipTabs.includes(clip.id) ? this.state.previewClipTabs : [...this.state.previewClipTabs, clip.id],
-        activePreviewClipId: clip.id,
-      } : clip?.kind === "filter" ? { activePreviewClipId: null, activePreviewView: "camera" as const } : {}),
+      selectedClipIds,
+      selectedClipId,
+      selectedCameraKeyframeIds: [],
+      selectedAssetId: clip?.assetId ?? null,
+      backgroundSelected: false,
+      ...(previewable
+        ? {
+            previewClipTabs: this.state.previewClipTabs.includes(clip.id)
+              ? this.state.previewClipTabs
+              : [...this.state.previewClipTabs, clip.id],
+            activePreviewClipId: clip.id,
+          }
+        : clip?.kind === "filter"
+          ? { activePreviewClipId: null, activePreviewView: "camera" as const }
+          : {}),
     });
     if (previewable || clip?.kind === "filter") this.renderPreview(false);
   };
@@ -1454,60 +2056,96 @@ export class EditorController {
   closePreviewTab = (clipId: string) => {
     const previewClipTabs = this.state.previewClipTabs.filter((id) => id !== clipId);
     const activePreviewClipId = this.state.activePreviewClipId === clipId ? null : this.state.activePreviewClipId;
-    this.update({ previewClipTabs, activePreviewClipId, ...(this.state.activePreviewClipId === clipId ? { activePreviewView: "inspector" as const } : {}) });
+    this.update({
+      previewClipTabs,
+      activePreviewClipId,
+      ...(this.state.activePreviewClipId === clipId ? { activePreviewView: "inspector" as const } : {}),
+    });
     if (activePreviewClipId !== this.state.activePreviewClipId) this.renderPreview(false);
   };
-  selectAsset = (id: string | null) => this.update({ selectedAssetId: id, selectedClipId: null, selectedClipIds: [], selectedCameraKeyframeIds: [], backgroundSelected: false });
+  selectAsset = (id: string | null) =>
+    this.update({
+      selectedAssetId: id,
+      selectedClipId: null,
+      selectedClipIds: [],
+      selectedCameraKeyframeIds: [],
+      backgroundSelected: false,
+    });
   renameAsset = (id: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    this.update({ assets: this.state.assets.map((asset) => asset.id === id ? { ...asset, name: trimmed } : asset) });
+    this.update({ assets: this.state.assets.map((asset) => (asset.id === id ? { ...asset, name: trimmed } : asset)) });
     this.schedulePersistence();
   };
   removeAsset = (id: string) => {
     const referenced = new Set(this.state.clips.filter((clip) => clip.assetId === id).map((clip) => clip.id));
     if (referenced.size) this.removeClipIds(referenced);
     this.engine.releaseMedia(id);
-    this.remoteFileReleases.get(id)?.(); this.remoteFileReleases.delete(id);
+    this.remoteFileReleases.get(id)?.();
+    this.remoteFileReleases.delete(id);
     this.runtimeFiles.delete(id);
     this.runtimeInitFiles.delete(id);
     this.runtimeReadyAssetIds.delete(id);
     this.runtimeAssetLoads.delete(id);
     this.persistedHandleSignatures.delete(id);
     void removeHandleProject(id).catch(() => undefined);
-    this.update({ assets: this.state.assets.filter((asset) => asset.id !== id), selectedAssetId: this.state.selectedAssetId === id ? null : this.state.selectedAssetId });
+    this.update({
+      assets: this.state.assets.filter((asset) => asset.id !== id),
+      selectedAssetId: this.state.selectedAssetId === id ? null : this.state.selectedAssetId,
+    });
     this.schedulePersistence();
   };
-  selectBackground = () => this.update({ backgroundSelected: true, selectedAssetId: null, selectedClipId: null, selectedClipIds: [], selectedCameraKeyframeIds: [] });
+  selectBackground = () =>
+    this.update({
+      backgroundSelected: true,
+      selectedAssetId: null,
+      selectedClipId: null,
+      selectedClipIds: [],
+      selectedCameraKeyframeIds: [],
+    });
   selectCameraKeyframes = (ids: readonly string[]) => {
-    const available = new Set((this.state.background.scene.keyframes ?? []).filter((keyframe) => keyframe.property.startsWith("camera.")).map((keyframe) => keyframe.id));
+    const available = new Set(
+      (this.state.background.scene.keyframes ?? [])
+        .filter((keyframe) => keyframe.property.startsWith("camera."))
+        .map((keyframe) => keyframe.id),
+    );
     const selectedCameraKeyframeIds = [...new Set(ids)].filter((id) => available.has(id));
-    this.update({ selectedCameraKeyframeIds, selectedClipId: null, selectedClipIds: [], selectedAssetId: null, backgroundSelected: selectedCameraKeyframeIds.length === 0 });
+    this.update({
+      selectedCameraKeyframeIds,
+      selectedClipId: null,
+      selectedClipIds: [],
+      selectedAssetId: null,
+      backgroundSelected: selectedCameraKeyframeIds.length === 0,
+    });
   };
   updateBackground = (patch: Partial<EditorState["background"]>) => {
     const next = normalizeBackgroundSize({ ...this.state.background, ...patch });
-    if (patch.color !== undefined) next.scene = { ...next.scene, background: { ...next.scene.background, color: patch.color } };
+    if (patch.color !== undefined)
+      next.scene = { ...next.scene, background: { ...next.scene.background, color: patch.color } };
     const sizeChanged = next.width !== this.state.background.width || next.height !== this.state.background.height;
     this.update({
       background: next,
       backgroundSelected: true,
-      ...(sizeChanged ? { exportSettings: { ...this.state.exportSettings, width: next.width, height: next.height } } : {}),
+      ...(sizeChanged
+        ? { exportSettings: { ...this.state.exportSettings, width: next.width, height: next.height } }
+        : {}),
     });
     if (sizeChanged) this.engine.clearCache();
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
   };
-  updateBackgroundSize = (width: number, height: number) => this.updateBackground({
-    width: normalizeCompositionDimension(width, this.state.background.width),
-    height: normalizeCompositionDimension(height, this.state.background.height),
-  });
+  updateBackgroundSize = (width: number, height: number) =>
+    this.updateBackground({
+      width: normalizeCompositionDimension(width, this.state.background.width),
+      height: normalizeCompositionDimension(height, this.state.background.height),
+    });
   updateSceneSettings = (patch: Partial<SceneSettings>) => {
     let cameras = patch.cameras ?? this.state.background.scene.cameras ?? [this.state.background.scene.camera];
     if (patch.camera) {
       const camera = { ...this.state.background.scene.camera, ...patch.camera };
       cameras = cameras.some((item) => item.id === camera.id)
-        ? cameras.map((item) => item.id === camera.id ? camera : item)
+        ? cameras.map((item) => (item.id === camera.id ? camera : item))
         : [...cameras, camera];
     }
     const scene = {
@@ -1522,7 +2160,11 @@ export class EditorController {
     };
     const sceneKeyframeIds = new Set(scene.keyframes?.map((keyframe) => keyframe.id) ?? []);
     const selectedCameraKeyframeIds = this.state.selectedCameraKeyframeIds.filter((id) => sceneKeyframeIds.has(id));
-    this.update({ background: { ...this.state.background, color: scene.background.color, scene }, selectedCameraKeyframeIds, backgroundSelected: selectedCameraKeyframeIds.length === 0 });
+    this.update({
+      background: { ...this.state.background, color: scene.background.color, scene },
+      selectedCameraKeyframeIds,
+      backgroundSelected: selectedCameraKeyframeIds.length === 0,
+    });
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
@@ -1530,7 +2172,11 @@ export class EditorController {
   addCamera = () => {
     const current = this.state.background.scene.camera;
     const cameras = this.state.background.scene.cameras ?? [current];
-    const camera: CameraSettings = { ...structuredClone(current), id: crypto.randomUUID(), name: t("Camera {number}", { number: cameras.length + 1 }) };
+    const camera: CameraSettings = {
+      ...structuredClone(current),
+      id: crypto.randomUUID(),
+      name: t("Camera {number}", { number: cameras.length + 1 }),
+    };
     this.updateSceneSettings({ camera, cameras: [...cameras, camera] });
     this.schedulePersistence();
   };
@@ -1544,7 +2190,11 @@ export class EditorController {
     const cameras = scene.cameras ?? [scene.camera];
     if (cameras.length <= 1) return;
     const remaining = cameras.filter((camera) => camera.id !== scene.camera.id);
-    this.updateSceneSettings({ camera: remaining[0], cameras: remaining, cameraCuts: (scene.cameraCuts ?? []).filter((cut) => cut.cameraId !== scene.camera.id) });
+    this.updateSceneSettings({
+      camera: remaining[0],
+      cameras: remaining,
+      cameraCuts: (scene.cameraCuts ?? []).filter((cut) => cut.cameraId !== scene.camera.id),
+    });
     this.schedulePersistence();
   };
   addCameraCut = () => {
@@ -1552,12 +2202,16 @@ export class EditorController {
     const tolerance = 0.5 / this.state.fps;
     const existing = (scene.cameraCuts ?? []).find((cut) => Math.abs(cut.time - this.state.currentTime) <= tolerance);
     const cut = { id: existing?.id ?? crypto.randomUUID(), time: this.state.currentTime, cameraId: scene.camera.id };
-    const cameraCuts = [...(scene.cameraCuts ?? []).filter((item) => item.id !== cut.id), cut].sort((a, b) => a.time - b.time);
+    const cameraCuts = [...(scene.cameraCuts ?? []).filter((item) => item.id !== cut.id), cut].sort(
+      (a, b) => a.time - b.time,
+    );
     this.updateSceneSettings({ cameraCuts });
     this.schedulePersistence();
   };
   removeCameraCut = (id: string) => {
-    this.updateSceneSettings({ cameraCuts: (this.state.background.scene.cameraCuts ?? []).filter((cut) => cut.id !== id) });
+    this.updateSceneSettings({
+      cameraCuts: (this.state.background.scene.cameraCuts ?? []).filter((cut) => cut.id !== id),
+    });
     this.schedulePersistence();
   };
   updateCameraPositionAxis = (axis: 0 | 1 | 2, value: number) => {
@@ -1572,11 +2226,18 @@ export class EditorController {
     this.updateSceneSettings({ camera: { ...camera, position, target } });
   };
   addSceneKeyframe = (property: string, value: number, interpolation: SceneKeyframe["interpolation"] = "smooth") => {
-    const keys = (this.state.background.scene.keyframes ?? []).map((keyframe) => ({ ...keyframe, easing: keyframe.easing ? { ...keyframe.easing } : undefined }));
+    const keys = (this.state.background.scene.keyframes ?? []).map((keyframe) => ({
+      ...keyframe,
+      easing: keyframe.easing ? { ...keyframe.easing } : undefined,
+    }));
     const tolerance = 0.5 / this.state.fps;
-    const existing = keys.find((keyframe) => keyframe.property === property && Math.abs(keyframe.time - this.state.currentTime) <= tolerance);
+    const existing = keys.find(
+      (keyframe) => keyframe.property === property && Math.abs(keyframe.time - this.state.currentTime) <= tolerance,
+    );
     const keyframes: SceneKeyframe[] = existing
-      ? keys.map((keyframe) => keyframe.id === existing.id ? { ...keyframe, value, interpolation, time: this.state.currentTime } : keyframe)
+      ? keys.map((keyframe) =>
+          keyframe.id === existing.id ? { ...keyframe, value, interpolation, time: this.state.currentTime } : keyframe,
+        )
       : [...keys, { id: crypto.randomUUID(), property, value, time: this.state.currentTime, interpolation }];
     keyframes.sort((a, b) => a.time - b.time || a.property.localeCompare(b.property));
     this.updateSceneSettings({ keyframes });
@@ -1586,26 +2247,44 @@ export class EditorController {
     const keyframes = this.state.background.scene.keyframes ?? [];
     const source = keyframes.find((keyframe) => keyframe.id === id);
     const positionAxis = source?.property.match(/^camera\.position\.([01])$/)?.[1];
-    const positionDelta = source && positionAxis !== undefined && patch.value !== undefined ? patch.value - source.value : 0;
+    const positionDelta =
+      source && positionAxis !== undefined && patch.value !== undefined ? patch.value - source.value : 0;
     const pairedTargetProperty = positionAxis === undefined ? undefined : `camera.target.${positionAxis}`;
     const tolerance = 0.5 / this.state.fps;
-    this.updateSceneSettings({ keyframes: keyframes.map((keyframe) => {
-      if (keyframe.id === id) return { ...keyframe, ...patch };
-      if (pairedTargetProperty && source && keyframe.property === pairedTargetProperty && Math.abs(keyframe.time - source.time) <= tolerance) {
-        return { ...keyframe, value: keyframe.value + positionDelta };
-      }
-      return keyframe;
-    }).sort((a, b) => a.time - b.time) });
+    this.updateSceneSettings({
+      keyframes: keyframes
+        .map((keyframe) => {
+          if (keyframe.id === id) return { ...keyframe, ...patch };
+          if (
+            pairedTargetProperty &&
+            source &&
+            keyframe.property === pairedTargetProperty &&
+            Math.abs(keyframe.time - source.time) <= tolerance
+          ) {
+            return { ...keyframe, value: keyframe.value + positionDelta };
+          }
+          return keyframe;
+        })
+        .sort((a, b) => a.time - b.time),
+    });
     this.schedulePersistence();
   };
   removeSceneKeyframe = (id: string) => {
-    this.updateSceneSettings({ keyframes: (this.state.background.scene.keyframes ?? []).filter((keyframe) => keyframe.id !== id) });
+    this.updateSceneSettings({
+      keyframes: (this.state.background.scene.keyframes ?? []).filter((keyframe) => keyframe.id !== id),
+    });
     this.schedulePersistence();
   };
-  addCameraKeyframe = (requestedTime = this.state.currentTime, interpolation: SceneKeyframe["interpolation"] = "smooth") => {
+  addCameraKeyframe = (
+    requestedTime = this.state.currentTime,
+    interpolation: SceneKeyframe["interpolation"] = "smooth",
+  ) => {
     const time = Math.max(0, Math.min(this.state.duration, requestedTime));
     const camera = this.state.background.scene.camera;
-    const keys = (this.state.background.scene.keyframes ?? []).map((keyframe) => ({ ...keyframe, easing: keyframe.easing ? { ...keyframe.easing } : undefined }));
+    const keys = (this.state.background.scene.keyframes ?? []).map((keyframe) => ({
+      ...keyframe,
+      easing: keyframe.easing ? { ...keyframe.easing } : undefined,
+    }));
     const values: Array<[string, number]> = [
       ["camera.position.0", camera.position[0]],
       ["camera.position.1", camera.position[1]],
@@ -1623,13 +2302,17 @@ export class EditorController {
     const keyframes: SceneKeyframe[] = [...keys];
     for (const [property, fallback] of values) {
       const value = evaluateSceneNumber(keys, property, time, fallback);
-      const existingIndex = keyframes.findIndex((keyframe) => keyframe.property === property && Math.abs(keyframe.time - time) <= tolerance);
+      const existingIndex = keyframes.findIndex(
+        (keyframe) => keyframe.property === property && Math.abs(keyframe.time - time) <= tolerance,
+      );
       if (existingIndex >= 0) keyframes[existingIndex] = { ...keyframes[existingIndex], time, value, interpolation };
       else keyframes.push({ id: crypto.randomUUID(), property, time, value, interpolation });
     }
     keyframes.sort((a, b) => a.time - b.time || a.property.localeCompare(b.property));
     this.updateSceneSettings({ keyframes });
-    const selectedCameraKeyframeIds = keyframes.filter((keyframe) => keyframe.property.startsWith("camera.") && Math.abs(keyframe.time - time) <= tolerance).map((keyframe) => keyframe.id);
+    const selectedCameraKeyframeIds = keyframes
+      .filter((keyframe) => keyframe.property.startsWith("camera.") && Math.abs(keyframe.time - time) <= tolerance)
+      .map((keyframe) => keyframe.id);
     this.selectCameraKeyframes(selectedCameraKeyframeIds);
     this.setTime(time);
     this.schedulePersistence();
@@ -1637,7 +2320,9 @@ export class EditorController {
   updateCameraKeyframes = (ids: readonly string[], patch: Partial<Pick<SceneKeyframe, "interpolation" | "easing">>) => {
     const selected = new Set(ids);
     this.updateSceneSettings({
-      keyframes: (this.state.background.scene.keyframes ?? []).map((keyframe) => selected.has(keyframe.id) ? { ...keyframe, ...patch } : keyframe),
+      keyframes: (this.state.background.scene.keyframes ?? []).map((keyframe) =>
+        selected.has(keyframe.id) ? { ...keyframe, ...patch } : keyframe,
+      ),
     });
     this.schedulePersistence();
   };
@@ -1646,7 +2331,7 @@ export class EditorController {
     const selected = new Set(ids);
     this.updateSceneSettings({
       keyframes: (this.state.background.scene.keyframes ?? [])
-        .map((keyframe) => selected.has(keyframe.id) ? { ...keyframe, time } : keyframe)
+        .map((keyframe) => (selected.has(keyframe.id) ? { ...keyframe, time } : keyframe))
         .sort((a, b) => a.time - b.time || a.property.localeCompare(b.property)),
     });
     this.setTime(time);
@@ -1654,7 +2339,9 @@ export class EditorController {
   };
   removeCameraKeyframes = (ids: readonly string[]) => {
     const selected = new Set(ids);
-    this.updateSceneSettings({ keyframes: (this.state.background.scene.keyframes ?? []).filter((keyframe) => !selected.has(keyframe.id)) });
+    this.updateSceneSettings({
+      keyframes: (this.state.background.scene.keyframes ?? []).filter((keyframe) => !selected.has(keyframe.id)),
+    });
     this.selectCameraKeyframes([]);
     this.schedulePersistence();
   };
@@ -1663,22 +2350,34 @@ export class EditorController {
   startPreviewCrop = (id: string) => {
     const clip = this.state.clips.find((item) => item.id === id);
     const asset = clip?.assetId ? this.state.assets.find((item) => item.id === clip.assetId) : undefined;
-    if (!clip || clip.kind !== "video" || clip.locked || !asset?.width || !asset.height || (asset.kind !== "video" && asset.kind !== "image")) return;
+    if (
+      !clip ||
+      clip.kind !== "video" ||
+      clip.locked ||
+      !asset?.width ||
+      !asset.height ||
+      (asset.kind !== "video" && asset.kind !== "image")
+    )
+      return;
     const actions = resolveClipPropertyActions(clip);
     const needsCropAction = !actions.some((action) => action.kind === "crop");
-    const nextClip = needsCropAction ? {
-      ...clip,
-      ...resetPatchForClipAction("crop"),
-      propertyActions: [...actions, { id: crypto.randomUUID(), kind: "crop" as const }],
-    } : clip;
+    const nextClip = needsCropAction
+      ? {
+          ...clip,
+          ...resetPatchForClipAction("crop"),
+          propertyActions: [...actions, { id: crypto.randomUUID(), kind: "crop" as const }],
+        }
+      : clip;
     this.update({
-      ...(needsCropAction ? { clips: this.state.clips.map((item) => item.id === id ? nextClip : item) } : {}),
+      ...(needsCropAction ? { clips: this.state.clips.map((item) => (item.id === id ? nextClip : item)) } : {}),
       selectedClipId: id,
       selectedClipIds: [id],
       selectedCameraKeyframeIds: [],
       selectedAssetId: clip.assetId ?? null,
       backgroundSelected: false,
-      previewClipTabs: this.state.previewClipTabs.includes(id) ? this.state.previewClipTabs : [...this.state.previewClipTabs, id],
+      previewClipTabs: this.state.previewClipTabs.includes(id)
+        ? this.state.previewClipTabs
+        : [...this.state.previewClipTabs, id],
       activePreviewClipId: id,
       previewCropClipId: id,
       contextMenu: null,
@@ -1698,14 +2397,18 @@ export class EditorController {
     if (!clip || clip.locked) return;
     const cropProperties = new Set<string>(["cropLeft", "cropRight", "cropTop", "cropBottom"]);
     this.update({
-      clips: this.state.clips.map((item) => item.id === id ? {
-        ...item,
-        cropLeft: 0,
-        cropRight: 0,
-        cropTop: 0,
-        cropBottom: 0,
-        keyframes: item.keyframes?.filter((keyframe) => !cropProperties.has(keyframe.property)),
-      } : item),
+      clips: this.state.clips.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              cropLeft: 0,
+              cropRight: 0,
+              cropTop: 0,
+              cropBottom: 0,
+              keyframes: item.keyframes?.filter((keyframe) => !cropProperties.has(keyframe.property)),
+            }
+          : item,
+      ),
     });
     this.finishPreviewInteraction();
   };
@@ -1713,8 +2416,14 @@ export class EditorController {
   renameProject = (projectName: string) => this.update({ projectName });
   updateSequenceSettings = (patch: { fps?: number; duration?: number }) => {
     const fps = Math.max(1, Math.min(240, Math.round(patch.fps ?? this.state.fps)));
-    const contentEnd = this.state.clips.length ? Math.max(...this.state.clips.map((clip) => clip.start + clip.duration)) : 1 / fps;
-    const duration = Math.max(contentEnd, 1 / fps, Number.isFinite(patch.duration) ? patch.duration! : this.state.duration);
+    const contentEnd = this.state.clips.length
+      ? Math.max(...this.state.clips.map((clip) => clip.start + clip.duration))
+      : 1 / fps;
+    const duration = Math.max(
+      contentEnd,
+      1 / fps,
+      Number.isFinite(patch.duration) ? patch.duration! : this.state.duration,
+    );
     this.update({ fps, duration, currentTime: Math.min(this.state.currentTime, duration) });
     this.schedulePersistence();
     this.renderPreview(false);
@@ -1724,16 +2433,31 @@ export class EditorController {
     const next: EditorSettings = {
       ...previous,
       ...patch,
-      ramPreviewMaxBytes: Math.max(32 * MiB, Math.min(2_048 * MiB, Math.round((patch.ramPreviewMaxBytes ?? previous.ramPreviewMaxBytes) / MiB) * MiB)),
-      audioChannels: patch.audioChannels === "mono" ? "mono" : patch.audioChannels === "stereo" ? "stereo" : previous.audioChannels,
+      ramPreviewMaxBytes: Math.max(
+        32 * MiB,
+        Math.min(2_048 * MiB, Math.round((patch.ramPreviewMaxBytes ?? previous.ramPreviewMaxBytes) / MiB) * MiB),
+      ),
+      audioChannels:
+        patch.audioChannels === "mono" ? "mono" : patch.audioChannels === "stereo" ? "stereo" : previous.audioChannels,
     };
-    const previewChanged = next.ramPreviewEnabled !== previous.ramPreviewEnabled || next.ramPreviewMaxBytes !== previous.ramPreviewMaxBytes;
+    const previewChanged =
+      next.ramPreviewEnabled !== previous.ramPreviewEnabled || next.ramPreviewMaxBytes !== previous.ramPreviewMaxBytes;
     this.update({
       settings: next,
-      cache: previewChanged ? { ...this.state.cache, maxBytes: next.ramPreviewMaxBytes, ...(next.ramPreviewEnabled ? {} : { usedBytes: 0, entries: 0 }) } : this.state.cache,
+      cache: previewChanged
+        ? {
+            ...this.state.cache,
+            maxBytes: next.ramPreviewMaxBytes,
+            ...(next.ramPreviewEnabled ? {} : { usedBytes: 0, entries: 0 }),
+          }
+        : this.state.cache,
       ...(next.ramPreviewEnabled ? {} : { previewSource: "realtime" as const }),
     });
-    try { localStorage.setItem("gfxutl:settings", JSON.stringify(next)); } catch { /* Storage may be blocked. */ }
+    try {
+      localStorage.setItem("gfxutl:settings", JSON.stringify(next));
+    } catch {
+      /* Storage may be blocked. */
+    }
     if (previewChanged) {
       this.engine.configurePreviewCache(next.ramPreviewEnabled, next.ramPreviewMaxBytes);
       this.renderPreview(false);
@@ -1744,10 +2468,13 @@ export class EditorController {
     let next = { ...this.state.exportSettings, ...patch };
     next.width = Math.max(2, Math.min(7680, Math.floor(next.width / 2) * 2));
     next.height = Math.max(2, Math.min(4320, Math.floor(next.height / 2) * 2));
-    next.startTime = Number.isFinite(next.startTime) ? Math.max(0, next.startTime) : this.state.exportSettings.startTime;
-    const requestedDuration = patch.endTime !== undefined && Number.isFinite(patch.endTime)
-      ? Math.max(1 / this.state.fps, patch.endTime, ...this.state.clips.map((clip) => clip.start + clip.duration))
-      : this.state.duration;
+    next.startTime = Number.isFinite(next.startTime)
+      ? Math.max(0, next.startTime)
+      : this.state.exportSettings.startTime;
+    const requestedDuration =
+      patch.endTime !== undefined && Number.isFinite(patch.endTime)
+        ? Math.max(1 / this.state.fps, patch.endTime, ...this.state.clips.map((clip) => clip.start + clip.duration))
+        : this.state.duration;
     next = alignExportRangeToSequence(next, requestedDuration);
     if (patch.format === "mp4" || patch.format === "mov" || patch.format === "cmaf") {
       if (!["avc", "hevc", "av1"].includes(next.videoCodec)) next.videoCodec = "avc";
@@ -1758,21 +2485,41 @@ export class EditorController {
     }
     this.update({
       exportSettings: next,
-      ...(requestedDuration === this.state.duration ? {} : { duration: requestedDuration, currentTime: Math.min(this.state.currentTime, requestedDuration) }),
+      ...(requestedDuration === this.state.duration
+        ? {}
+        : { duration: requestedDuration, currentTime: Math.min(this.state.currentTime, requestedDuration) }),
     });
   };
 
-  getMediaThumbnail = async (assetId: string, time = 0, timeline?: { width: number; height: number }, signal?: AbortSignal) => {
+  getMediaThumbnail = async (
+    assetId: string,
+    time = 0,
+    timeline?: { width: number; height: number },
+    signal?: AbortSignal,
+  ) => {
     const generation = this.projectGeneration;
     const cachedAsset = this.state.assets.find((item) => item.id === assetId);
-    if (!timeline && cachedAsset?.kind === "audio" && cachedAsset.waveformVersion === AUDIO_WAVEFORM_VERSION && cachedAsset.waveformPeaks?.length) return { peaks: cachedAsset.waveformPeaks };
+    if (
+      !timeline &&
+      cachedAsset?.kind === "audio" &&
+      cachedAsset.waveformVersion === AUDIO_WAVEFORM_VERSION &&
+      cachedAsset.waveformPeaks?.length
+    )
+      return { peaks: cachedAsset.waveformPeaks };
     await this.ensureAssetRuntime(assetId);
-    if (generation !== this.projectGeneration || signal?.aborted) throw new DOMException("Thumbnail canceled", "AbortError");
+    if (generation !== this.projectGeneration || signal?.aborted)
+      throw new DOMException("Thumbnail canceled", "AbortError");
     const thumbnail = await this.engine.getMediaThumbnail(assetId, time, timeline, signal);
     if (thumbnail.peaks?.length) {
       const asset = this.state.assets.find((item) => item.id === assetId);
       if (asset && asset.waveformPeaks !== thumbnail.peaks) {
-        this.updateRuntime({ assets: this.state.assets.map((item) => item.id === assetId ? { ...item, waveformPeaks: thumbnail.peaks, waveformVersion: AUDIO_WAVEFORM_VERSION } : item) });
+        this.updateRuntime({
+          assets: this.state.assets.map((item) =>
+            item.id === assetId
+              ? { ...item, waveformPeaks: thumbnail.peaks, waveformVersion: AUDIO_WAVEFORM_VERSION }
+              : item,
+          ),
+        });
         this.schedulePersistence();
       }
     }
@@ -1788,10 +2535,17 @@ export class EditorController {
     this.runtimeAssetLoads.delete(previewId);
     this.engine.releaseMedia(previewId);
   };
-  pickPreview = async (ndcX: number, ndcY: number, coalesce = false) => (await this.engine.pick(ndcX, ndcY, coalesce)).clipId;
+  pickPreview = async (ndcX: number, ndcY: number, coalesce = false) =>
+    (await this.engine.pick(ndcX, ndcY, coalesce)).clipId;
   pickPreviewTarget = (ndcX: number, ndcY: number, coalesce = false) => this.engine.pick(ndcX, ndcY, coalesce);
-  moveInspectorCamera = (operation: "orbit" | "pan" | "walk" | "dolly", deltaX: number, deltaY: number) => this.engine.moveInspectorCamera(operation, deltaX, deltaY);
-  moveCameraAtPlayhead = (operation: "orbit" | "pan" | "dolly", deltaX: number, deltaY: number, viewportHeight: number) => {
+  moveInspectorCamera = (operation: "orbit" | "pan" | "walk" | "dolly", deltaX: number, deltaY: number) =>
+    this.engine.moveInspectorCamera(operation, deltaX, deltaY);
+  moveCameraAtPlayhead = (
+    operation: "orbit" | "pan" | "dolly",
+    deltaX: number,
+    deltaY: number,
+    viewportHeight: number,
+  ) => {
     if (this.state.playing || (!deltaX && !deltaY) || !Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return;
     const time = this.state.currentTime;
     const scene = this.state.background.scene;
@@ -1801,9 +2555,11 @@ export class EditorController {
   beginCameraHandleInteraction = (handle: CameraHandleKind, ndcX: number, ndcY: number) => {
     const generation = ++this.cameraHandleDragGeneration;
     this.cameraHandleDragTime = this.state.currentTime;
-    this.cameraHandleDragQueue = this.cameraHandleDragQueue.then(() => this.engine.cameraHandleDrag("start", ndcX, ndcY, handle)).then(() => {
-      if (generation !== this.cameraHandleDragGeneration) return;
-    });
+    this.cameraHandleDragQueue = this.cameraHandleDragQueue
+      .then(() => this.engine.cameraHandleDrag("start", ndcX, ndcY, handle))
+      .then(() => {
+        if (generation !== this.cameraHandleDragGeneration) return;
+      });
   };
   moveCameraHandleInteraction = (ndcX: number, ndcY: number) => {
     const generation = this.cameraHandleDragGeneration;
@@ -1830,16 +2586,28 @@ export class EditorController {
   };
   private writeCameraAtTime(camera: CameraSettings, time: number) {
     const scene = this.state.background.scene;
-    const keyframes = (scene.keyframes ?? []).map((keyframe) => ({ ...keyframe, easing: keyframe.easing ? { ...keyframe.easing } : undefined }));
+    const keyframes = (scene.keyframes ?? []).map((keyframe) => ({
+      ...keyframe,
+      easing: keyframe.easing ? { ...keyframe.easing } : undefined,
+    }));
     const tolerance = 0.5 / this.state.fps;
     const selectedCameraKeyframeIds: string[] = [];
     for (const [property, value] of cameraKeyframeValues(camera)) {
-      const existingIndex = keyframes.findIndex((keyframe) => keyframe.property === property && Math.abs(keyframe.time - time) <= tolerance);
+      const existingIndex = keyframes.findIndex(
+        (keyframe) => keyframe.property === property && Math.abs(keyframe.time - time) <= tolerance,
+      );
       if (existingIndex >= 0) {
         keyframes[existingIndex] = { ...keyframes[existingIndex], time, value };
         selectedCameraKeyframeIds.push(keyframes[existingIndex].id);
       } else {
-        const keyframe = { id: crypto.randomUUID(), property, time, value, interpolation: "smooth" as const, easing: undefined };
+        const keyframe = {
+          id: crypto.randomUUID(),
+          property,
+          time,
+          value,
+          interpolation: "smooth" as const,
+          easing: undefined,
+        };
         keyframes.push(keyframe);
         selectedCameraKeyframeIds.push(keyframe.id);
       }
@@ -1867,14 +2635,22 @@ export class EditorController {
     const layout = { ...this.state.layout, ...patch };
     this.update({ layout });
     if (persist) {
-      try { localStorage.setItem("gfxutl:layout", JSON.stringify(layout)); } catch { /* Storage may be blocked. */ }
+      try {
+        localStorage.setItem("gfxutl:layout", JSON.stringify(layout));
+      } catch {
+        /* Storage may be blocked. */
+      }
     }
   };
 
   resetLayout = (key?: keyof EditorLayout) => {
     const layout = key ? { ...this.state.layout, [key]: defaultLayout[key] } : defaultLayout;
     this.update({ layout });
-    try { localStorage.setItem("gfxutl:layout", JSON.stringify(layout)); } catch { /* Storage may be blocked. */ }
+    try {
+      localStorage.setItem("gfxutl:layout", JSON.stringify(layout));
+    } catch {
+      /* Storage may be blocked. */
+    }
   };
 
   moveClip = (id: string, start: number, y: number) => {
@@ -1886,7 +2662,9 @@ export class EditorController {
     if (!movingIds.size) return;
     const deltaStart = Math.max(0, start) - anchor.start;
     const deltaY = Math.max(0, y) - anchor.y;
-    const minimumStart = Math.min(...this.state.clips.filter((clip) => movingIds.has(clip.id)).map((clip) => clip.start));
+    const minimumStart = Math.min(
+      ...this.state.clips.filter((clip) => movingIds.has(clip.id)).map((clip) => clip.start),
+    );
     const minimumY = Math.min(...this.state.clips.filter((clip) => movingIds.has(clip.id)).map((clip) => clip.y));
     const safeDeltaStart = Math.max(deltaStart, -minimumStart);
     const safeDeltaY = Math.max(deltaY, -minimumY);
@@ -1908,7 +2686,9 @@ export class EditorController {
   nudgeSelectedClips = (frames: number) => {
     const selectedIds = this.state.selectedClipIds.length
       ? this.state.selectedClipIds
-      : this.state.selectedClipId ? [this.state.selectedClipId] : [];
+      : this.state.selectedClipId
+        ? [this.state.selectedClipId]
+        : [];
     if (!selectedIds.length || !frames) return;
     const movingIds = timelineGroupDescendants(this.state.clips, selectedIds);
     const selected = this.state.clips.filter((clip) => movingIds.has(clip.id) && !clip.locked);
@@ -1930,7 +2710,12 @@ export class EditorController {
     if (this.state.playing) this.syncAudioPlayback(true, true);
   };
 
-  resizeStaticClip = (id: string, start: number, duration: number, keyframeOrigin?: { duration: number; keyframes?: ClipKeyframe[] }) => {
+  resizeStaticClip = (
+    id: string,
+    start: number,
+    duration: number,
+    keyframeOrigin?: { duration: number; keyframes?: ClipKeyframe[] },
+  ) => {
     const clip = this.state.clips.find((item) => item.id === id);
     if (!clip || clip.locked) return;
     const asset = clip.assetId ? this.state.assets.find((item) => item.id === clip.assetId) : undefined;
@@ -1939,7 +2724,9 @@ export class EditorController {
     const requestedStart = Math.max(0, start);
     const oldEnd = clip.start + clip.duration;
     const requestedEnd = requestedStart + Math.max(minimumDuration, duration);
-    const isLeftTrim = Math.abs(requestedEnd - oldEnd) < minimumDuration / 2 && Math.abs(requestedStart - clip.start) >= minimumDuration / 2;
+    const isLeftTrim =
+      Math.abs(requestedEnd - oldEnd) < minimumDuration / 2 &&
+      Math.abs(requestedStart - clip.start) >= minimumDuration / 2;
     const speed = Math.max(0.01, (clip.speed ?? 100) / 100);
     let nextStart = requestedStart;
     let nextOffset = clip.offset;
@@ -1958,13 +2745,17 @@ export class EditorController {
     const nextKeyframes = shouldScaleTimelineKeyframesWithDuration(clip, asset)
       ? scaleTimelineKeyframeTimes(keyframeSource, keyframeSourceDuration, nextDuration)
       : clip.keyframes;
-    const proposed = this.state.clips.map((item) => item.id === id ? {
-      ...item,
-      start: nextStart,
-      duration: nextDuration,
-      offset: nextOffset,
-      keyframes: nextKeyframes,
-    } : item);
+    const proposed = this.state.clips.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            start: nextStart,
+            duration: nextDuration,
+            offset: nextOffset,
+            keyframes: nextKeyframes,
+          }
+        : item,
+    );
     if (hasGroupBoundaryCrossing(proposed)) return;
     this.update({
       clips: assignTimelineGroups(proposed),
@@ -1982,9 +2773,9 @@ export class EditorController {
     const nextY = Math.max(0, y);
     const nextDuration = Math.max(1 / this.state.fps, duration);
     const nextHeight = Math.max(MIN_GROUP_HEIGHT, height);
-    const proposed = this.state.clips.map((clip) => clip.id === id
-      ? { ...clip, start: nextStart, y: nextY, duration: nextDuration, groupHeight: nextHeight }
-      : clip);
+    const proposed = this.state.clips.map((clip) =>
+      clip.id === id ? { ...clip, start: nextStart, y: nextY, duration: nextDuration, groupHeight: nextHeight } : clip,
+    );
     if (hasGroupBoundaryCrossing(proposed)) return;
     this.update({
       clips: assignTimelineGroups(proposed),
@@ -1996,14 +2787,22 @@ export class EditorController {
     if (!deltaX && !deltaY) return;
     const clip = this.state.clips.find((item) => item.id === id);
     if (!clip || clip.kind === "audio" || clip.locked) return;
-    const clips = this.state.clips.map((item) => item.id === id ? {
-      ...item,
-      positionX: (item.positionX ?? 0) + deltaX,
-      positionY: (item.positionY ?? 0) + deltaY,
-      keyframes: item.keyframes?.map((keyframe) => keyframe.property === "positionX"
-        ? { ...keyframe, value: keyframe.value + deltaX }
-        : keyframe.property === "positionY" ? { ...keyframe, value: keyframe.value + deltaY } : keyframe),
-    } : item);
+    const clips = this.state.clips.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            positionX: (item.positionX ?? 0) + deltaX,
+            positionY: (item.positionY ?? 0) + deltaY,
+            keyframes: item.keyframes?.map((keyframe) =>
+              keyframe.property === "positionX"
+                ? { ...keyframe, value: keyframe.value + deltaX }
+                : keyframe.property === "positionY"
+                  ? { ...keyframe, value: keyframe.value + deltaY }
+                  : keyframe,
+            ),
+          }
+        : item,
+    );
     this.update({ clips });
     if (!transient) {
       this.invalidatePreviewCache();
@@ -2023,7 +2822,10 @@ export class EditorController {
     const visualClips = orderedVisualClips(this.state.clips).filter((clip) => clip.kind !== "audio");
     const selectedClips = visualClips.filter((clip) => selected.has(clip.id));
     const otherClips = visualClips.filter((clip) => !selected.has(clip.id));
-    if (!selectedClips.length || !otherClips.length) { this.closeContextMenu(); return; }
+    if (!selectedClips.length || !otherClips.length) {
+      this.closeContextMenu();
+      return;
+    }
     const selectedVisualIds = new Set(selectedClips.map((clip) => clip.id));
     const selectedDepths = selectedClips.map((clip) => clip.positionZ ?? 0);
     const otherDepths = otherClips.map((clip) => clip.positionZ ?? 0);
@@ -2043,9 +2845,14 @@ export class EditorController {
       const previousDepth = otherDepths.filter((depth) => depth <= selectedBack).sort((a, b) => b - a)[0];
       if (previousDepth !== undefined) delta = previousDepth - selectedBack - 1;
     }
-    if (delta === 0) { this.closeContextMenu(); return; }
+    if (delta === 0) {
+      this.closeContextMenu();
+      return;
+    }
     this.update({
-      clips: this.state.clips.map((clip) => selectedVisualIds.has(clip.id) ? { ...clip, positionZ: (clip.positionZ ?? 0) + delta } : clip),
+      clips: this.state.clips.map((clip) =>
+        selectedVisualIds.has(clip.id) ? { ...clip, positionZ: (clip.positionZ ?? 0) + delta } : clip,
+      ),
       contextMenu: null,
     });
     this.invalidatePreviewCache();
@@ -2068,12 +2875,19 @@ export class EditorController {
         ...clip,
         positionX: (clip.positionX ?? 0) + deltaX,
         positionY: (clip.positionY ?? 0) + deltaY,
-        keyframes: clip.keyframes?.map((keyframe) => keyframe.property === "positionX" && centerX
-          ? { ...keyframe, value: keyframe.value + deltaX }
-          : keyframe.property === "positionY" && centerY ? { ...keyframe, value: keyframe.value + deltaY } : keyframe),
+        keyframes: clip.keyframes?.map((keyframe) =>
+          keyframe.property === "positionX" && centerX
+            ? { ...keyframe, value: keyframe.value + deltaX }
+            : keyframe.property === "positionY" && centerY
+              ? { ...keyframe, value: keyframe.value + deltaY }
+              : keyframe,
+        ),
       };
     });
-    if (!changed) { this.closeContextMenu(); return; }
+    if (!changed) {
+      this.closeContextMenu();
+      return;
+    }
     this.update({ clips, contextMenu: null });
     this.invalidatePreviewCache();
     this.schedulePersistence();
@@ -2085,8 +2899,16 @@ export class EditorController {
     const clip = this.state.clips.find((item) => item.id === id);
     if (!clip || clip.kind !== "title" || clip.textMode !== "2d" || clip.locked) return;
     if (this.previewTextDraft?.clipId === id && this.previewTextDraft.text === text) return;
-    const original = this.previewTextDraft?.clipId === id ? this.previewTextDraft : { originalText: clip.text, originalName: clip.name };
-    this.previewTextDraft = { clipId: id, text, originalText: original.originalText, originalName: original.originalName };
+    const original =
+      this.previewTextDraft?.clipId === id
+        ? this.previewTextDraft
+        : { originalText: clip.text, originalName: clip.name };
+    this.previewTextDraft = {
+      clipId: id,
+      text,
+      originalText: original.originalText,
+      originalName: original.originalName,
+    };
     this.renderClipSource = null;
     this.renderPreview(false);
   };
@@ -2108,7 +2930,15 @@ export class EditorController {
     this.previewTextDraft = undefined;
     this.renderClipSource = null;
     const clip = this.state.clips.find((item) => item.id === id);
-    if (commit && clip?.kind === "title" && clip.textMode === "2d" && !clip.locked && clip.text === draft.originalText && clip.name === draft.originalName && draft.text !== (clip.text ?? clip.name)) {
+    if (
+      commit &&
+      clip?.kind === "title" &&
+      clip.textMode === "2d" &&
+      !clip.locked &&
+      clip.text === draft.originalText &&
+      clip.name === draft.originalName &&
+      draft.text !== (clip.text ?? clip.name)
+    ) {
       this.lastHistorySignature = "";
       this.updateClip(id, { text: draft.text, name: draft.text.split("\n")[0].slice(0, 36) || "2D Text" });
       this.lastHistorySignature = "";
@@ -2120,50 +2950,91 @@ export class EditorController {
   updateClip = (id: string, patch: Partial<import("./types").TimelineClip>) => {
     const current = this.state.clips.find((clip) => clip.id === id);
     if (!current) return;
-    const stateOnly = Object.keys(patch).every((key) => key === "locked" || key === "muted" || key === "solo" || key === "visible");
+    const stateOnly = Object.keys(patch).every(
+      (key) => key === "locked" || key === "muted" || key === "solo" || key === "visible",
+    );
     if (current.locked && !stateOnly) return;
     if (this.state.settings.autoKeyEnabled) {
       const localTime = Math.max(0, Math.min(current.duration, this.state.currentTime - current.start));
       const tolerance = 0.5 / this.state.fps;
-      const autoKeyProperties = new Set(["positionX", "positionY", "positionZ", "scale", "scaleX", "scaleY", "rotation", "rotationX", "rotationY", "opacity", "cropLeft", "cropRight", "cropTop", "cropBottom", "volume", "pan", "speed", "fontSize", "letterSpacing", "textDepth", "textOutlineWidth", "instanceCount", "instanceSpacing"]);
-      const numeric = Object.entries(patch).filter(([key, value]) => autoKeyProperties.has(key) && typeof value === "number") as Array<[KeyframeProperty, number]>;
+      const autoKeyProperties = new Set([
+        "positionX",
+        "positionY",
+        "positionZ",
+        "scale",
+        "scaleX",
+        "scaleY",
+        "rotation",
+        "rotationX",
+        "rotationY",
+        "opacity",
+        "cropLeft",
+        "cropRight",
+        "cropTop",
+        "cropBottom",
+        "volume",
+        "pan",
+        "speed",
+        "fontSize",
+        "letterSpacing",
+        "textDepth",
+        "textOutlineWidth",
+        "instanceCount",
+        "instanceSpacing",
+      ]);
+      const numeric = Object.entries(patch).filter(
+        ([key, value]) => autoKeyProperties.has(key) && typeof value === "number",
+      ) as Array<[KeyframeProperty, number]>;
       if (numeric.length) {
         const keyframes = [...(current.keyframes ?? [])];
         for (const [property, value] of numeric) {
-          const index = keyframes.findIndex((keyframe) => keyframe.property === property && Math.abs(keyframe.time - localTime) <= tolerance);
+          const index = keyframes.findIndex(
+            (keyframe) => keyframe.property === property && Math.abs(keyframe.time - localTime) <= tolerance,
+          );
           if (index >= 0) keyframes[index] = { ...keyframes[index], time: localTime, value };
           else keyframes.push({ id: crypto.randomUUID(), property, time: localTime, value, interpolation: "smooth" });
         }
         patch = { ...patch, keyframes: keyframes.sort((a, b) => a.time - b.time) };
       }
     }
-    let proposed = this.state.clips.map((clip) => clip.id === id ? { ...clip, ...patch } : clip);
-    if (patch.speed !== undefined && current.kind !== "title" && current.kind !== "object" && (patch.ripple ?? current.ripple ?? true)) {
+    let proposed = this.state.clips.map((clip) => (clip.id === id ? { ...clip, ...patch } : clip));
+    if (
+      patch.speed !== undefined &&
+      current.kind !== "title" &&
+      current.kind !== "object" &&
+      (patch.ripple ?? current.ripple ?? true)
+    ) {
       const oldSpeed = Math.max(1, current.speed ?? 100);
       const newSpeed = Math.max(1, patch.speed);
-      const duration = Math.max(1 / this.state.fps, current.duration * oldSpeed / newSpeed);
+      const duration = Math.max(1 / this.state.fps, (current.duration * oldSpeed) / newSpeed);
       const delta = duration - current.duration;
       const oldEnd = current.start + current.duration;
       const currentBottom = current.y + 46;
       proposed = proposed.map((clip) => {
         if (clip.id === id) return { ...clip, duration, ripple: true };
         const verticallyRelated = clip.y < currentBottom && clip.y + (clip.groupHeight ?? 46) > current.y;
-        return verticallyRelated && clip.start >= oldEnd - 0.5 / this.state.fps ? { ...clip, start: Math.max(0, clip.start + delta) } : clip;
+        return verticallyRelated && clip.start >= oldEnd - 0.5 / this.state.fps
+          ? { ...clip, start: Math.max(0, clip.start + delta) }
+          : clip;
       });
     }
-    const timelineGeometryChanged = Object.keys(patch).some((key) => ["start", "duration", "y", "kind", "groupHeight", "groupId", "speed"].includes(key));
+    const timelineGeometryChanged = Object.keys(patch).some((key) =>
+      ["start", "duration", "y", "kind", "groupHeight", "groupId", "speed"].includes(key),
+    );
     if (timelineGeometryChanged) {
       if (hasGroupBoundaryCrossing(proposed)) return;
       proposed = assignTimelineGroups(proposed);
     }
-    const preserveMediaPlan = this.mediaPlanClipSource === this.state.clips
-      && Object.keys(patch).every((key) => !["id", "assetId", "start", "duration", "speed"].includes(key));
+    const preserveMediaPlan =
+      this.mediaPlanClipSource === this.state.clips &&
+      Object.keys(patch).every((key) => !["id", "assetId", "start", "duration", "speed"].includes(key));
     this.update({ clips: proposed });
     if (preserveMediaPlan) this.mediaPlanClipSource = proposed;
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
-    if (this.state.playing) this.syncAudioPlayback(true, "start" in patch || "duration" in patch || "offset" in patch || "speed" in patch);
+    if (this.state.playing)
+      this.syncAudioPlayback(true, "start" in patch || "duration" in patch || "offset" in patch || "speed" in patch);
   };
 
   updateAudioProcessing = (id: string, patch: Partial<AudioProcessingSpec>) => {
@@ -2193,8 +3064,12 @@ export class EditorController {
     if (!action) return;
     this.updateClip(id, {
       ...resetPatchForClipAction(action.kind),
-      ...(action.kind === "colorGrading" ? { keyframes: (clip.keyframes ?? []).filter((keyframe) => !keyframe.property.startsWith("colorGrading.")) } : {}),
-      ...(action.kind === "effects" ? { keyframes: (clip.keyframes ?? []).filter((keyframe) => !keyframe.property.startsWith("effect.")) } : {}),
+      ...(action.kind === "colorGrading"
+        ? { keyframes: (clip.keyframes ?? []).filter((keyframe) => !keyframe.property.startsWith("colorGrading.")) }
+        : {}),
+      ...(action.kind === "effects"
+        ? { keyframes: (clip.keyframes ?? []).filter((keyframe) => !keyframe.property.startsWith("effect.")) }
+        : {}),
       propertyActions: actions.filter((item) => item.id !== actionId),
     });
   };
@@ -2214,18 +3089,27 @@ export class EditorController {
     ids = new Set([...ids].filter((id) => !this.state.clips.find((clip) => clip.id === id)?.locked));
     if (!ids.size) return;
     const selectedClipIds = this.state.selectedClipIds.filter((item) => !ids.has(item));
-    const clips = assignTimelineGroups(this.state.clips
-      .filter((clip) => !ids.has(clip.id))
-      .map((clip) => clip.parentId && ids.has(clip.parentId) ? { ...clip, parentId: undefined } : clip));
-    const selectedClipId = this.state.selectedClipId && ids.has(this.state.selectedClipId) ? selectedClipIds.at(-1) ?? null : this.state.selectedClipId;
+    const clips = assignTimelineGroups(
+      this.state.clips
+        .filter((clip) => !ids.has(clip.id))
+        .map((clip) => (clip.parentId && ids.has(clip.parentId) ? { ...clip, parentId: undefined } : clip)),
+    );
+    const selectedClipId =
+      this.state.selectedClipId && ids.has(this.state.selectedClipId)
+        ? (selectedClipIds.at(-1) ?? null)
+        : this.state.selectedClipId;
     this.update({
       clips,
       selectedClipId,
       selectedClipIds,
       selectedAssetId: clips.find((clip) => clip.id === selectedClipId)?.assetId ?? null,
       previewClipTabs: this.state.previewClipTabs.filter((clipId) => !ids.has(clipId)),
-      activePreviewClipId: this.state.activePreviewClipId && ids.has(this.state.activePreviewClipId) ? null : this.state.activePreviewClipId,
-      previewCropClipId: this.state.previewCropClipId && ids.has(this.state.previewCropClipId) ? null : this.state.previewCropClipId,
+      activePreviewClipId:
+        this.state.activePreviewClipId && ids.has(this.state.activePreviewClipId)
+          ? null
+          : this.state.activePreviewClipId,
+      previewCropClipId:
+        this.state.previewCropClipId && ids.has(this.state.previewCropClipId) ? null : this.state.previewCropClipId,
     });
     this.invalidatePreviewCache();
     this.schedulePersistence();
@@ -2238,7 +3122,11 @@ export class EditorController {
   };
 
   removeSelection = () => {
-    const selected = this.state.selectedClipIds.length ? this.state.selectedClipIds : this.state.selectedClipId ? [this.state.selectedClipId] : [];
+    const selected = this.state.selectedClipIds.length
+      ? this.state.selectedClipIds
+      : this.state.selectedClipId
+        ? [this.state.selectedClipId]
+        : [];
     this.removeClipIds(timelineGroupDescendants(this.state.clips, selected));
   };
 
@@ -2263,14 +3151,20 @@ export class EditorController {
         y: source.y + yOffset,
         geometry: source.geometry ? { ...copy.geometry!, id: `${id}:geometry` } : undefined,
         groupId: source.groupId ? idMap.get(source.groupId) : undefined,
-        parentId: source.parentId ? idMap.get(source.parentId) ?? source.parentId : undefined,
+        parentId: source.parentId ? (idMap.get(source.parentId) ?? source.parentId) : undefined,
         propertyActions: copy.propertyActions?.map((action) => ({ ...action, id: crypto.randomUUID() })),
         effects: copy.effects?.map((effect) => ({ ...effect, id: effectIdMap.get(effect.id)! })),
         masks: copy.masks?.map((mask) => ({ ...mask, id: crypto.randomUUID() })),
         keyframes: copy.keyframes?.map((keyframe) => {
           const match = keyframe.property.match(/^effect\.([^.]+)\.(.+)$/);
           const mappedEffectId = match ? effectIdMap.get(match[1]) : undefined;
-          return { ...keyframe, id: crypto.randomUUID(), property: mappedEffectId ? `effect.${mappedEffectId}.${match![2]}` as KeyframeProperty : keyframe.property };
+          return {
+            ...keyframe,
+            id: crypto.randomUUID(),
+            property: mappedEffectId
+              ? (`effect.${mappedEffectId}.${match![2]}` as KeyframeProperty)
+              : keyframe.property,
+          };
         }),
       } satisfies TimelineClip;
     });
@@ -2283,38 +3177,74 @@ export class EditorController {
   };
 
   duplicateSelection = () => {
-    const sourceIds = timelineGroupDescendants(this.state.clips, this.state.selectedClipIds.length ? this.state.selectedClipIds : this.state.selectedClipId ? [this.state.selectedClipId] : []);
+    const sourceIds = timelineGroupDescendants(
+      this.state.clips,
+      this.state.selectedClipIds.length
+        ? this.state.selectedClipIds
+        : this.state.selectedClipId
+          ? [this.state.selectedClipId]
+          : [],
+    );
     this.duplicateClips(sourceIds, 1 / this.state.fps, 12);
   };
 
   duplicateSelectionForDrag = (id: string) => {
-    const sourceIds = timelineGroupDescendants(this.state.clips, this.state.selectedClipIds.includes(id) ? this.state.selectedClipIds : [id]);
+    const sourceIds = timelineGroupDescendants(
+      this.state.clips,
+      this.state.selectedClipIds.includes(id) ? this.state.selectedClipIds : [id],
+    );
     return this.duplicateClips(sourceIds, 0, 0).get(id) ?? null;
   };
 
-  private addTextObjectWithMode = (textMode: "2d" | "3d", placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) => {
+  private addTextObjectWithMode = (
+    textMode: "2d" | "3d",
+    placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>,
+  ) => {
     const id = crypto.randomUUID();
     const start = this.snapTime(placement?.time ?? this.state.currentTime);
     const stagger = this.objectStagger(start, placement?.positionX ?? 0, placement?.positionY ?? 0);
     const is2D = textMode === "2d";
     const clip: TimelineClip = {
-      id, name: `${textMode.toUpperCase()} Text`, text: "Text", textMode, kind: "title", color: is2D ? "#5f8fb5" : "#9169b6", start,
-      y: Math.max(0, placement?.timelineY ?? 32), duration: 5, offset: 0,
-      positionX: (placement?.positionX ?? 0) + stagger.x, positionY: (placement?.positionY ?? 0) + stagger.y,
+      id,
+      name: `${textMode.toUpperCase()} Text`,
+      text: "Text",
+      textMode,
+      kind: "title",
+      color: is2D ? "#5f8fb5" : "#9169b6",
+      start,
+      y: Math.max(0, placement?.timelineY ?? 32),
+      duration: 5,
+      offset: 0,
+      positionX: (placement?.positionX ?? 0) + stagger.x,
+      positionY: (placement?.positionY ?? 0) + stagger.y,
       positionZ: 0,
-      scale: 100, scaleX: 100, scaleY: 100, rotation: 0, rotationX: 0, rotationY: 0, opacity: 100, fontSize: 1.2, letterSpacing: 0,
-      textDepth: is2D ? undefined : 0.12, textColor: 0x202020, textOutlineColor: 0xffffff,
-      textOutlineWidth: is2D ? 0 : 0.02, fontFamily: is2D ? "sans-serif" : "Helvetiker",
+      scale: 100,
+      scaleX: 100,
+      scaleY: 100,
+      rotation: 0,
+      rotationX: 0,
+      rotationY: 0,
+      opacity: 100,
+      fontSize: 1.2,
+      letterSpacing: 0,
+      textDepth: is2D ? undefined : 0.12,
+      textColor: 0x202020,
+      textOutlineColor: 0xffffff,
+      textOutlineWidth: is2D ? 0 : 0.02,
+      fontFamily: is2D ? "sans-serif" : "Helvetiker",
     };
     this.insertObjectClip(clip);
   };
 
   /** Backwards-compatible API: the original Text object is now explicitly 3D Text. */
-  addTextObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) => this.addText3DObject(placement);
+  addTextObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) =>
+    this.addText3DObject(placement);
 
-  addText3DObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) => this.addTextObjectWithMode("3d", placement);
+  addText3DObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) =>
+    this.addTextObjectWithMode("3d", placement);
 
-  addText2DObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) => this.addTextObjectWithMode("2d", placement);
+  addText2DObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) =>
+    this.addTextObjectWithMode("2d", placement);
 
   addGroupObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY">>) => {
     const id = crypto.randomUUID();
@@ -2368,7 +3298,10 @@ export class EditorController {
       opacity: 100,
       effects: [],
       keyframes: [],
-      propertyActions: [{ id: crypto.randomUUID(), kind: "transform" }, { id: crypto.randomUUID(), kind: "effects" }],
+      propertyActions: [
+        { id: crypto.randomUUID(), kind: "transform" },
+        { id: crypto.randomUUID(), kind: "effects" },
+      ],
     };
     clip = placeTimelineClip(this.state.clips, clip);
     this.update({
@@ -2387,40 +3320,90 @@ export class EditorController {
     this.renderPreview(false);
   };
 
-  addParticleObject = (placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) => {
+  addParticleObject = (
+    placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>,
+  ) => {
     const id = crypto.randomUUID();
     const start = this.snapTime(placement?.time ?? this.state.currentTime);
     const clip: TimelineClip = {
-      id, name: t("GPUパーティクル"), kind: "object", color: "#6ca6d9", start,
-      y: Math.max(0, placement?.timelineY ?? 92), duration: 5, offset: 0,
-      positionX: placement?.positionX ?? 0, positionY: placement?.positionY ?? 0, positionZ: 0,
-      scale: 100, scaleX: 100, scaleY: 100, rotation: 0, rotationX: 0, rotationY: 0, opacity: 100,
+      id,
+      name: t("GPUパーティクル"),
+      kind: "object",
+      color: "#6ca6d9",
+      start,
+      y: Math.max(0, placement?.timelineY ?? 92),
+      duration: 5,
+      offset: 0,
+      positionX: placement?.positionX ?? 0,
+      positionY: placement?.positionY ?? 0,
+      positionZ: 0,
+      scale: 100,
+      scaleX: 100,
+      scaleY: 100,
+      rotation: 0,
+      rotationX: 0,
+      rotationY: 0,
+      opacity: 100,
       particleSystem: { count: 512, size: 0.06, spread: 3, speed: 1, color: 0x6ca6d9 },
     };
     this.insertObjectClip(clip);
   };
 
-  addGeometryObject = (kind: GeometryKind, placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>) => {
+  addGeometryObject = (
+    kind: GeometryKind,
+    placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>,
+  ) => {
     if (kind === "text") return this.addTextObject(placement);
     const id = crypto.randomUUID();
     const start = this.snapTime(placement?.time ?? this.state.currentTime);
     const stagger = this.objectStagger(start, placement?.positionX ?? 0, placement?.positionY ?? 0);
-    const geometry = isThreeGeometryKind(kind) ? defaultThreeGeometry(`${id}:geometry`, kind) : { id: `${id}:geometry`, kind };
+    const geometry = isThreeGeometryKind(kind)
+      ? defaultThreeGeometry(`${id}:geometry`, kind)
+      : { id: `${id}:geometry`, kind };
     const name = isThreeGeometryKind(kind) ? threeGeometryClassName(kind) : kind;
     const clip: TimelineClip = {
-      id, name, kind: "object", color: "#4f83a8", start,
-      y: Math.max(0, placement?.timelineY ?? 92), duration: 5, offset: 0,
-      positionX: (placement?.positionX ?? 0) + stagger.x, positionY: (placement?.positionY ?? 0) + stagger.y,
+      id,
+      name,
+      kind: "object",
+      color: "#4f83a8",
+      start,
+      y: Math.max(0, placement?.timelineY ?? 92),
+      duration: 5,
+      offset: 0,
+      positionX: (placement?.positionX ?? 0) + stagger.x,
+      positionY: (placement?.positionY ?? 0) + stagger.y,
       positionZ: 0,
-      scale: 100, scaleX: 100, scaleY: 100, rotation: 0, rotationX: 0, rotationY: 0, opacity: 100, textColor: 0x3d73a0,
-      material: { kind: kind === "shape" ? "basic" : "standard", color: 0x3d73a0, roughness: 0.55, metalness: 0.08, side: "double" }, castShadow: kind !== "shape", receiveShadow: kind !== "shape",
+      scale: 100,
+      scaleX: 100,
+      scaleY: 100,
+      rotation: 0,
+      rotationX: 0,
+      rotationY: 0,
+      opacity: 100,
+      textColor: 0x3d73a0,
+      material: {
+        kind: kind === "shape" ? "basic" : "standard",
+        color: 0x3d73a0,
+        roughness: 0.55,
+        metalness: 0.08,
+        side: "double",
+      },
+      castShadow: kind !== "shape",
+      receiveShadow: kind !== "shape",
       geometry,
     };
     this.insertObjectClip(clip);
   };
 
   private objectStagger(time: number, x: number, y: number) {
-    const overlapping = this.state.clips.filter((clip) => (clip.kind === "title" || clip.kind === "object") && time >= clip.start && time < clip.start + clip.duration && Math.abs((clip.positionX ?? 0) - x) < 1 && Math.abs((clip.positionY ?? 0) - y) < 1).length;
+    const overlapping = this.state.clips.filter(
+      (clip) =>
+        (clip.kind === "title" || clip.kind === "object") &&
+        time >= clip.start &&
+        time < clip.start + clip.duration &&
+        Math.abs((clip.positionX ?? 0) - x) < 1 &&
+        Math.abs((clip.positionY ?? 0) - y) < 1,
+    ).length;
     return { x: overlapping * 160, y: overlapping * 90 };
   }
 
@@ -2432,10 +3415,16 @@ export class EditorController {
   private insertObjectClip(clip: TimelineClip) {
     clip = placeTimelineClip(this.state.clips, clip);
     this.update({
-      clips: assignTimelineGroups([...this.state.clips, clip]), selectedClipId: clip.id, selectedClipIds: [clip.id], selectedAssetId: null,
-      previewClipTabs: this.state.previewClipTabs.includes(clip.id) ? this.state.previewClipTabs : [...this.state.previewClipTabs, clip.id],
+      clips: assignTimelineGroups([...this.state.clips, clip]),
+      selectedClipId: clip.id,
+      selectedClipIds: [clip.id],
+      selectedAssetId: null,
+      previewClipTabs: this.state.previewClipTabs.includes(clip.id)
+        ? this.state.previewClipTabs
+        : [...this.state.previewClipTabs, clip.id],
       activePreviewClipId: clip.id,
-      currentTime: clip.start, contextMenu: null,
+      currentTime: clip.start,
+      contextMenu: null,
     });
     this.invalidatePreviewCache();
     this.schedulePersistence();
@@ -2454,7 +3443,11 @@ export class EditorController {
         return;
       }
     }
-    this.updateClip(clipId, { fontId: entry ? fontId : undefined, fontFamily: entry?.family ?? (clip?.textMode === "2d" ? "sans-serif" : "Helvetiker"), fontVariations: undefined });
+    this.updateClip(clipId, {
+      fontId: entry ? fontId : undefined,
+      fontFamily: entry?.family ?? (clip?.textMode === "2d" ? "sans-serif" : "Helvetiker"),
+      fontVariations: undefined,
+    });
   };
 
   setTextFontVariations = async (clipId: string, variations: FontVariationSettings) => {
@@ -2480,11 +3473,19 @@ export class EditorController {
     const generation = this.projectGeneration;
     const previewId = fontVariationId(fontId, variations);
     const cached = this.fontPreviewLoads.get(previewId);
-    if (cached) { const face = this.fontPreviewFaces.get(previewId); if (face) { this.fontPreviewFaces.delete(previewId); this.fontPreviewFaces.set(previewId, face); } return cached; }
+    if (cached) {
+      const face = this.fontPreviewFaces.get(previewId);
+      if (face) {
+        this.fontPreviewFaces.delete(previewId);
+        this.fontPreviewFaces.set(previewId, face);
+      }
+      return cached;
+    }
     const entry = this.fontEntries.get(fontId);
     if (!entry) return Promise.resolve(undefined);
     const family = `GfxUtl Preview ${previewId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-    const pending = entry.blob()
+    const pending = entry
+      .blob()
       .then((blob) => blob.arrayBuffer())
       .then(async (buffer) => {
         const variationSettings = fontVariationCss(variations);
@@ -2495,7 +3496,10 @@ export class EditorController {
         this.fontPreviewBytes.set(previewId, buffer.byteLength);
         {
           this.fontPreviewFaces.set(previewId, face);
-          while (this.fontPreviewFaces.size > 64 || [...this.fontPreviewBytes.values()].reduce((a, b) => a + b, 0) > 16 * MiB) {
+          while (
+            this.fontPreviewFaces.size > 64 ||
+            [...this.fontPreviewBytes.values()].reduce((a, b) => a + b, 0) > 16 * MiB
+          ) {
             const oldest = this.fontPreviewFaces.keys().next().value;
             if (oldest) {
               const staleFace = this.fontPreviewFaces.get(oldest);
@@ -2526,15 +3530,19 @@ export class EditorController {
     if (loading) return loading;
     const entry = this.fontEntries.get(fontId);
     if (!entry) return Promise.resolve(undefined);
-    const pending = entry.blob()
+    const pending = entry
+      .blob()
       .then((blob) => blob.arrayBuffer())
       .then((buffer) => convertLocalFontWithFacetype(buffer, characterSet, variations))
       .then((font) => {
-        if (generation === this.projectGeneration) this.facetypeFonts.set(cacheKey, font, estimateRetainedBytes([font]));
+        if (generation === this.projectGeneration)
+          this.facetypeFonts.set(cacheKey, font, estimateRetainedBytes([font]));
         return font;
       })
       .catch(() => undefined)
-      .finally(() => { if (this.facetypeFontLoads.get(cacheKey) === pending) this.facetypeFontLoads.delete(cacheKey); });
+      .finally(() => {
+        if (this.facetypeFontLoads.get(cacheKey) === pending) this.facetypeFontLoads.delete(cacheKey);
+      });
     this.facetypeFontLoads.set(cacheKey, pending);
     return pending;
   };
@@ -2544,7 +3552,8 @@ export class EditorController {
     if (cached) return cached;
     const entry = this.fontEntries.get(fontId);
     if (!entry) return Promise.resolve([]);
-    const pending = entry.blob()
+    const pending = entry
+      .blob()
       .then((blob) => blob.arrayBuffer())
       .then(readFontVariationAxes)
       .catch(() => {
@@ -2557,11 +3566,19 @@ export class EditorController {
 
   private async activateRendererPluginPackage(plugin: RendererPluginPackage, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (signal && !this.state.plugins.some((item) => item.id === plugin.id)) throw new DOMException("Plugin load canceled", "AbortError");
-    this.update({ plugins: upsertPlugin(this.state.plugins, {
-      id: plugin.id, name: plugin.name, version: plugin.version, entry: plugin.entry,
-      source: plugin.source, status: "bundling", moduleCount: plugin.files.length,
-    }) });
+    if (signal && !this.state.plugins.some((item) => item.id === plugin.id))
+      throw new DOMException("Plugin load canceled", "AbortError");
+    this.update({
+      plugins: upsertPlugin(this.state.plugins, {
+        id: plugin.id,
+        name: plugin.name,
+        version: plugin.version,
+        entry: plugin.entry,
+        source: plugin.source,
+        status: "bundling",
+        moduleCount: plugin.files.length,
+      }),
+    });
     const bundle = await bundleRendererPlugin(plugin, signal);
     signal?.throwIfAborted();
     const loaded = await this.engine.loadRendererPlugin(bundle);
@@ -2581,10 +3598,17 @@ export class EditorController {
       operation = new AbortController();
       this.pluginLoads.set(id, operation);
       const previous = this.state.plugins.find((plugin) => plugin.id === id);
-      this.update({ plugins: upsertPlugin(this.state.plugins, {
-        id, name: previous?.name ?? source.repository, version: previous?.version,
-        entry: previous?.entry ?? "package.json", source, status: "loading", moduleCount: 0,
-      }) });
+      this.update({
+        plugins: upsertPlugin(this.state.plugins, {
+          id,
+          name: previous?.name ?? source.repository,
+          version: previous?.version,
+          entry: previous?.entry ?? "package.json",
+          source,
+          status: "loading",
+          moduleCount: 0,
+        }),
+      });
       const plugin = await readGitHubRendererPluginPackage(source, { signal: operation.signal });
       const loaded = await this.activateRendererPluginPackage(plugin, operation.signal);
       if (loaded.status === "active") this.toast(t("{name} を読み込みました", { name: loaded.name }));
@@ -2613,19 +3637,29 @@ export class EditorController {
     let pendingPlugin: Awaited<ReturnType<typeof readRendererPluginPackage>> | undefined;
     try {
       const directory = await pickDirectory({ mode: "read" });
-      const plugin = pendingPlugin = await readRendererPluginPackage(directory);
+      const plugin = (pendingPlugin = await readRendererPluginPackage(directory));
       this.pluginDirectories.set(plugin.id, directory);
-      await savePluginDirectory(plugin.id, directory).catch(() => { /* The plugin remains active for this session. */ });
+      await savePluginDirectory(plugin.id, directory).catch(() => {
+        /* The plugin remains active for this session. */
+      });
       const loaded = await this.activateRendererPluginPackage(plugin);
       if (loaded.status === "active") this.toast(t("{name} を読み込みました", { name: loaded.name }));
       else this.toast(`${loaded.name}: ${loaded.error ?? t("プラグインを読み込めませんでした")}`);
     } catch (error) {
-      if (pendingPlugin) this.update({ plugins: upsertPlugin(this.state.plugins, {
-        id: pendingPlugin.id, name: pendingPlugin.name, version: pendingPlugin.version, entry: pendingPlugin.entry,
-        status: "error", moduleCount: pendingPlugin.files.length,
-        error: error instanceof Error ? error.message : t("プラグインを読み込めませんでした"),
-      }) });
-      if ((error as DOMException).name !== "AbortError") this.toast(error instanceof Error ? error.message : t("プラグインを読み込めませんでした"));
+      if (pendingPlugin)
+        this.update({
+          plugins: upsertPlugin(this.state.plugins, {
+            id: pendingPlugin.id,
+            name: pendingPlugin.name,
+            version: pendingPlugin.version,
+            entry: pendingPlugin.entry,
+            status: "error",
+            moduleCount: pendingPlugin.files.length,
+            error: error instanceof Error ? error.message : t("プラグインを読み込めませんでした"),
+          }),
+        });
+      if ((error as DOMException).name !== "AbortError")
+        this.toast(error instanceof Error ? error.message : t("プラグインを読み込めませんでした"));
     }
   };
 
@@ -2643,7 +3677,14 @@ export class EditorController {
       if (loaded.status === "active") this.toast(t("{name} を再読み込みしました", { name: loaded.name }));
     } catch (error) {
       const current = this.state.plugins.find((plugin) => plugin.id === pluginId);
-      if (current) this.update({ plugins: upsertPlugin(this.state.plugins, { ...current, status: "error", error: error instanceof Error ? error.message : t("プラグインを再読み込みできませんでした") }) });
+      if (current)
+        this.update({
+          plugins: upsertPlugin(this.state.plugins, {
+            ...current,
+            status: "error",
+            error: error instanceof Error ? error.message : t("プラグインを再読み込みできませんでした"),
+          }),
+        });
       this.toast(error instanceof Error ? error.message : t("プラグインを再読み込みできませんでした"));
     }
   };
@@ -2664,8 +3705,16 @@ export class EditorController {
     if (!clips.length) return false;
     const payload: ClipboardPayload = { type: "gfxutl/timeline-object", version: 2, clips };
     this.memoryClipboard = payload;
-    try { await navigator.clipboard?.writeText(JSON.stringify(payload)); } catch { /* In-memory fallback remains available. */ }
-    this.toast(clips.length === 1 ? t("{name} をコピーしました", { name: clips[0].name }) : t("{count} 個のオブジェクトをコピーしました", { count: clips.length }));
+    try {
+      await navigator.clipboard?.writeText(JSON.stringify(payload));
+    } catch {
+      /* In-memory fallback remains available. */
+    }
+    this.toast(
+      clips.length === 1
+        ? t("{name} をコピーしました", { name: clips[0].name })
+        : t("{count} 個のオブジェクトをコピーしました", { count: clips.length }),
+    );
     return true;
   };
 
@@ -2678,7 +3727,10 @@ export class EditorController {
       selectedClipIds: [],
       selectedAssetId: null,
       previewClipTabs: this.state.previewClipTabs.filter((id) => !ids.includes(id)),
-      activePreviewClipId: this.state.activePreviewClipId && ids.includes(this.state.activePreviewClipId) ? null : this.state.activePreviewClipId,
+      activePreviewClipId:
+        this.state.activePreviewClipId && ids.includes(this.state.activePreviewClipId)
+          ? null
+          : this.state.activePreviewClipId,
     });
     this.invalidatePreviewCache();
     this.schedulePersistence();
@@ -2691,10 +3743,16 @@ export class EditorController {
       const text = await navigator.clipboard?.readText();
       if (text) {
         const parsed = JSON.parse(text) as Partial<ClipboardPayload>;
-        if (parsed.type === "gfxutl/timeline-object" && parsed.version === 2 && parsed.clips?.length) payload = parsed as ClipboardPayload;
+        if (parsed.type === "gfxutl/timeline-object" && parsed.version === 2 && parsed.clips?.length)
+          payload = parsed as ClipboardPayload;
       }
-    } catch { /* Clipboard permission may be unavailable; use the session fallback. */ }
-    if (!payload) { this.toast(t("貼り付け可能なGfxUtlオブジェクトがありません")); return; }
+    } catch {
+      /* Clipboard permission may be unavailable; use the session fallback. */
+    }
+    if (!payload) {
+      this.toast(t("貼り付け可能なGfxUtlオブジェクトがありません"));
+      return;
+    }
     const menu = this.state.contextMenu;
     const minStart = Math.min(...payload.clips.map((clip) => clip.start));
     const minY = Math.min(...payload.clips.map((clip) => clip.y));
@@ -2704,7 +3762,8 @@ export class EditorController {
     let pasted = payload.clips.map((source) => {
       const id = idMap.get(source.id)!;
       return {
-        ...structuredClone(source), id,
+        ...structuredClone(source),
+        id,
         geometry: source.geometry ? { ...structuredClone(source.geometry), id: `${id}:geometry` } : undefined,
         groupId: source.groupId ? idMap.get(source.groupId) : undefined,
         start: targetStart + source.start - minStart,
@@ -2719,18 +3778,28 @@ export class EditorController {
       pasted = pasted.map((clip) => ({ ...clip, y: clip.y + 40 }));
     }
     if (hasGroupBoundaryCrossing([...this.state.clips, ...pasted])) {
-      const existingBottom = Math.max(0, ...this.state.clips.filter((clip) => clip.kind === "group").map((clip) => clip.y + (clip.groupHeight ?? 156)));
+      const existingBottom = Math.max(
+        0,
+        ...this.state.clips.filter((clip) => clip.kind === "group").map((clip) => clip.y + (clip.groupHeight ?? 156)),
+      );
       const pastedTop = Math.min(...pasted.map((clip) => clip.y));
       pasted = pasted.map((clip) => ({ ...clip, y: clip.y + existingBottom + 40 - pastedTop }));
     }
     const clips = assignTimelineGroups([...this.state.clips, ...pasted]);
     this.update({
-      clips, selectedClipId: pasted.at(-1)?.id ?? null, selectedClipIds: pasted.map((clip) => clip.id), contextMenu: null,
+      clips,
+      selectedClipId: pasted.at(-1)?.id ?? null,
+      selectedClipIds: pasted.map((clip) => clip.id),
+      contextMenu: null,
     });
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
-    this.toast(pasted.length === 1 ? t("{name} を貼り付けました", { name: pasted[0].name }) : t("{count} 個のオブジェクトを貼り付けました", { count: pasted.length }));
+    this.toast(
+      pasted.length === 1
+        ? t("{name} を貼り付けました", { name: pasted[0].name })
+        : t("{count} 個のオブジェクトを貼り付けました", { count: pasted.length }),
+    );
   };
 
   splitSelectionAt = (time = this.state.contextMenu?.time ?? this.state.currentTime) => {
@@ -2738,19 +3807,37 @@ export class EditorController {
     const selected = new Set(this.state.selectedClipIds);
     const created: TimelineClip[] = [];
     const clips = this.state.clips.flatMap((clip) => {
-      if (clip.kind === "group" || clip.locked || !selected.has(clip.id) || time <= clip.start + frame / 2 || time >= clip.start + clip.duration - frame / 2) return [clip];
+      if (
+        clip.kind === "group" ||
+        clip.locked ||
+        !selected.has(clip.id) ||
+        time <= clip.start + frame / 2 ||
+        time >= clip.start + clip.duration - frame / 2
+      )
+        return [clip];
       const leftDuration = time - clip.start;
       const id = crypto.randomUUID();
       const right: TimelineClip = {
-        ...structuredClone(clip), id, start: time, duration: clip.duration - leftDuration,
+        ...structuredClone(clip),
+        id,
+        start: time,
+        duration: clip.duration - leftDuration,
         offset: clip.offset + leftDuration * ((clip.speed ?? 100) / 100),
         geometry: clip.geometry ? { ...structuredClone(clip.geometry), id: `${id}:geometry` } : undefined,
       };
       created.push(right);
       return [{ ...clip, duration: leftDuration }, right];
     });
-    if (!created.length) { this.toast(t("カット位置がクリップの範囲外です")); return; }
-    this.update({ clips, selectedClipId: created.at(-1)!.id, selectedClipIds: created.map((clip) => clip.id), contextMenu: null });
+    if (!created.length) {
+      this.toast(t("カット位置がクリップの範囲外です"));
+      return;
+    }
+    this.update({
+      clips,
+      selectedClipId: created.at(-1)!.id,
+      selectedClipIds: created.map((clip) => clip.id),
+      contextMenu: null,
+    });
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
@@ -2759,13 +3846,31 @@ export class EditorController {
   addMask = (clipId: string, shape: ClipMask["shape"] = "rectangle") => {
     const clip = this.state.clips.find((item) => item.id === clipId);
     if (!clip || !applicableClipActionKinds(clip).includes("masks")) return;
-    const mask: ClipMask = { id: crypto.randomUUID(), name: t("マスク {number}", { number: (clip.masks?.length ?? 0) + 1 }), enabled: true, shape, mode: "add", inverted: false, x: 50, y: 50, width: 70, height: 70, feather: 0, opacity: 100, rotation: 0, roundness: 25 };
+    const mask: ClipMask = {
+      id: crypto.randomUUID(),
+      name: t("マスク {number}", { number: (clip.masks?.length ?? 0) + 1 }),
+      enabled: true,
+      shape,
+      mode: "add",
+      inverted: false,
+      x: 50,
+      y: 50,
+      width: 70,
+      height: 70,
+      feather: 0,
+      opacity: 100,
+      rotation: 0,
+      roundness: 25,
+    };
     this.updateClip(clipId, { masks: [...(clip.masks ?? []), mask] });
   };
 
   updateMask = (clipId: string, maskId: string, patch: Partial<ClipMask>) => {
     const clip = this.state.clips.find((item) => item.id === clipId);
-    if (clip) this.updateClip(clipId, { masks: (clip.masks ?? []).map((mask) => mask.id === maskId ? { ...mask, ...patch } : mask) });
+    if (clip)
+      this.updateClip(clipId, {
+        masks: (clip.masks ?? []).map((mask) => (mask.id === maskId ? { ...mask, ...patch } : mask)),
+      });
   };
 
   removeMask = (clipId: string, maskId: string) => {
@@ -2775,53 +3880,91 @@ export class EditorController {
 
   addEffect = (clipId: string, kind: ClipEffectKind) => {
     const effect = createEffect(kind);
-    this.update({ clips: this.state.clips.map((clip) => clip.id === clipId ? { ...clip, effects: [...(clip.effects ?? []), effect] } : clip) });
+    this.update({
+      clips: this.state.clips.map((clip) =>
+        clip.id === clipId ? { ...clip, effects: [...(clip.effects ?? []), effect] } : clip,
+      ),
+    });
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
   };
 
   updateEffect = (clipId: string, effectId: string, patch: Partial<ClipEffect>) => {
-    this.update({ clips: this.state.clips.map((clip) => clip.id === clipId ? { ...clip, effects: (clip.effects ?? []).map((effect) => effect.id === effectId ? { ...effect, ...patch } : effect) } : clip) });
+    this.update({
+      clips: this.state.clips.map((clip) =>
+        clip.id === clipId
+          ? {
+              ...clip,
+              effects: (clip.effects ?? []).map((effect) =>
+                effect.id === effectId ? { ...effect, ...patch } : effect,
+              ),
+            }
+          : clip,
+      ),
+    });
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
   };
 
   removeEffect = (clipId: string, effectId: string) => {
-    this.update({ clips: this.state.clips.map((clip) => clip.id === clipId ? {
-      ...clip,
-      effects: (clip.effects ?? []).filter((effect) => effect.id !== effectId),
-      keyframes: (clip.keyframes ?? []).filter((keyframe) => !keyframe.property.startsWith(`effect.${effectId}.`)),
-    } : clip) });
+    this.update({
+      clips: this.state.clips.map((clip) =>
+        clip.id === clipId
+          ? {
+              ...clip,
+              effects: (clip.effects ?? []).filter((effect) => effect.id !== effectId),
+              keyframes: (clip.keyframes ?? []).filter(
+                (keyframe) => !keyframe.property.startsWith(`effect.${effectId}.`),
+              ),
+            }
+          : clip,
+      ),
+    });
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
   };
 
   moveEffect = (clipId: string, effectId: string, direction: -1 | 1) => {
-    this.update({ clips: this.state.clips.map((clip) => {
-      if (clip.id !== clipId) return clip;
-      const effects = [...(clip.effects ?? [])];
-      const index = effects.findIndex((effect) => effect.id === effectId);
-      const target = index + direction;
-      if (index < 0 || target < 0 || target >= effects.length) return clip;
-      [effects[index], effects[target]] = [effects[target], effects[index]];
-      return { ...clip, effects };
-    }) });
+    this.update({
+      clips: this.state.clips.map((clip) => {
+        if (clip.id !== clipId) return clip;
+        const effects = [...(clip.effects ?? [])];
+        const index = effects.findIndex((effect) => effect.id === effectId);
+        const target = index + direction;
+        if (index < 0 || target < 0 || target >= effects.length) return clip;
+        [effects[index], effects[target]] = [effects[target], effects[index]];
+        return { ...clip, effects };
+      }),
+    });
     this.invalidatePreviewCache();
     this.schedulePersistence();
     this.renderPreview(false);
   };
 
-  addKeyframe = (clipId: string, property: KeyframeProperty, value: number, interpolation: ClipKeyframe["interpolation"] = "smooth") => {
+  addKeyframe = (
+    clipId: string,
+    property: KeyframeProperty,
+    value: number,
+    interpolation: ClipKeyframe["interpolation"] = "smooth",
+  ) => {
     const clip = this.state.clips.find((item) => item.id === clipId);
     if (!clip) return;
     const time = Math.max(0, Math.min(clip.duration, this.state.currentTime - clip.start));
     const tolerance = 0.5 / this.state.fps;
-    let keyframes: ClipKeyframe[] = (clip.keyframes ?? []).map((keyframe) => ({ ...keyframe, easing: keyframe.easing ? { ...keyframe.easing } : undefined }));
-    const existing = keyframes.find((keyframe) => keyframe.property === property && Math.abs(keyframe.time - time) <= tolerance);
-    if (existing) keyframes = keyframes.map((keyframe) => keyframe.id === existing.id ? { ...keyframe, value, interpolation, time } : keyframe);
+    let keyframes: ClipKeyframe[] = (clip.keyframes ?? []).map((keyframe) => ({
+      ...keyframe,
+      easing: keyframe.easing ? { ...keyframe.easing } : undefined,
+    }));
+    const existing = keyframes.find(
+      (keyframe) => keyframe.property === property && Math.abs(keyframe.time - time) <= tolerance,
+    );
+    if (existing)
+      keyframes = keyframes.map((keyframe) =>
+        keyframe.id === existing.id ? { ...keyframe, value, interpolation, time } : keyframe,
+      );
     else keyframes.push({ id: crypto.randomUUID(), property, value, time, interpolation });
     keyframes.sort((a, b) => a.time - b.time || a.property.localeCompare(b.property));
     this.updateClip(clipId, { keyframes });
@@ -2832,9 +3975,15 @@ export class EditorController {
     if (!clip || clip.locked || !applicableClipActionKinds(clip).includes("keyframes")) return undefined;
     const time = resolveTimelineKeyframeTime(requestedTime, clip.duration, this.state.fps, this.state.snapEnabled);
     const tolerance = 0.5 / Math.max(1, this.state.fps);
-    let keyframes: ClipKeyframe[] = (clip.keyframes ?? []).map((keyframe) => ({ ...keyframe, easing: keyframe.easing ? { ...keyframe.easing } : undefined }));
-    const existing = keyframes.find((keyframe) => keyframe.property === "" && Math.abs(keyframe.time - time) <= tolerance);
-    if (existing) keyframes = keyframes.map((keyframe) => keyframe.id === existing.id ? { ...keyframe, time } : keyframe);
+    let keyframes: ClipKeyframe[] = (clip.keyframes ?? []).map((keyframe) => ({
+      ...keyframe,
+      easing: keyframe.easing ? { ...keyframe.easing } : undefined,
+    }));
+    const existing = keyframes.find(
+      (keyframe) => keyframe.property === "" && Math.abs(keyframe.time - time) <= tolerance,
+    );
+    if (existing)
+      keyframes = keyframes.map((keyframe) => (keyframe.id === existing.id ? { ...keyframe, time } : keyframe));
     else keyframes.push(createEmptyTimelineKeyframe(crypto.randomUUID(), time));
     keyframes.sort((a, b) => a.time - b.time || a.property.localeCompare(b.property));
     const actions = resolveClipPropertyActions(clip);
@@ -2850,34 +3999,75 @@ export class EditorController {
   updateKeyframe = (clipId: string, keyframeId: string, patch: Partial<ClipKeyframe>) => {
     const clip = this.state.clips.find((item) => item.id === clipId);
     if (!clip) return;
-    this.updateClip(clipId, { keyframes: (clip.keyframes ?? []).map((keyframe) => keyframe.id === keyframeId ? { ...keyframe, ...patch } : keyframe).sort((a, b) => a.time - b.time) });
+    this.updateClip(clipId, {
+      keyframes: (clip.keyframes ?? [])
+        .map((keyframe) => (keyframe.id === keyframeId ? { ...keyframe, ...patch } : keyframe))
+        .sort((a, b) => a.time - b.time),
+    });
   };
 
   removeKeyframe = (clipId: string, keyframeId: string) => {
     const clip = this.state.clips.find((item) => item.id === clipId);
-    if (clip) this.updateClip(clipId, { keyframes: (clip.keyframes ?? []).filter((keyframe) => keyframe.id !== keyframeId) });
+    if (clip)
+      this.updateClip(clipId, { keyframes: (clip.keyframes ?? []).filter((keyframe) => keyframe.id !== keyframeId) });
   };
 
   addAssetToTimeline = (assetId: string, start: number, y: number) => {
     const asset = this.state.assets.find((item) => item.id === assetId);
     if (!asset) return;
-    const duration = asset.kind === "image" || asset.kind === "model" ? Math.max(5, asset.duration || 0) : Math.max(0.1, asset.duration || 5);
-    const nextStart = this.state.snapEnabled ? Math.round(Math.max(0, start) * this.state.fps) / this.state.fps : Math.max(0, start);
+    const duration =
+      asset.kind === "image" || asset.kind === "model"
+        ? Math.max(5, asset.duration || 0)
+        : Math.max(0.1, asset.duration || 5);
+    const nextStart = this.state.snapEnabled
+      ? Math.round(Math.max(0, start) * this.state.fps) / this.state.fps
+      : Math.max(0, start);
     const id = crypto.randomUUID();
     const clip = placeTimelineClip(this.state.clips, {
-      id, assetId, y: Math.max(0, y), name: asset.name, start: nextStart, duration, offset: 0, color: asset.color,
+      id,
+      assetId,
+      y: Math.max(0, y),
+      name: asset.name,
+      start: nextStart,
+      duration,
+      offset: 0,
+      color: asset.color,
       kind: asset.kind === "audio" ? "audio" : asset.kind === "model" || asset.codec === "SVG" ? "object" : "video",
-      positionX: 0, positionY: 0, positionZ: 0, scale: 100, scaleX: 100, scaleY: 100, rotation: 0, rotationX: 0, rotationY: 0, opacity: 100,
-      castShadow: true, receiveShadow: true,
-      modelAnimationLayers: asset.kind === "model" && asset.animationNames?.[0]
-        ? [{ id: crypto.randomUUID(), animation: asset.animationNames[0], enabled: true, weight: 1, timeScale: 1, offset: 0, loop: "repeat", additive: false }]
-        : undefined,
+      positionX: 0,
+      positionY: 0,
+      positionZ: 0,
+      scale: 100,
+      scaleX: 100,
+      scaleY: 100,
+      rotation: 0,
+      rotationX: 0,
+      rotationY: 0,
+      opacity: 100,
+      castShadow: true,
+      receiveShadow: true,
+      modelAnimationLayers:
+        asset.kind === "model" && asset.animationNames?.[0]
+          ? [
+              {
+                id: crypto.randomUUID(),
+                animation: asset.animationNames[0],
+                enabled: true,
+                weight: 1,
+                timeScale: 1,
+                offset: 0,
+                loop: "repeat",
+                additive: false,
+              },
+            ]
+          : undefined,
     });
     this.update({
       clips: assignTimelineGroups([...this.state.clips, clip]),
       selectedClipId: id,
       selectedClipIds: [id],
-      previewClipTabs: this.state.previewClipTabs.includes(id) ? this.state.previewClipTabs : [...this.state.previewClipTabs, id],
+      previewClipTabs: this.state.previewClipTabs.includes(id)
+        ? this.state.previewClipTabs
+        : [...this.state.previewClipTabs, id],
       activePreviewClipId: id,
       currentTime: clip.start,
     });
@@ -2897,11 +4087,15 @@ export class EditorController {
     let initHandle: FileSystemFileHandle | undefined;
     try {
       if (window.showSaveFilePicker) {
-        const fileType: { description: string; accept: Record<string, string[]> } = settings.format === "mov"
-          ? { description: "QuickTime Video", accept: { "video/quicktime": [`.${extension}`] } }
-          : settings.format === "webm"
-            ? { description: "WebM Video", accept: { "video/webm": [`.${extension}`] } }
-            : { description: settings.format === "cmaf" ? "CMAF Media Segment" : "MPEG-4 Video", accept: { "video/mp4": [`.${extension}`] } };
+        const fileType: { description: string; accept: Record<string, string[]> } =
+          settings.format === "mov"
+            ? { description: "QuickTime Video", accept: { "video/quicktime": [`.${extension}`] } }
+            : settings.format === "webm"
+              ? { description: "WebM Video", accept: { "video/webm": [`.${extension}`] } }
+              : {
+                  description: settings.format === "cmaf" ? "CMAF Media Segment" : "MPEG-4 Video",
+                  accept: { "video/mp4": [`.${extension}`] },
+                };
         handle = await window.showSaveFilePicker({
           suggestedName: filename,
           types: [fileType],
@@ -2920,15 +4114,25 @@ export class EditorController {
       for (const assetId of collectExportAssetIds(clips, scene)) {
         if (this.runtimeFiles.has(assetId)) continue;
         const asset = this.state.assets.find((item) => item.id === assetId);
-        const file = await asset?.handle?.getFile() ?? (asset?.sourcePath ? await this.loadExplorerFile(asset.sourcePath) : undefined);
+        const file =
+          (await asset?.handle?.getFile()) ??
+          (asset?.sourcePath ? await this.loadExplorerFile(asset.sourcePath) : undefined);
         if (generation !== this.projectGeneration) return;
-        if (!asset || !file || !this.state.assets.some((item) => item.id === assetId)) throw new Error(t("書き出しに必要な素材を再接続してください"));
+        if (!asset || !file || !this.state.assets.some((item) => item.id === assetId))
+          throw new Error(t("書き出しに必要な素材を再接続してください"));
         const initFile = await asset.initHandle?.getFile();
         if (generation !== this.projectGeneration) return;
         if (asset.kind === "image" && isSvgImageFile(file)) await this.registerRuntimeFile(asset, file, initFile);
         else this.registerAvailableFile(assetId, file, initFile);
       }
-      const result = await this.engine.exportVideo(settings, Math.max(1 / settings.fps, settings.endTime - settings.startTime), clips, scene, this.state.settings.audioChannels, { handle, initHandle });
+      const result = await this.engine.exportVideo(
+        settings,
+        Math.max(1 / settings.fps, settings.endTime - settings.startTime),
+        clips,
+        scene,
+        this.state.settings.audioChannels,
+        { handle, initHandle },
+      );
       if (generation !== this.projectGeneration) return;
       const blob = result.file;
       const initBlob = result.initFile;
@@ -2938,9 +4142,14 @@ export class EditorController {
       this.toast(t("{name} を書き出しました", { name: filename }));
     } catch (error) {
       if (generation !== this.projectGeneration) return;
-      if ((error as DOMException).name === "AbortError") { this.update({ exportStatus: "idle", exportProgress: 0 }); return; }
+      if ((error as DOMException).name === "AbortError") {
+        this.update({ exportStatus: "idle", exportProgress: 0 });
+        return;
+      }
       this.update({ exportStatus: "error" });
-      this.toast(error instanceof Error ? t("書き出し失敗: {message}", { message: error.message }) : t("書き出しに失敗しました"));
+      this.toast(
+        error instanceof Error ? t("書き出し失敗: {message}", { message: error.message }) : t("書き出しに失敗しました"),
+      );
     }
   };
 
@@ -2951,11 +4160,25 @@ export class EditorController {
 
   exportCurrentFrame = async () => {
     const generation = this.projectGeneration;
-    const filename = `${this.state.exportSettings.filename.trim() || "GfxUtl Frame"}-${Math.round(this.state.currentTime * this.state.fps).toString().padStart(6, "0")}.png`;
+    const filename = `${this.state.exportSettings.filename.trim() || "GfxUtl Frame"}-${Math.round(
+      this.state.currentTime * this.state.fps,
+    )
+      .toString()
+      .padStart(6, "0")}.png`;
     try {
       let handle: FileSystemFileHandle | undefined;
-      if (window.showSaveFilePicker) handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: "PNG Image", accept: { "image/png": [".png"] } }] });
-      const result = await this.engine.exportStill(this.state.exportSettings.width, this.state.exportSettings.height, this.state.currentTime, this.getRenderClips(), this.state.background.scene);
+      if (window.showSaveFilePicker)
+        handle = await window.showSaveFilePicker({
+          suggestedName: filename,
+          types: [{ description: "PNG Image", accept: { "image/png": [".png"] } }],
+        });
+      const result = await this.engine.exportStill(
+        this.state.exportSettings.width,
+        this.state.exportSettings.height,
+        this.state.currentTime,
+        this.getRenderClips(),
+        this.state.background.scene,
+      );
       if (generation !== this.projectGeneration) return;
       const blob = new Blob([result.buffer], { type: result.mimeType });
       if (handle) {
@@ -2972,7 +4195,12 @@ export class EditorController {
       }
       this.toast(t("{name} を書き出しました", { name: filename }));
     } catch (error) {
-      if ((error as DOMException).name !== "AbortError") this.toast(error instanceof Error ? t("静止画の書き出し失敗: {message}", { message: error.message }) : t("静止画を書き出せませんでした"));
+      if ((error as DOMException).name !== "AbortError")
+        this.toast(
+          error instanceof Error
+            ? t("静止画の書き出し失敗: {message}", { message: error.message })
+            : t("静止画を書き出せませんでした"),
+        );
     }
   };
 
@@ -2988,14 +4216,22 @@ export class EditorController {
       let file: File;
       let handle: FileSystemFileHandle | undefined;
       if (window.showOpenFilePicker) {
-        [handle] = await window.showOpenFilePicker({ multiple: false, types: [{ description: "glTF", accept: { "model/gltf-binary": [".glb"], "model/gltf+json": [".gltf"] } }] });
+        [handle] = await window.showOpenFilePicker({
+          multiple: false,
+          types: [{ description: "glTF", accept: { "model/gltf-binary": [".glb"], "model/gltf+json": [".gltf"] } }],
+        });
         file = await handle.getFile();
       } else {
         file = await this.openWithInput(".glb,.gltf,model/gltf-binary,model/gltf+json");
       }
       await this.importMediaFile(file, handle);
     } catch (error) {
-      if ((error as DOMException).name !== "AbortError") this.toast(error instanceof Error ? t("3Dモデルを開けませんでした: {message}", { message: error.message }) : t("3Dモデルを開けませんでした"));
+      if ((error as DOMException).name !== "AbortError")
+        this.toast(
+          error instanceof Error
+            ? t("3Dモデルを開けませんでした: {message}", { message: error.message })
+            : t("3Dモデルを開けませんでした"),
+        );
     }
   };
 
@@ -3008,7 +4244,16 @@ export class EditorController {
       if (window.showOpenFilePicker) {
         [handle] = await window.showOpenFilePicker({
           multiple: false,
-          types: [{ description: "Media", accept: { "video/*": [".mp4", ".mov", ".webm", ".mkv", ".m4s", ".cmfv"], "audio/*": [".wav", ".mp3", ".aac", ".flac", ".cmfa"], "image/*": [".png", ".jpg", ".jpeg", ".webp", ".svg", ".hdr", ".exr"] } }],
+          types: [
+            {
+              description: "Media",
+              accept: {
+                "video/*": [".mp4", ".mov", ".webm", ".mkv", ".m4s", ".cmfv"],
+                "audio/*": [".wav", ".mp3", ".aac", ".flac", ".cmfa"],
+                "image/*": [".png", ".jpg", ".jpeg", ".webp", ".svg", ".hdr", ".exr"],
+              },
+            },
+          ],
         });
         file = await handle.getFile();
       } else {
@@ -3016,7 +4261,10 @@ export class EditorController {
       }
       if (isCmafMediaSegmentName(file.name)) {
         if (window.showOpenFilePicker) {
-          [initHandle] = await window.showOpenFilePicker({ multiple: false, types: [{ description: "CMAF Initialization Segment", accept: { "video/mp4": [".mp4"] } }] });
+          [initHandle] = await window.showOpenFilePicker({
+            multiple: false,
+            types: [{ description: "CMAF Initialization Segment", accept: { "video/mp4": [".mp4"] } }],
+          });
           initFile = await initHandle.getFile();
         } else initFile = await this.openWithInput(".mp4,video/mp4");
       }
@@ -3027,53 +4275,108 @@ export class EditorController {
     }
   };
 
-  importMediaFile = async (file: File, handle?: FileSystemFileHandle, sourcePath?: string, initFile?: File, initHandle?: FileSystemFileHandle) => {
+  importMediaFile = async (
+    file: File,
+    handle?: FileSystemFileHandle,
+    sourcePath?: string,
+    initFile?: File,
+    initHandle?: FileSystemFileHandle,
+  ) => {
     const generation = this.projectGeneration;
     const kind = mediaKindForFile(file);
     if (!kind) {
       this.toast(t("{name} は対応していないファイルです", { name: file.name }));
       return null;
     }
-    const existing = this.state.assets.find((asset) => sourcePath
-      ? asset.sourcePath === sourcePath
-      : asset.name === file.name && asset.size === file.size && asset.lastModified === file.lastModified);
+    const existing = this.state.assets.find((asset) =>
+      sourcePath
+        ? asset.sourcePath === sourcePath
+        : asset.name === file.name && asset.size === file.size && asset.lastModified === file.lastModified,
+    );
     const id = existing?.id ?? crypto.randomUUID();
     const extension = file.name.split(".").pop()?.toLowerCase();
     const asset: MediaAsset = existing
-      ? { ...existing, handle: handle ?? existing.handle, initHandle: initHandle ?? existing.initHandle, sourcePath: sourcePath ?? existing.sourcePath, fileStatus: "loading" }
+      ? {
+          ...existing,
+          handle: handle ?? existing.handle,
+          initHandle: initHandle ?? existing.initHandle,
+          sourcePath: sourcePath ?? existing.sourcePath,
+          fileStatus: "loading",
+        }
       : {
-          id, name: file.name, kind, duration: kind === "image" ? 0 : kind === "model" ? 5 : 10,
-          size: file.size, lastModified: file.lastModified, sourcePath, color: mediaColor(kind), handle, initHandle, fileStatus: "loading",
+          id,
+          name: file.name,
+          kind,
+          duration: kind === "image" ? 0 : kind === "model" ? 5 : 10,
+          size: file.size,
+          lastModified: file.lastModified,
+          sourcePath,
+          color: mediaColor(kind),
+          handle,
+          initHandle,
+          fileStatus: "loading",
         };
     this.update({
-      assets: existing ? this.state.assets.map((item) => item.id === id ? asset : item) : [...this.state.assets, asset],
-      selectedAssetId: id, selectedClipId: null, selectedClipIds: [],
+      assets: existing
+        ? this.state.assets.map((item) => (item.id === id ? asset : item))
+        : [...this.state.assets, asset],
+      selectedAssetId: id,
+      selectedClipId: null,
+      selectedClipIds: [],
     });
     try {
       const info = await this.registerRuntimeFile(asset, file, initFile);
       // Waveforms are requested by the first visible thumbnail and persisted
       // afterwards; they are not part of the file-import critical path.
-      const retainWaveform = kind === "audio" && existing?.size === file.size && existing.lastModified === file.lastModified && existing.waveformVersion === AUDIO_WAVEFORM_VERSION;
-      const readyAsset = { ...asset, ...info, waveformPeaks: retainWaveform ? existing.waveformPeaks : undefined, waveformVersion: retainWaveform ? existing.waveformVersion : undefined, fileStatus: "ready" as const };
-      this.update({ assets: this.state.assets.map((item) => item.id === id ? readyAsset : item) });
+      const retainWaveform =
+        kind === "audio" &&
+        existing?.size === file.size &&
+        existing.lastModified === file.lastModified &&
+        existing.waveformVersion === AUDIO_WAVEFORM_VERSION;
+      const readyAsset = {
+        ...asset,
+        ...info,
+        waveformPeaks: retainWaveform ? existing.waveformPeaks : undefined,
+        waveformVersion: retainWaveform ? existing.waveformVersion : undefined,
+        fileStatus: "ready" as const,
+      };
+      this.update({ assets: this.state.assets.map((item) => (item.id === id ? readyAsset : item)) });
       this.renderPreview(true);
       if (handle) {
         const { assets: _assets, clips: _clips, ...project } = this.currentProjectDocument();
-        await saveHandleProject(readyAsset, this.state.clips, project).catch(() => { /* Persistence failure must not invalidate a decoded asset. */ });
+        await saveHandleProject(readyAsset, this.state.clips, project).catch(() => {
+          /* Persistence failure must not invalidate a decoded asset. */
+        });
       }
-      this.toast(t("{name} を読み込みました{extension}", { name: file.name, extension: extension ? ` · ${extension.toUpperCase()}` : "" }));
+      this.toast(
+        t("{name} を読み込みました{extension}", {
+          name: file.name,
+          extension: extension ? ` · ${extension.toUpperCase()}` : "",
+        }),
+      );
       return id;
     } catch (error) {
       if (generation !== this.projectGeneration) return null;
-      this.update({ assets: this.state.assets.map((item) => item.id === id ? { ...item, fileStatus: "missing" } : item) });
-      this.toast(error instanceof Error ? `${file.name}: ${error.message}` : t("{name} を読み込めませんでした", { name: file.name }));
+      this.update({
+        assets: this.state.assets.map((item) => (item.id === id ? { ...item, fileStatus: "missing" } : item)),
+      });
+      this.toast(
+        error instanceof Error
+          ? `${file.name}: ${error.message}`
+          : t("{name} を読み込めませんでした", { name: file.name }),
+      );
       return null;
     }
   };
 
   clearExplorerFiles = () => this.explorerFiles.clear();
 
-  stageExplorerFile = (sourcePath: string, file?: File, handle?: FileSystemFileHandle, loadFile?: () => Promise<File>) => {
+  stageExplorerFile = (
+    sourcePath: string,
+    file?: File,
+    handle?: FileSystemFileHandle,
+    loadFile?: () => Promise<File>,
+  ) => {
     this.explorerFiles.set(sourcePath, { file, handle, loadFile });
   };
 
@@ -3082,9 +4385,10 @@ export class EditorController {
     if (assetId) {
       const asset = this.state.assets.find((item) => item.id === assetId);
       if (!asset || asset.kind !== "image") return undefined;
-      file = this.runtimeFiles.get(assetId)
-        ?? (asset.sourcePath ? await this.loadExplorerFile(asset.sourcePath) : undefined)
-        ?? await asset.handle?.getFile();
+      file =
+        this.runtimeFiles.get(assetId) ??
+        (asset.sourcePath ? await this.loadExplorerFile(asset.sourcePath) : undefined) ??
+        (await asset.handle?.getFile());
     } else if (sourcePath) {
       file = await this.loadExplorerFile(sourcePath);
     }
@@ -3119,7 +4423,8 @@ export class EditorController {
       const input = document.createElement("input");
       input.type = "file";
       input.accept = accept;
-      input.onchange = () => input.files?.[0] ? resolve(input.files[0]) : reject(new DOMException("No file", "AbortError"));
+      input.onchange = () =>
+        input.files?.[0] ? resolve(input.files[0]) : reject(new DOMException("No file", "AbortError"));
       input.click();
     });
   }
@@ -3152,7 +4457,9 @@ export class EditorController {
             source: "local",
             blob: async () => {
               const blob = await font.blob();
-              await saveLocalFontData(info.postscriptName, blob).catch(() => { /* Font use must not depend on persistent storage. */ });
+              await saveLocalFontData(info.postscriptName, blob).catch(() => {
+                /* Font use must not depend on persistent storage. */
+              });
               return blob;
             },
           },
@@ -3161,7 +4468,9 @@ export class EditorController {
       const available = [...unique.values()].slice(0, 500);
       available.forEach(({ info, entry }) => this.fontEntries.set(info.postscriptName, entry));
       const catalog = available.map(({ info }) => info);
-      await saveLocalFontCatalog(catalog).catch(() => { /* Fonts remain available for the current page session. */ });
+      await saveLocalFontCatalog(catalog).catch(() => {
+        /* Fonts remain available for the current page session. */
+      });
       this.update({ fonts: mergeFontCatalog(this.state.fonts, catalog, "local") });
       await this.registerTimelineFonts();
       this.toast(t("{count} 個のローカルフォントを利用できます", { count: unique.size }));
@@ -3175,15 +4484,17 @@ export class EditorController {
       const revision = this.fontCatalogRevision;
       const fonts = (await loadLocalFontCatalog()).slice(0, 500).map((font) => ({ ...font, source: "local" as const }));
       if (!fonts.length || revision !== this.fontCatalogRevision) return;
-      fonts.forEach((font) => this.fontEntries.set(font.postscriptName, {
-        ...font,
-        source: "local",
-        blob: async () => {
-          const blob = await loadLocalFontData(font.postscriptName);
-          if (!blob) throw new Error("Local font data is not cached");
-          return blob;
-        },
-      }));
+      fonts.forEach((font) =>
+        this.fontEntries.set(font.postscriptName, {
+          ...font,
+          source: "local",
+          blob: async () => {
+            const blob = await loadLocalFontData(font.postscriptName);
+            if (!blob) throw new Error("Local font data is not cached");
+            return blob;
+          },
+        }),
+      );
       this.updateRuntime({ fonts: mergeFontCatalog(this.state.fonts, fonts, "local") });
       await this.registerTimelineFonts();
     } catch {
@@ -3238,25 +4549,41 @@ export class EditorController {
   private async registerTimelineFonts() {
     const generation = this.projectGeneration;
     const clipSource = this.state.clips;
-    const fonts = new Map(this.state.clips
-      .filter((clip): clip is TimelineClip & { fontId: string } => Boolean(clip.fontId))
-      .map((clip) => clip.textMode === "2d"
-        ? [timelineFontId(clip)!, { fontId: clip.fontId, variations: clip.fontVariations }] as const
-        : [clip.fontId, { fontId: clip.fontId, variations: undefined }] as const));
+    const fonts = new Map(
+      this.state.clips
+        .filter((clip): clip is TimelineClip & { fontId: string } => Boolean(clip.fontId))
+        .map((clip) =>
+          clip.textMode === "2d"
+            ? ([timelineFontId(clip)!, { fontId: clip.fontId, variations: clip.fontVariations }] as const)
+            : ([clip.fontId, { fontId: clip.fontId, variations: undefined }] as const),
+        ),
+    );
     let registered = false;
-    await Promise.all([...fonts].map(async ([runtimeId, font]) => {
-      if (runtimeId === font.fontId ? this.registeredFonts.has(runtimeId) : this.registeredFontVariations.get(runtimeId) === fontVariationKey(font.variations)) return;
-      try {
-        await this.registerFontVariant(font.fontId, font.variations, runtimeId);
-        registered = true;
-      } catch {
-        // Catalog metadata can outlive lazily cached binary font data.
-      }
-    }));
+    await Promise.all(
+      [...fonts].map(async ([runtimeId, font]) => {
+        if (
+          runtimeId === font.fontId
+            ? this.registeredFonts.has(runtimeId)
+            : this.registeredFontVariations.get(runtimeId) === fontVariationKey(font.variations)
+        )
+          return;
+        try {
+          await this.registerFontVariant(font.fontId, font.variations, runtimeId);
+          registered = true;
+        } catch {
+          // Catalog metadata can outlive lazily cached binary font data.
+        }
+      }),
+    );
     if (generation !== this.projectGeneration || clipSource !== this.state.clips) return;
     const protectedIds = new Set([...fonts.keys(), ...[...fonts.values()].map((font) => font.fontId)]);
-    const released = [...this.registeredFonts, ...this.registeredFontVariations.keys()].filter((id) => !protectedIds.has(id));
-    for (const id of released) { this.registeredFonts.delete(id); this.registeredFontVariations.delete(id); }
+    const released = [...this.registeredFonts, ...this.registeredFontVariations.keys()].filter(
+      (id) => !protectedIds.has(id),
+    );
+    for (const id of released) {
+      this.registeredFonts.delete(id);
+      this.registeredFontVariations.delete(id);
+    }
     this.engine.releaseFonts(released);
     if (registered) this.renderPreview(true);
   }
@@ -3267,14 +4594,14 @@ export class EditorController {
 }
 
 function mergeFontCatalog(current: FontFaceInfo[], incoming: FontFaceInfo[], source: "local" | "google") {
-  const retained = current.filter((font) => source === "local" ? font.source === "google" : font.source !== "google");
+  const retained = current.filter((font) => (source === "local" ? font.source === "google" : font.source !== "google"));
   return combineFontCatalog(retained, incoming);
 }
 
 function combineFontCatalog(...catalogs: FontFaceInfo[][]) {
-  return [...new Map(catalogs.flat().map((font) => [font.postscriptName, font])).values()].sort((left, right) => (
-    left.family.localeCompare(right.family) || left.style.localeCompare(right.style)
-  ));
+  return [...new Map(catalogs.flat().map((font) => [font.postscriptName, font])).values()].sort(
+    (left, right) => left.family.localeCompare(right.family) || left.style.localeCompare(right.style),
+  );
 }
 
 function timelineFontId(clip: Pick<TimelineClip, "id" | "fontId" | "fontVariations">) {
@@ -3290,7 +4617,9 @@ function mediaColor(kind: MediaAsset["kind"]) {
 }
 
 function evaluateClipNumber(clip: TimelineClip, property: KeyframeProperty, timelineTime: number, fallback: number) {
-  const keys = (clip.keyframes ?? []).filter((keyframe) => keyframe.property === property).sort((a, b) => a.time - b.time);
+  const keys = (clip.keyframes ?? [])
+    .filter((keyframe) => keyframe.property === property)
+    .sort((a, b) => a.time - b.time);
   if (!keys.length) return fallback;
   const localTime = Math.max(0, Math.min(clip.duration, timelineTime - clip.start));
   const left = [...keys].reverse().find((keyframe) => keyframe.time <= localTime) ?? keys[0];
@@ -3319,8 +4648,14 @@ function evaluateCameraAtTime(scene: SceneSettings, time: number): CameraSetting
   const camera = scene.camera;
   return {
     ...camera,
-    position: camera.position.map((value, axis) => evaluateSceneNumber(keys, `camera.position.${axis}`, time, value)) as [number, number, number],
-    target: camera.target.map((value, axis) => evaluateSceneNumber(keys, `camera.target.${axis}`, time, value)) as [number, number, number],
+    position: camera.position.map((value, axis) =>
+      evaluateSceneNumber(keys, `camera.position.${axis}`, time, value),
+    ) as [number, number, number],
+    target: camera.target.map((value, axis) => evaluateSceneNumber(keys, `camera.target.${axis}`, time, value)) as [
+      number,
+      number,
+      number,
+    ],
     near: evaluateSceneNumber(keys, "camera.near", time, camera.near),
     far: evaluateSceneNumber(keys, "camera.far", time, camera.far),
     fov: evaluateSceneNumber(keys, "camera.fov", time, camera.fov),
@@ -3329,14 +4664,23 @@ function evaluateCameraAtTime(scene: SceneSettings, time: number): CameraSetting
   };
 }
 
-function transformCamera(camera: CameraSettings, operation: "orbit" | "pan" | "dolly", deltaX: number, deltaY: number, viewportHeight: number): CameraSettings {
+function transformCamera(
+  camera: CameraSettings,
+  operation: "orbit" | "pan" | "dolly",
+  deltaX: number,
+  deltaY: number,
+  viewportHeight: number,
+): CameraSettings {
   const position = [...camera.position] as [number, number, number];
   const target = [...camera.target] as [number, number, number];
   const offset = subtractVector(position, target);
   const distance = Math.max(0.01, vectorLength(offset));
   if (operation === "orbit") {
     const theta = Math.atan2(offset[0], offset[2]) - deltaX * 0.008;
-    const phi = Math.max(0.05, Math.min(Math.PI - 0.05, Math.acos(Math.max(-1, Math.min(1, offset[1] / distance))) - deltaY * 0.008));
+    const phi = Math.max(
+      0.05,
+      Math.min(Math.PI - 0.05, Math.acos(Math.max(-1, Math.min(1, offset[1] / distance))) - deltaY * 0.008),
+    );
     const radiusAtY = distance * Math.sin(phi);
     position[0] = target[0] + radiusAtY * Math.sin(theta);
     position[1] = target[1] + distance * Math.cos(phi);
@@ -3347,10 +4691,15 @@ function transformCamera(camera: CameraSettings, operation: "orbit" | "pan" | "d
     if (vectorLength(right) < 0.000001) right = [1, 0, 0];
     const up = normalizeVector(crossVector(right, forward));
     const height = Math.max(1, viewportHeight);
-    const worldUnitsPerPixel = camera.projection === "orthographic"
-      ? Math.max(0.001, camera.orthographicHeight) / (height * Math.max(0.001, camera.zoom))
-      : 2 * distance * Math.tan(Math.max(0.01, Math.min(Math.PI - 0.01, camera.fov * Math.PI / 180)) / 2) / (height * Math.max(0.001, camera.zoom));
-    const translation = addVector(scaleVector(right, -deltaX * worldUnitsPerPixel), scaleVector(up, deltaY * worldUnitsPerPixel));
+    const worldUnitsPerPixel =
+      camera.projection === "orthographic"
+        ? Math.max(0.001, camera.orthographicHeight) / (height * Math.max(0.001, camera.zoom))
+        : (2 * distance * Math.tan(Math.max(0.01, Math.min(Math.PI - 0.01, (camera.fov * Math.PI) / 180)) / 2)) /
+          (height * Math.max(0.001, camera.zoom));
+    const translation = addVector(
+      scaleVector(right, -deltaX * worldUnitsPerPixel),
+      scaleVector(up, deltaY * worldUnitsPerPixel),
+    );
     for (let axis = 0; axis < 3; axis++) {
       position[axis] += translation[axis];
       target[axis] += translation[axis];
@@ -3396,7 +4745,11 @@ function scaleVector(vector: Vector3, scale: number): Vector3 {
 }
 
 function crossVector(left: Vector3, right: Vector3): Vector3 {
-  return [left[1] * right[2] - left[2] * right[1], left[2] * right[0] - left[0] * right[2], left[0] * right[1] - left[1] * right[0]];
+  return [
+    left[1] * right[2] - left[2] * right[1],
+    left[2] * right[0] - left[0] * right[2],
+    left[0] * right[1] - left[1] * right[0],
+  ];
 }
 
 function vectorLength(vector: Vector3) {
@@ -3439,16 +4792,51 @@ function createEffect(kind: ClipEffectKind): ClipEffect {
     saturation: { name: t("彩度"), enabled: true, params: { amount: 100 } },
     gamma: { name: t("ガンマ"), enabled: true, params: { amount: 100 } },
     hue: { name: t("色相"), enabled: true, params: { angle: 0 } },
-    chromaKey: { name: t("クロマキー"), enabled: true, params: { red: 0, green: 100, blue: 0, threshold: 20, softness: 10 } },
+    chromaKey: {
+      name: t("クロマキー"),
+      enabled: true,
+      params: { red: 0, green: 100, blue: 0, threshold: 20, softness: 10 },
+    },
     vignette: { name: t("ビネット"), enabled: true, params: { amount: 35, size: 65 } },
     pixelate: { name: t("ピクセル化"), enabled: true, params: { size: 8 } },
     monochrome: { name: t("単色化"), enabled: true, params: { amount: 100, red: 100, green: 100, blue: 100 } },
     invert: { name: t("反転"), enabled: true, params: { amount: 100, alpha: 0 } },
-    colorKey: { name: t("カラーキー"), enabled: true, params: { red: 0, green: 100, blue: 0, threshold: 20, softness: 10 } },
+    colorKey: {
+      name: t("カラーキー"),
+      enabled: true,
+      params: { red: 0, green: 100, blue: 0, threshold: 20, softness: 10 },
+    },
     luminanceKey: { name: t("ルミナンスキー"), enabled: true, params: { threshold: 50, softness: 10, invert: 0 } },
-    colorRange: { name: t("特定色域変換"), enabled: true, params: { sourcered: 100, sourcegreen: 0, sourceblue: 0, targetred: 0, targetgreen: 0, targetblue: 100, tolerance: 20, softness: 10 } },
+    colorRange: {
+      name: t("特定色域変換"),
+      enabled: true,
+      params: {
+        sourcered: 100,
+        sourcegreen: 0,
+        sourceblue: 0,
+        targetred: 0,
+        targetgreen: 0,
+        targetblue: 100,
+        tolerance: 20,
+        softness: 10,
+      },
+    },
     colorShift: { name: t("色ずれ"), enabled: true, params: { amount: 4, angle: 0 } },
-    gradient: { name: t("グラデーション"), enabled: true, params: { startred: 0, startgreen: 0, startblue: 0, endred: 100, endgreen: 100, endblue: 100, amount: 100, angle: 0, offset: 0 } },
+    gradient: {
+      name: t("グラデーション"),
+      enabled: true,
+      params: {
+        startred: 0,
+        startgreen: 0,
+        startblue: 0,
+        endred: 100,
+        endgreen: 100,
+        endblue: 100,
+        amount: 100,
+        angle: 0,
+        offset: 0,
+      },
+    },
     noise: { name: t("ノイズ"), enabled: true, params: { amount: 15, scale: 120, seed: 0, monochrome: 1 } },
     edge: { name: t("エッジ抽出"), enabled: true, params: { amount: 100, radius: 1, monochrome: 1 } },
     sharpen: { name: t("シャープ"), enabled: true, params: { amount: 50, radius: 1 } },
@@ -3457,12 +4845,28 @@ function createEffect(kind: ClipEffectKind): ClipEffect {
     radialBlur: { name: t("放射ブラー"), enabled: true, params: { amount: 12, centerX: 50, centerY: 50 } },
     directionalBlur: { name: t("方向ブラー"), enabled: true, params: { radius: 8, angle: 0 } },
     lensBlur: { name: t("レンズブラー"), enabled: true, params: { radius: 6 } },
-    emission: { name: t("発光"), enabled: true, params: { amount: 100, radius: 3, threshold: 55, red: 100, green: 100, blue: 100 } },
-    glow: { name: t("グロー"), enabled: true, params: { amount: 100, radius: 8, threshold: 55, red: 100, green: 100, blue: 100 } },
+    emission: {
+      name: t("発光"),
+      enabled: true,
+      params: { amount: 100, radius: 3, threshold: 55, red: 100, green: 100, blue: 100 },
+    },
+    glow: {
+      name: t("グロー"),
+      enabled: true,
+      params: { amount: 100, radius: 8, threshold: 55, red: 100, green: 100, blue: 100 },
+    },
     outline: { name: t("縁取り"), enabled: true, params: { width: 2, opacity: 100, red: 0, green: 0, blue: 0 } },
-    shadow: { name: t("シャドー"), enabled: true, params: { distance: 8, angle: 45, blur: 3, opacity: 60, red: 0, green: 0, blue: 0 } },
+    shadow: {
+      name: t("シャドー"),
+      enabled: true,
+      params: { distance: 8, angle: 45, blur: 3, opacity: 60, red: 0, green: 0, blue: 0 },
+    },
     wipe: { name: t("ワイプ"), enabled: true, params: { progress: 50, angle: 0, softness: 2 } },
-    displacement: { name: t("ディスプレイスメントマップ"), enabled: true, params: { amount: 10, mapOffsetX: 0, mapOffsetY: 0 } },
+    displacement: {
+      name: t("ディスプレイスメントマップ"),
+      enabled: true,
+      params: { amount: 10, mapOffsetX: 0, mapOffsetY: 0 },
+    },
   };
   return { id: crypto.randomUUID(), kind, ...definitions[kind], params: { ...definitions[kind].params } };
 }
@@ -3470,11 +4874,12 @@ function createEffect(kind: ClipEffectKind): ClipEffect {
 function applySceneClipEffects(clip: TimelineClip) {
   let positionX = (clip.positionX ?? 0) / 100;
   let positionY = -(clip.positionY ?? 0) / 100;
-  let scaleX = (clip.scale ?? 100) / 100 * (clip.scaleX ?? 100) / 100;
-  let scaleY = (clip.scale ?? 100) / 100 * (clip.scaleY ?? 100) / 100;
+  let scaleX = (((clip.scale ?? 100) / 100) * (clip.scaleX ?? 100)) / 100;
+  let scaleY = (((clip.scale ?? 100) / 100) * (clip.scaleY ?? 100)) / 100;
   let rotation = -((clip.rotation ?? 0) * Math.PI) / 180;
   let opacity = (clip.opacity ?? 100) / 100;
-  const base = clip.kind === "title" ? clip.textColor ?? 0x202020 : clip.material?.color ?? clip.textColor ?? 0x3d73a0;
+  const base =
+    clip.kind === "title" ? (clip.textColor ?? 0x202020) : (clip.material?.color ?? clip.textColor ?? 0x3d73a0);
   let rgb = [((base >> 16) & 255) / 255, ((base >> 8) & 255) / 255, (base & 255) / 255];
   for (const effect of clip.effects ?? []) {
     if (!effect.enabled) continue;
@@ -3484,29 +4889,48 @@ function applySceneClipEffects(clip: TimelineClip) {
       positionX += (Math.cos(rotation) * x - Math.sin(rotation) * y) * scaleX;
       positionY += (Math.sin(rotation) * x + Math.cos(rotation) * y) * scaleY;
       const scale = (effect.params.scale ?? 100) / 100;
-      scaleX *= scale; scaleY *= scale;
+      scaleX *= scale;
+      scaleY *= scale;
       rotation -= ((effect.params.rotation ?? 0) * Math.PI) / 180;
-    } else if (effect.kind === "brightness") rgb = rgb.map((value) => value * Math.max(0, 1 + (effect.params.amount ?? 0) / 100));
-    else if (effect.kind === "tint") rgb = rgb.map((value, index) => value * ([effect.params.red, effect.params.green, effect.params.blue][index] ?? 100) / 100);
-    else if (effect.kind === "contrast") rgb = rgb.map((value) => (value - 0.5) * Math.max(0, 1 + (effect.params.amount ?? 0) / 100) + 0.5);
+    } else if (effect.kind === "brightness")
+      rgb = rgb.map((value) => value * Math.max(0, 1 + (effect.params.amount ?? 0) / 100));
+    else if (effect.kind === "tint")
+      rgb = rgb.map(
+        (value, index) => (value * ([effect.params.red, effect.params.green, effect.params.blue][index] ?? 100)) / 100,
+      );
+    else if (effect.kind === "contrast")
+      rgb = rgb.map((value) => (value - 0.5) * Math.max(0, 1 + (effect.params.amount ?? 0) / 100) + 0.5);
     else if (effect.kind === "saturation") {
       const luma = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
       const amount = Math.max(0, (effect.params.amount ?? 100) / 100);
       rgb = rgb.map((value) => luma + (value - luma) * amount);
-    } else if (effect.kind === "gamma") rgb = rgb.map((value) => Math.max(0, value) ** (1 / Math.max(0.01, (effect.params.amount ?? 100) / 100)));
+    } else if (effect.kind === "gamma")
+      rgb = rgb.map((value) => Math.max(0, value) ** (1 / Math.max(0.01, (effect.params.amount ?? 100) / 100)));
     else if (effect.kind === "opacity") opacity *= (effect.params.amount ?? 100) / 100;
   }
   const color = rgb.reduce((value, channel) => (value << 8) | Math.round(Math.max(0, Math.min(1, channel)) * 255), 0);
-  return { positionX, positionY, scaleX: Math.max(0.001, scaleX), scaleY: Math.max(0.001, scaleY), rotation, opacity: Math.max(0, Math.min(1, opacity)), color };
+  return {
+    positionX,
+    positionY,
+    scaleX: Math.max(0.001, scaleX),
+    scaleY: Math.max(0.001, scaleY),
+    rotation,
+    opacity: Math.max(0, Math.min(1, opacity)),
+    color,
+  };
 }
 
 async function queryReadPermission(handle: FileSystemFileHandle) {
-  const permissionHandle = handle as FileSystemFileHandle & { queryPermission?: (options: { mode: "read" }) => Promise<PermissionState> };
+  const permissionHandle = handle as FileSystemFileHandle & {
+    queryPermission?: (options: { mode: "read" }) => Promise<PermissionState>;
+  };
   return permissionHandle.queryPermission ? permissionHandle.queryPermission({ mode: "read" }) : "prompt";
 }
 
 async function requestReadPermission(handle: FileSystemFileHandle) {
-  const permissionHandle = handle as FileSystemFileHandle & { requestPermission?: (options: { mode: "read" }) => Promise<PermissionState> };
+  const permissionHandle = handle as FileSystemFileHandle & {
+    requestPermission?: (options: { mode: "read" }) => Promise<PermissionState>;
+  };
   return permissionHandle.requestPermission ? permissionHandle.requestPermission({ mode: "read" }) : "prompt";
 }
 
@@ -3524,7 +4948,9 @@ function isCmafMediaSegmentName(name: string) {
 }
 
 async function queryDirectoryReadPermission(handle: FileSystemDirectoryHandle) {
-  const permissionHandle = handle as FileSystemDirectoryHandle & { queryPermission?: (options: { mode: "read" }) => Promise<PermissionState> };
+  const permissionHandle = handle as FileSystemDirectoryHandle & {
+    queryPermission?: (options: { mode: "read" }) => Promise<PermissionState>;
+  };
   return permissionHandle.queryPermission ? permissionHandle.queryPermission({ mode: "read" }) : "prompt";
 }
 
@@ -3533,7 +4959,11 @@ async function runWithConcurrency<T>(items: readonly T[], concurrency: number, t
   const workers = Array.from({ length: Math.min(Math.max(1, concurrency), items.length) }, async () => {
     while (nextIndex < items.length) {
       const item = items[nextIndex++];
-      try { await task(item); } catch { /* Each restore updates its own availability state. */ }
+      try {
+        await task(item);
+      } catch {
+        /* Each restore updates its own availability state. */
+      }
     }
   });
   await Promise.all(workers);

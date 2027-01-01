@@ -13,7 +13,17 @@ export const CLIP_ACTION_LABELS: Record<ClipPropertyActionKind, string> = {
   speed: "速度",
 };
 
-const DEFAULT_ORDER: ClipPropertyActionKind[] = ["transform", "sceneGraph", "keyframes", "crop", "colorGrading", "effects", "masks", "audio", "speed"];
+const DEFAULT_ORDER: ClipPropertyActionKind[] = [
+  "transform",
+  "sceneGraph",
+  "keyframes",
+  "crop",
+  "colorGrading",
+  "effects",
+  "masks",
+  "audio",
+  "speed",
+];
 
 export const DEFAULT_COLOR_GRADING: Readonly<ColorGradingSpec> = {
   enabled: true,
@@ -54,7 +64,10 @@ export function applicableClipActionKinds(clip: TimelineClip): ClipPropertyActio
     if (kind === "colorGrading") return clip.kind === "video";
     if (kind === "crop" || kind === "audio" || kind === "speed") return clip.kind !== "title" && clip.kind !== "object";
     if (kind === "effects") return clip.kind !== "audio" && !clip.particleSystem;
-    return kind === "masks" && (clip.kind === "video" || clip.kind === "title" || (clip.kind === "object" && Boolean(clip.geometry)));
+    return (
+      kind === "masks" &&
+      (clip.kind === "video" || clip.kind === "title" || (clip.kind === "object" && Boolean(clip.geometry)))
+    );
   });
 }
 
@@ -73,14 +86,34 @@ export function resolveClipPropertyActions(clip: TimelineClip): ClipPropertyActi
 
 export function resetPatchForClipAction(kind: ClipPropertyActionKind): Partial<TimelineClip> {
   switch (kind) {
-    case "transform": return { positionX: 0, positionY: 0, positionZ: 0, scale: 100, scaleX: 100, scaleY: 100, rotation: 0, rotationX: 0, rotationY: 0, opacity: 100 };
-    case "sceneGraph": return { parentId: undefined, visible: true, layer: 0 };
-    case "keyframes": return { keyframes: [] };
-    case "crop": return { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 };
-    case "colorGrading": return { colorGrading: undefined };
-    case "effects": return { effects: [] };
-    case "masks": return { masks: [] };
-    case "audio": return { volume: 0, pan: 0, audioProcessing: undefined };
-    case "speed": return { speed: 100, ripple: true };
+    case "transform":
+      return {
+        positionX: 0,
+        positionY: 0,
+        positionZ: 0,
+        scale: 100,
+        scaleX: 100,
+        scaleY: 100,
+        rotation: 0,
+        rotationX: 0,
+        rotationY: 0,
+        opacity: 100,
+      };
+    case "sceneGraph":
+      return { parentId: undefined, visible: true, layer: 0 };
+    case "keyframes":
+      return { keyframes: [] };
+    case "crop":
+      return { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 };
+    case "colorGrading":
+      return { colorGrading: undefined };
+    case "effects":
+      return { effects: [] };
+    case "masks":
+      return { masks: [] };
+    case "audio":
+      return { volume: 0, pan: 0, audioProcessing: undefined };
+    case "speed":
+      return { speed: 100, ripple: true };
   }
 }

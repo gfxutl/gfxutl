@@ -1,4 +1,14 @@
-import { canEncodeAudio, canEncodeVideo, MediaStreamAudioTrackSource, MediaStreamVideoTrackSource, Mp4OutputFormat, Output, Quality, type Target, WebMOutputFormat } from "mediabunny";
+import {
+  canEncodeAudio,
+  canEncodeVideo,
+  MediaStreamAudioTrackSource,
+  MediaStreamVideoTrackSource,
+  Mp4OutputFormat,
+  Output,
+  Quality,
+  type Target,
+  WebMOutputFormat,
+} from "mediabunny";
 import { recordingAudioCodec, recordingSettingsError, type RecordingSettings } from "./recording-settings";
 
 export type RecordingDestination = {
@@ -36,7 +46,9 @@ export async function startRecordingSession(
   let output: Output | null = null;
   let closing = false;
   const checkCanceled = () => signal?.throwIfAborted();
-  const ended = () => { if (!closing) onEnded(); };
+  const ended = () => {
+    if (!closing) onEnded();
+  };
   const release = async () => {
     for (const track of endedTracks) track.removeEventListener("ended", ended);
     streams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
@@ -58,26 +70,52 @@ export async function startRecordingSession(
       streams.push(displayStream);
       checkCanceled();
       if (!displayStream.getVideoTracks().length) throw new Error("画面の映像トラックを取得できませんでした");
-      if (settings.systemAudio && !displayStream.getAudioTracks().length) throw new Error("共有元の音声が取得できません。共有画面で音声の共有を有効にしてください");
+      if (settings.systemAudio && !displayStream.getAudioTracks().length)
+        throw new Error("共有元の音声が取得できません。共有画面で音声の共有を有効にしてください");
     }
     if (settings.microphone) {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("このブラウザーでは録音を利用できません");
-      microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: {
-        ...(settings.microphoneId ? { deviceId: { exact: settings.microphoneId } } : {}),
-        echoCancellation: { exact: settings.echoCancellation },
-        noiseSuppression: { exact: settings.noiseSuppression },
-        autoGainControl: { exact: settings.autoGainControl },
-        sampleRate: { ideal: settings.sampleRate }, channelCount: { ideal: settings.channels },
-      } });
+      microphoneStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          ...(settings.microphoneId ? { deviceId: { exact: settings.microphoneId } } : {}),
+          echoCancellation: { exact: settings.echoCancellation },
+          noiseSuppression: { exact: settings.noiseSuppression },
+          autoGainControl: { exact: settings.autoGainControl },
+          sampleRate: { ideal: settings.sampleRate },
+          channelCount: { ideal: settings.channels },
+        },
+      });
       streams.push(microphoneStream);
       checkCanceled();
       if (!microphoneStream.getAudioTracks().length) throw new Error("マイクの音声トラックを取得できませんでした");
     }
-    const videoQuality = settings.screen ? new Quality({ bitrate: settings.videoBitrate, bitrateMode: settings.videoBitrateMode }) : undefined;
-    const audioQuality = settings.microphone || settings.systemAudio ? new Quality({ bitrate: settings.audioBitrate, bitrateMode: settings.audioBitrateMode }) : undefined;
+    const videoQuality = settings.screen
+      ? new Quality({ bitrate: settings.videoBitrate, bitrateMode: settings.videoBitrateMode })
+      : undefined;
+    const audioQuality =
+      settings.microphone || settings.systemAudio
+        ? new Quality({ bitrate: settings.audioBitrate, bitrateMode: settings.audioBitrateMode })
+        : undefined;
     const audioCodec = recordingAudioCodec(settings);
-    if (settings.screen && !await canEncodeVideo(settings.videoCodec, { width: settings.width, height: settings.height, frameRate: settings.fps, quality: videoQuality })) throw new Error("指定した映像コーデックと設定では収録できません");
-    if ((settings.microphone || settings.systemAudio) && !await canEncodeAudio(audioCodec, { numberOfChannels: settings.channels, sampleRate: settings.sampleRate, quality: audioQuality })) throw new Error("指定した音声設定では収録できません");
+    if (
+      settings.screen &&
+      !(await canEncodeVideo(settings.videoCodec, {
+        width: settings.width,
+        height: settings.height,
+        frameRate: settings.fps,
+        quality: videoQuality,
+      }))
+    )
+      throw new Error("指定した映像コーデックと設定では収録できません");
+    if (
+      (settings.microphone || settings.systemAudio) &&
+      !(await canEncodeAudio(audioCodec, {
+        numberOfChannels: settings.channels,
+        sampleRate: settings.sampleRate,
+        quality: audioQuality,
+      }))
+    )
+      throw new Error("指定した音声設定では収録できません");
     checkCanceled();
 
     let analyser: AnalyserNode | null = null;
@@ -122,33 +160,52 @@ export async function startRecordingSession(
     output = new Output({ format, target: destination.target });
     checkCanceled();
     if (displayStream) {
-      const source = new MediaStreamVideoTrackSource(displayStream.getVideoTracks()[0], {
-        codec: settings.videoCodec, quality: videoQuality!, keyFrameInterval: settings.keyFrameInterval,
-        sizeChangeBehavior: "contain",
-        transform: { width: settings.width, height: settings.height, fit: "contain", frameRate: settings.fps },
-      }, { frameRate: settings.fps, timestampBase: "synced-zero" });
+      const source = new MediaStreamVideoTrackSource(
+        displayStream.getVideoTracks()[0],
+        {
+          codec: settings.videoCodec,
+          quality: videoQuality!,
+          keyFrameInterval: settings.keyFrameInterval,
+          sizeChangeBehavior: "contain",
+          transform: { width: settings.width, height: settings.height, fit: "contain", frameRate: settings.fps },
+        },
+        { frameRate: settings.fps, timestampBase: "synced-zero" },
+      );
       sources.push(source);
       output.addVideoTrack(source, { frameRate: settings.fps });
     }
     if (audioTrack) {
-      const source = new MediaStreamAudioTrackSource(audioTrack, {
-        codec: audioCodec, quality: audioQuality,
-        transform: { sampleRate: settings.sampleRate, numberOfChannels: settings.channels },
-      }, { timestampBase: "synced-zero" });
+      const source = new MediaStreamAudioTrackSource(
+        audioTrack,
+        {
+          codec: audioCodec,
+          quality: audioQuality,
+          transform: { sampleRate: settings.sampleRate, numberOfChannels: settings.channels },
+        },
+        { timestampBase: "synced-zero" },
+      );
       sources.push(source);
       output.addAudioTrack(source);
     }
-    for (const source of sources) void source.errorPromise.catch((error) => { if (!closing) onError(error); });
+    for (const source of sources)
+      void source.errorPromise.catch((error) => {
+        if (!closing) onError(error);
+      });
     await output.start();
     checkCanceled();
     if (inputTracks.some((track) => track.readyState === "ended")) throw new Error("収録元への接続が終了しました");
-    for (const track of inputTracks) { track.addEventListener("ended", ended); endedTracks.push(track); }
+    for (const track of inputTracks) {
+      track.addEventListener("ended", ended);
+      endedTracks.push(track);
+    }
     const activeOutput = output;
     const activeDestination = destination;
     let completion: Promise<{ name: string; file?: File }> | null = null;
     const levels = new Float32Array(analyser?.fftSize ?? 0);
     return {
-      displayStream, capture: displayStream?.getVideoTracks()[0].getSettings() ?? null, startedAt: performance.now(),
+      displayStream,
+      capture: displayStream?.getVideoTracks()[0].getSettings() ?? null,
+      startedAt: performance.now(),
       level() {
         if (!analyser || closing) return 0;
         analyser.getFloatTimeDomainData(levels);
@@ -165,18 +222,27 @@ export async function startRecordingSession(
             if (activeOutput.state === "started") await activeOutput.cancel();
             await activeDestination.discard();
             throw error;
-          } finally { await release(); }
+          } finally {
+            await release();
+          }
           const file = await activeDestination.complete();
           return { name: activeDestination.name, ...(file ? { file } : {}) };
         })();
         return completion;
       },
       async abort() {
-        if (completion) { await completion.catch(() => undefined); return; }
+        if (completion) {
+          await completion.catch(() => undefined);
+          return;
+        }
         closing = true;
         completion = (async () => {
-          try { await activeOutput.cancel(); }
-          finally { await release(); await activeDestination.discard(); }
+          try {
+            await activeOutput.cancel();
+          } finally {
+            await release();
+            await activeDestination.discard();
+          }
           return { name: "" };
         })();
         await completion;
@@ -184,8 +250,12 @@ export async function startRecordingSession(
     };
   } catch (error) {
     closing = true;
-    try { await output?.cancel(); }
-    finally { await release(); await destination?.discard(); }
+    try {
+      await output?.cancel();
+    } finally {
+      await release();
+      await destination?.discard();
+    }
     throw error;
   }
 }

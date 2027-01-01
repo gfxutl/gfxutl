@@ -17,15 +17,27 @@ export class ThreeTextCaret {
 
   sync(root?: THREE.Object3D, offset = 0, visible = false) {
     this.line.visible = false;
-    if (!root) { this.line.removeFromParent(); return; }
+    if (!root) {
+      this.line.removeFromParent();
+      return;
+    }
     let text: THREE.Mesh | undefined;
-    root.traverseVisible((object) => { if (!text && object.userData.gfxTextMode === "2d") text = object as THREE.Mesh; });
-    if (!text) { this.line.removeFromParent(); return; }
-    const layout = text.geometry.userData.gfxCanvasText as { caretPositions?: TextCaretPosition[]; caretHeight?: number; caretColor?: number } | undefined;
+    root.traverseVisible((object) => {
+      if (!text && object.userData.gfxTextMode === "2d") text = object as THREE.Mesh;
+    });
+    if (!text) {
+      this.line.removeFromParent();
+      return;
+    }
+    const layout = text.geometry.userData.gfxCanvasText as
+      { caretPositions?: TextCaretPosition[]; caretHeight?: number; caretColor?: number } | undefined;
     const positions = layout?.caretPositions;
     if (!positions?.length) return;
     let caret = positions[0];
-    for (const position of positions) { if (position.offset > offset) break; caret = position; }
+    for (const position of positions) {
+      if (position.offset > offset) break;
+      caret = position;
+    }
     const halfHeight = (layout?.caretHeight ?? 1.2) / 2;
     const points = this.line.geometry.getAttribute("position") as THREE.BufferAttribute;
     points.setXYZ(0, caret.x, caret.y - halfHeight, 0.001);
@@ -42,8 +54,10 @@ export class ThreeTextCaret {
     if (!this.line.parent) return undefined;
     this.line.updateWorldMatrix(true, false);
     camera.updateWorldMatrix(true, false);
-    const point = new THREE.Vector3().fromBufferAttribute(this.line.geometry.getAttribute("position"), 0)
-      .applyMatrix4(this.line.matrixWorld).project(camera);
+    const point = new THREE.Vector3()
+      .fromBufferAttribute(this.line.geometry.getAttribute("position"), 0)
+      .applyMatrix4(this.line.matrixWorld)
+      .project(camera);
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || point.z < -1 || point.z > 1) return undefined;
     return { x: (point.x + 1) / 2, y: (1 - point.y) / 2 };
   }

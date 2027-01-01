@@ -2,7 +2,14 @@ import * as THREE from "three/webgpu";
 import { TRANSFORM_HANDLES_LAYER } from "./editor-layers";
 
 const HANDLE_POINTS = [
-  [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0],
+  [-1, 1],
+  [0, 1],
+  [1, 1],
+  [1, 0],
+  [1, -1],
+  [0, -1],
+  [-1, -1],
+  [-1, 0],
 ] as const;
 const HANDLE_POSITIONS = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
 const HANDLE_SIZE_PX = 10;
@@ -40,11 +47,39 @@ export class ThreeTransformHandles {
   private boundsVersion = "";
 
   constructor(scene: THREE.Scene) {
-    const lineMaterial = new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, depthWrite: false, toneMapped: false });
-    const shadowLineMaterial = new THREE.LineBasicMaterial({ color: 0x000000, depthTest: false, depthWrite: false, toneMapped: false });
-    const handleMaterial = new THREE.MeshBasicMaterial({ color: 0xf5f5f3, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-    const shadowHandleMaterial = new THREE.MeshBasicMaterial({ color: 0x000000, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-    const hitAreaMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    const lineMaterial = new THREE.LineBasicMaterial({
+      color: 0xffffff,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const shadowLineMaterial = new THREE.LineBasicMaterial({
+      color: 0x000000,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const handleMaterial = new THREE.MeshBasicMaterial({
+      color: 0xf5f5f3,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+    });
+    const shadowHandleMaterial = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+    });
+    const hitAreaMaterial = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
     hitAreaMaterial.colorWrite = false;
     const outlineGeometry = new THREE.BufferGeometry();
     const stemGeometry = new THREE.BufferGeometry();
@@ -142,34 +177,73 @@ export class ThreeTransformHandles {
     const scaleZ = Math.max(0.000001, Math.abs(this.worldScale.z));
     this.worldCenter.set(centerX, centerY, max.z).applyMatrix4(root.matrixWorld);
     const worldUnitsPerPixel = projectedWorldUnitsPerPixel(camera, this.worldCenter, viewportHeight);
-    const handleScaleX = HANDLE_SIZE_PX * worldUnitsPerPixel / scaleX;
-    const handleScaleY = HANDLE_SIZE_PX * worldUnitsPerPixel / scaleY;
-    const handleHitScaleX = HANDLE_HIT_SIZE_PX * worldUnitsPerPixel / scaleX;
-    const handleHitScaleY = HANDLE_HIT_SIZE_PX * worldUnitsPerPixel / scaleY;
-    const boundsHitPaddingX = BOUNDS_HIT_PADDING_PX * worldUnitsPerPixel / scaleX;
-    const boundsHitPaddingY = BOUNDS_HIT_PADDING_PX * worldUnitsPerPixel / scaleY;
-    const shadowScaleX = (HANDLE_SIZE_PX + SHADOW_SPREAD_PX * 2) * worldUnitsPerPixel / scaleX;
-    const shadowScaleY = (HANDLE_SIZE_PX + SHADOW_SPREAD_PX * 2) * worldUnitsPerPixel / scaleY;
-    const shadowOffsetX = SHADOW_OFFSET_PX * worldUnitsPerPixel / scaleX;
-    const shadowOffsetY = -SHADOW_OFFSET_PX * worldUnitsPerPixel / scaleY;
-    const rotationOffset = ROTATION_OFFSET_PX * worldUnitsPerPixel / scaleY;
-    const z = max.z + worldUnitsPerPixel * 0.5 / scaleZ;
+    const handleScaleX = (HANDLE_SIZE_PX * worldUnitsPerPixel) / scaleX;
+    const handleScaleY = (HANDLE_SIZE_PX * worldUnitsPerPixel) / scaleY;
+    const handleHitScaleX = (HANDLE_HIT_SIZE_PX * worldUnitsPerPixel) / scaleX;
+    const handleHitScaleY = (HANDLE_HIT_SIZE_PX * worldUnitsPerPixel) / scaleY;
+    const boundsHitPaddingX = (BOUNDS_HIT_PADDING_PX * worldUnitsPerPixel) / scaleX;
+    const boundsHitPaddingY = (BOUNDS_HIT_PADDING_PX * worldUnitsPerPixel) / scaleY;
+    const shadowScaleX = ((HANDLE_SIZE_PX + SHADOW_SPREAD_PX * 2) * worldUnitsPerPixel) / scaleX;
+    const shadowScaleY = ((HANDLE_SIZE_PX + SHADOW_SPREAD_PX * 2) * worldUnitsPerPixel) / scaleY;
+    const shadowOffsetX = (SHADOW_OFFSET_PX * worldUnitsPerPixel) / scaleX;
+    const shadowOffsetY = (-SHADOW_OFFSET_PX * worldUnitsPerPixel) / scaleY;
+    const rotationOffset = (ROTATION_OFFSET_PX * worldUnitsPerPixel) / scaleY;
+    const z = max.z + (worldUnitsPerPixel * 0.5) / scaleZ;
 
-    const geometrySignature = [min.x, min.y, min.z, max.x, max.y, max.z, handleScaleX, handleScaleY, handleHitScaleX, handleHitScaleY, boundsHitPaddingX, boundsHitPaddingY, shadowScaleX, shadowScaleY, shadowOffsetX, shadowOffsetY, rotationOffset, z].join(":");
+    const geometrySignature = [
+      min.x,
+      min.y,
+      min.z,
+      max.x,
+      max.y,
+      max.z,
+      handleScaleX,
+      handleScaleY,
+      handleHitScaleX,
+      handleHitScaleY,
+      boundsHitPaddingX,
+      boundsHitPaddingY,
+      shadowScaleX,
+      shadowScaleY,
+      shadowOffsetX,
+      shadowOffsetY,
+      rotationOffset,
+      z,
+    ].join(":");
     if (geometrySignature !== this.geometrySignature) {
       this.geometrySignature = geometrySignature;
       setLineSegments(this.outline.geometry, [
-        min.x, min.y, z, max.x, min.y, z,
-        max.x, min.y, z, max.x, max.y, z,
-        max.x, max.y, z, min.x, max.y, z,
-        min.x, max.y, z, min.x, min.y, z,
+        min.x,
+        min.y,
+        z,
+        max.x,
+        min.y,
+        z,
+        max.x,
+        min.y,
+        z,
+        max.x,
+        max.y,
+        z,
+        max.x,
+        max.y,
+        z,
+        min.x,
+        max.y,
+        z,
+        min.x,
+        max.y,
+        z,
+        min.x,
+        min.y,
+        z,
       ]);
       setLineSegments(this.stem.geometry, [centerX, max.y, z, centerX, max.y + rotationOffset, z]);
       this.outlineShadow.position.set(shadowOffsetX, shadowOffsetY, 0);
       this.stemShadow.position.set(shadowOffsetX, shadowOffsetY, 0);
       for (let index = 0; index < this.handles.length; index++) {
         const [x, y] = HANDLE_POINTS[index];
-        this.handles[index].position.set(centerX + x * width / 2, centerY + y * height / 2, z);
+        this.handles[index].position.set(centerX + (x * width) / 2, centerY + (y * height) / 2, z);
         this.handles[index].scale.set(handleScaleX, handleScaleY, 1);
         this.handleHitAreas[index].position.copy(this.handles[index].position);
         this.handleHitAreas[index].scale.set(handleHitScaleX, handleHitScaleY, 1);
@@ -188,7 +262,9 @@ export class ThreeTransformHandles {
     this.group.visible = true;
   }
 
-  get pickRoot() { return this.group; }
+  get pickRoot() {
+    return this.group;
+  }
 
   private computeLocalBounds(root: THREE.Object3D) {
     root.updateWorldMatrix(true, true);
@@ -201,10 +277,12 @@ export class ThreeTransformHandles {
       if (!geometry.boundingBox) geometry.computeBoundingBox();
       const box = geometry.boundingBox;
       if (!box || box.isEmpty()) return;
-      for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
-        this.point.set(x, y, z).applyMatrix4(object.matrixWorld).applyMatrix4(this.inverseRootMatrix);
-        this.bounds.expandByPoint(this.point);
-      }
+      for (const x of [box.min.x, box.max.x])
+        for (const y of [box.min.y, box.max.y])
+          for (const z of [box.min.z, box.max.z]) {
+            this.point.set(x, y, z).applyMatrix4(object.matrixWorld).applyMatrix4(this.inverseRootMatrix);
+            this.bounds.expandByPoint(this.point);
+          }
     });
     return !this.bounds.isEmpty();
   }
@@ -219,7 +297,15 @@ export class ThreeTransformHandles {
     (this.stemShadow.material as THREE.Material).dispose();
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
-    for (const handle of [...this.handleShadows, ...this.handles, ...this.handleHitAreas, this.boundsHitArea, this.rotationHandleShadow, this.rotationHandle, this.rotationHitArea]) {
+    for (const handle of [
+      ...this.handleShadows,
+      ...this.handles,
+      ...this.handleHitAreas,
+      this.boundsHitArea,
+      this.rotationHandleShadow,
+      this.rotationHandle,
+      this.rotationHitArea,
+    ]) {
       geometries.add(handle.geometry);
       materials.add(handle.material as THREE.Material);
     }
@@ -230,7 +316,8 @@ export class ThreeTransformHandles {
 
 export function projectedWorldUnitsPerPixel(camera: THREE.Camera, worldPoint: THREE.Vector3, viewportHeight: number) {
   const pixels = Math.max(1, viewportHeight);
-  if (camera instanceof THREE.OrthographicCamera) return Math.abs(camera.top - camera.bottom) / Math.max(0.000001, camera.zoom) / pixels;
+  if (camera instanceof THREE.OrthographicCamera)
+    return Math.abs(camera.top - camera.bottom) / Math.max(0.000001, camera.zoom) / pixels;
   if (camera instanceof THREE.PerspectiveCamera) {
     camera.updateWorldMatrix(true, false);
     const depth = Math.max(camera.near, Math.abs(worldPoint.clone().applyMatrix4(camera.matrixWorldInverse).z));

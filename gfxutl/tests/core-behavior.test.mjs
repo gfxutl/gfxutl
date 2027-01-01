@@ -10,7 +10,10 @@ async function importTypeScript(path) {
   for (const match of [...outputText.matchAll(/from "(\.[^"]+)"/g)]) {
     const dependency = new URL(`${match[1]}.ts`, new URL(path, import.meta.url));
     const compiled = stripTypeScriptTypes(await readFile(dependency, "utf8"), { mode: "transform" });
-    outputText = outputText.replace(match[0], `from "data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}"`);
+    outputText = outputText.replace(
+      match[0],
+      `from "data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}"`,
+    );
   }
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
 }
@@ -29,8 +32,12 @@ test("playback video decoding keeps a sequential iterator and restarts after see
   const decoderStarts = [];
   let decoderCount = 0;
   class Sample {
-    constructor(timestamp) { this.timestamp = timestamp; }
-    clone() { return new Sample(this.timestamp); }
+    constructor(timestamp) {
+      this.timestamp = timestamp;
+    }
+    clone() {
+      return new Sample(this.timestamp);
+    }
     close() {}
   }
   const timestamps = [0, 1 / 30, 2 / 30, 3 / 30];
@@ -66,14 +73,20 @@ test("inspector pointer navigation captures drags and wheel dolly stays bounded"
   assert.match(preview, /stage\.setPointerCapture\(pointerId\)/);
   assert.match(preview, /inspectorNavigationActiveRef\.current/);
   assert.match(preview, /moveInspectorCamera\("dolly", 0, delta\)/);
-  assert.match(preview, /const beginInspectorNavigation[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/);
+  assert.match(
+    preview,
+    /const beginInspectorNavigation[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/,
+  );
   assert.match(preview, /const zoomInspectorCamera[\s\S]*?if \(!inspectorView \|\| poppedOut\) return;/);
   assert.match(preview, /state\.playing && !inspectorView/);
-  assert.match(preview, /const beginCameraHandleDrag[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/);
+  assert.match(
+    preview,
+    /const beginCameraHandleDrag[\s\S]*?if \(!inspectorView \|\| poppedOut \|\| event\.button !== 0\) return;/,
+  );
 
   const worker = await readFile(new URL("../core/engine/media.worker.ts", import.meta.url), "utf8");
-  assert.match(worker, /previewView === "inspector", cameraHandlesVisible/);
-  assert.doesNotMatch(worker, /previewView === "inspector" && !playbackActive, cameraHandlesVisible/);
+  assert.match(worker, /previewView === "inspector",\s*cameraHandlesVisible/);
+  assert.doesNotMatch(worker, /previewView === "inspector" && !playbackActive,\s*cameraHandlesVisible/);
 });
 
 test("sequenceEnd preserves an explicit duration and expands for content", async () => {
@@ -81,18 +94,23 @@ test("sequenceEnd preserves an explicit duration and expands for content", async
   assert.equal(sequenceEnd([], 30, 12), 12);
   assert.equal(sequenceEnd([{ start: 2, duration: 3 }], 30, 12), 12);
   assert.equal(sequenceEnd([{ start: 10, duration: 5 }], 30, 12), 15);
-  assert.deepEqual(
-    alignExportRangeToSequence({ fps: 30, startTime: 4, endTime: 12, format: "mp4" }, 18),
-    { fps: 30, startTime: 4, endTime: 18, format: "mp4" },
-  );
-  assert.deepEqual(
-    alignExportRangeToSequence({ fps: 30, startTime: 20, endTime: 24 }, 10),
-    { fps: 30, startTime: 10 - 1 / 30, endTime: 10 },
-  );
+  assert.deepEqual(alignExportRangeToSequence({ fps: 30, startTime: 4, endTime: 12, format: "mp4" }, 18), {
+    fps: 30,
+    startTime: 4,
+    endTime: 18,
+    format: "mp4",
+  });
+  assert.deepEqual(alignExportRangeToSequence({ fps: 30, startTime: 20, endTime: 24 }, 10), {
+    fps: 30,
+    startTime: 10 - 1 / 30,
+    endTime: 10,
+  });
 });
 
 test("timeline object double-click times clamp and snap to frame boundaries", async () => {
-  const { createEmptyTimelineKeyframe, resolveTimelineKeyframeTime } = await importTypeScript("../core/interface/timeline-keyframe.ts");
+  const { createEmptyTimelineKeyframe, resolveTimelineKeyframeTime } = await importTypeScript(
+    "../core/interface/timeline-keyframe.ts",
+  );
   assert.equal(resolveTimelineKeyframeTime(1.26, 5, 10, true), 1.3);
   assert.equal(resolveTimelineKeyframeTime(1.26, 5, 10, false), 1.26);
   assert.equal(resolveTimelineKeyframeTime(-1, 5, 30, true), 0);
@@ -107,7 +125,16 @@ test("timeline object double-click times clamp and snap to frame boundaries", as
 });
 
 test("all timeline bars share one height while groups retain their membership range", async () => {
-  const { TIMELINE_CLIP_HEIGHT, timelineClipHeight, timelineGroupHeight, timelineRect, assignTimelineGroups, hasGroupBoundaryCrossing, placeTimelineClip, expandGroupToValidBoundary } = await importTypeScript("../core/interface/timeline-groups.ts");
+  const {
+    TIMELINE_CLIP_HEIGHT,
+    timelineClipHeight,
+    timelineGroupHeight,
+    timelineRect,
+    assignTimelineGroups,
+    hasGroupBoundaryCrossing,
+    placeTimelineClip,
+    expandGroupToValidBoundary,
+  } = await importTypeScript("../core/interface/timeline-groups.ts");
   const base = { name: "Object", start: 0, duration: 10, offset: 0, y: 20, color: "#ffffff" };
   for (const kind of ["video", "audio", "title", "object", "filter", "group"]) {
     for (const groupHeight of [undefined, 52, 156, 500]) {
@@ -136,23 +163,34 @@ test("all timeline bars share one height while groups retain their membership ra
 test("virtual timeline serializes only changed render nodes during color edits", async () => {
   const { VirtualTimeline } = await importTypeScript("../core/interface/virtual-timeline.ts");
   const timeline = new VirtualTimeline();
-  const clips = Array.from({ length: 100 }, (_, index) => ({ id: `clip-${index}`, sceneObject: { material: { color: 0xffffff } } }));
+  const clips = Array.from({ length: 100 }, (_, index) => ({
+    id: `clip-${index}`,
+    sceneObject: { material: { color: 0xffffff } },
+  }));
   timeline.snapshot(clips);
   const next = [...clips];
   next[0] = { ...clips[0], sceneObject: { material: { color: 0xff0000 } } };
   const stringify = JSON.stringify;
   let serializations = 0;
-  JSON.stringify = (value, ...args) => { serializations++; return stringify(value, ...args); };
+  JSON.stringify = (value, ...args) => {
+    serializations++;
+    return stringify(value, ...args);
+  };
   let patch;
-  try { patch = timeline.reconcile(next); }
-  finally { JSON.stringify = stringify; }
+  try {
+    patch = timeline.reconcile(next);
+  } finally {
+    JSON.stringify = stringify;
+  }
   assert.equal(serializations, 1);
   assert.deepEqual(patch.upserts, [next[0]]);
   assert.deepEqual(patch.removes, []);
 });
 
 test("non-media timeline object keyframes scale proportionally with duration", async () => {
-  const { scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } = await importTypeScript("../core/interface/timeline-keyframe.ts");
+  const { scaleTimelineKeyframeTimes, shouldScaleTimelineKeyframesWithDuration } = await importTypeScript(
+    "../core/interface/timeline-keyframe.ts",
+  );
   const keyframes = [
     { id: "start", property: "opacity", time: 0, value: 0 },
     { id: "middle", property: "opacity", time: 2, value: 50 },
@@ -174,7 +212,13 @@ test("non-media timeline object keyframes scale proportionally with duration", a
 });
 
 test("SVG files are accepted and converted to native Three.js vector meshes", async () => {
-  const { isBrowserPreviewImageName, isImportImageName, isTextureImageFile, mediaKindForFile, SUPPORTED_MEDIA_EXTENSIONS } = await importTypeScript("../core/interface/media-format.ts");
+  const {
+    isBrowserPreviewImageName,
+    isImportImageName,
+    isTextureImageFile,
+    mediaKindForFile,
+    SUPPORTED_MEDIA_EXTENSIONS,
+  } = await importTypeScript("../core/interface/media-format.ts");
   assert.equal(SUPPORTED_MEDIA_EXTENSIONS.has("svg"), true);
   assert.equal(mediaKindForFile({ name: "vector.SVG", type: "" }), "image");
   assert.equal(mediaKindForFile({ name: "vector", type: "image/svg+xml" }), "image");
@@ -193,7 +237,9 @@ test("SVG files are accepted and converted to native Three.js vector meshes", as
 });
 
 test("MOV and CMAF are supported for import and export", async () => {
-  const { isImportVideoName, mediaKindForFile, SUPPORTED_MEDIA_EXTENSIONS } = await importTypeScript("../core/interface/media-format.ts");
+  const { isImportVideoName, mediaKindForFile, SUPPORTED_MEDIA_EXTENSIONS } = await importTypeScript(
+    "../core/interface/media-format.ts",
+  );
   assert.equal(SUPPORTED_MEDIA_EXTENSIONS.has("mov"), true);
   assert.equal(SUPPORTED_MEDIA_EXTENSIONS.has("m4s"), true);
   assert.equal(mediaKindForFile({ name: "clip.MOV", type: "" }), "video");
@@ -276,7 +322,8 @@ test("Google Fonts resolves stale nested catalog paths through family metadata",
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     requests.push(String(url));
-    if (String(url).endsWith("/ofl/inter/METADATA.pb")) return new Response(`name: "Inter"
+    if (String(url).endsWith("/ofl/inter/METADATA.pb"))
+      return new Response(`name: "Inter"
 fonts {
   style: "normal"
   weight: 400
@@ -298,14 +345,18 @@ fonts {
 });
 
 test("variable font coordinates are normalized, clamped, and keyed deterministically", async () => {
-  const { clampFontVariations, fontVariationCss, fontVariationId, fontVariationWeight, normalizeFontVariations } = await importTypeScript("../core/fonts/font-variation.ts");
+  const { clampFontVariations, fontVariationCss, fontVariationId, fontVariationWeight, normalizeFontVariations } =
+    await importTypeScript("../core/fonts/font-variation.ts");
   assert.deepEqual(normalizeFontVariations({ wght: 700, opsz: 18, bad: 3, wdth: Number.NaN }), { opsz: 18, wght: 700 });
   const axes = [
     { tag: "wght", name: "Weight", minValue: 100, defaultValue: 400, maxValue: 900 },
     { tag: "opsz", name: "Optical size", minValue: 14, defaultValue: 14, maxValue: 32 },
   ];
   assert.deepEqual(clampFontVariations({ wght: 1200 }, axes), { wght: 900, opsz: 14 });
-  assert.equal(fontVariationId("google-fonts:Inter", { wght: 700, opsz: 18 }), "google-fonts:Inter#variation:opsz=18,wght=700");
+  assert.equal(
+    fontVariationId("google-fonts:Inter", { wght: 700, opsz: 18 }),
+    "google-fonts:Inter#variation:opsz=18,wght=700",
+  );
   assert.equal(fontVariationCss({ wght: 700, opsz: 18 }), '"opsz" 18, "wght" 700');
   assert.equal(fontVariationWeight({ wght: 725 }), 725);
   assert.equal(fontVariationWeight({ wght: 1200 }), 1000);
@@ -313,7 +364,8 @@ test("variable font coordinates are normalized, clamped, and keyed deterministic
 });
 
 test("text letter spacing uses a clamped percentage of font size", async () => {
-  const { clampTextLetterSpacing, text2DOutlinePixels, textKeyframePropertyOptions, textLetterSpacingDistance } = await importTypeScript("../core/interface/text-spacing.ts");
+  const { clampTextLetterSpacing, text2DOutlinePixels, textKeyframePropertyOptions, textLetterSpacingDistance } =
+    await importTypeScript("../core/interface/text-spacing.ts");
   assert.equal(clampTextLetterSpacing(-150), -100);
   assert.equal(clampTextLetterSpacing(450), 300);
   assert.equal(textLetterSpacingDistance(2, 25), 0.5);
@@ -327,37 +379,26 @@ test("text letter spacing uses a clamped percentage of font size", async () => {
 });
 
 test("audio waveform peaks follow trim, duration, speed, and include the clip end", async () => {
-  const { AUDIO_WAVEFORM_VERSION, accumulateAudioWaveformPeaks, audioWaveformPeakCount, clipWaveformPeaks } = await importTypeScript("../core/interface/audio-waveform.ts");
+  const { AUDIO_WAVEFORM_VERSION, accumulateAudioWaveformPeaks, audioWaveformPeakCount, clipWaveformPeaks } =
+    await importTypeScript("../core/interface/audio-waveform.ts");
   assert.equal(AUDIO_WAVEFORM_VERSION, 2);
   assert.equal(audioWaveformPeakCount(1), 256);
   assert.equal(audioWaveformPeakCount(200), 8_192);
 
   const source = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-  assert.deepEqual(
-    clipWaveformPeaks(source, 10, { offset: 2, duration: 2, speed: 100 }, 2),
-    [2, 3],
-  );
-  assert.deepEqual(
-    clipWaveformPeaks(source, 10, { offset: 2, duration: 2, speed: 200 }, 2),
-    [3, 5],
-  );
-  assert.deepEqual(
-    clipWaveformPeaks(source, 10, { offset: 8, duration: 2, speed: 100 }, 4),
-    [8, 8, 9, 9],
-  );
+  assert.deepEqual(clipWaveformPeaks(source, 10, { offset: 2, duration: 2, speed: 100 }, 2), [2, 3]);
+  assert.deepEqual(clipWaveformPeaks(source, 10, { offset: 2, duration: 2, speed: 200 }, 2), [3, 5]);
+  assert.deepEqual(clipWaveformPeaks(source, 10, { offset: 8, duration: 2, speed: 100 }, 4), [8, 8, 9, 9]);
 
   const decoded = [0, 0, 0, 0];
-  accumulateAudioWaveformPeaks(decoded, 1, new Float32Array([
-    0.1, -0.8,
-    0.2, 0.3,
-    -0.4, 0.1,
-    0.25, -0.9,
-  ]), 4, 2, 4, 0);
+  accumulateAudioWaveformPeaks(decoded, 1, new Float32Array([0.1, -0.8, 0.2, 0.3, -0.4, 0.1, 0.25, -0.9]), 4, 2, 4, 0);
   [0.8, 0.3, 0.4, 0.9].forEach((expected, index) => assert.ok(Math.abs(decoded[index] - expected) < 1e-6));
 });
 
 test("audio waveform zoom preserves the time beneath the pointer", async () => {
-  const { audioWaveformScrollForAnchor, audioWaveformTimeAtPointer, clampAudioWaveformZoom } = await importTypeScript("../core/interface/audio-waveform-viewport.ts");
+  const { audioWaveformScrollForAnchor, audioWaveformTimeAtPointer, clampAudioWaveformZoom } = await importTypeScript(
+    "../core/interface/audio-waveform-viewport.ts",
+  );
   assert.equal(clampAudioWaveformZoom(0.5), 1);
   assert.equal(clampAudioWaveformZoom(100), 64);
 
@@ -383,7 +424,10 @@ test("clip action order is retained after applicability filtering", async () => 
       { id: "invalid", kind: "sceneGraph" },
     ],
   };
-  assert.deepEqual(resolveClipPropertyActions(clip).map((action) => action.id), ["effects", "grade"]);
+  assert.deepEqual(
+    resolveClipPropertyActions(clip).map((action) => action.id),
+    ["effects", "grade"],
+  );
 });
 
 test("timeline transitions are identical at clip boundaries and overlap in the middle", async () => {
@@ -396,7 +440,9 @@ test("timeline transitions are identical at clip boundaries and overlap in the m
 });
 
 test("timeline draw hierarchy follows 3D Z positions independently of row placement", async () => {
-  const { orderedTimelineFilters, orderedVisualClips } = await importTypeScript("../core/interface/timeline-draw-order.ts");
+  const { orderedTimelineFilters, orderedVisualClips } = await importTypeScript(
+    "../core/interface/timeline-draw-order.ts",
+  );
   const clips = [
     { id: "front", kind: "video", y: 240, positionZ: 12 },
     { id: "back", kind: "video", y: 20, positionZ: -4 },
@@ -405,8 +451,14 @@ test("timeline draw hierarchy follows 3D Z positions independently of row placem
     { id: "filter-back", kind: "filter", y: 40, positionZ: -2 },
     { id: "group", kind: "group", y: 0 },
   ];
-  assert.deepEqual(orderedVisualClips(clips).map((clip) => clip.id), ["back", "middle", "front"]);
-  assert.deepEqual(orderedTimelineFilters(clips).map((clip) => clip.id), ["filter-back", "filter-front"]);
+  assert.deepEqual(
+    orderedVisualClips(clips).map((clip) => clip.id),
+    ["back", "middle", "front"],
+  );
+  assert.deepEqual(
+    orderedTimelineFilters(clips).map((clip) => clip.id),
+    ["filter-back", "filter-front"],
+  );
 });
 
 test("equal-Z clips retain source order instead of using timeline Y or legacy stack order", async () => {
@@ -415,14 +467,24 @@ test("equal-Z clips retain source order instead of using timeline Y or legacy st
     { id: "bottom", kind: "video", y: 240, positionZ: 0, stackOrder: 99 },
     { id: "top", kind: "video", y: 20, positionZ: 0, stackOrder: -99 },
   ];
-  assert.deepEqual(orderedVisualClips(clips).map((clip) => clip.id), ["bottom", "top"]);
+  assert.deepEqual(
+    orderedVisualClips(clips).map((clip) => clip.id),
+    ["bottom", "top"],
+  );
 });
 
 test("camera cuts select the latest camera at or before the playhead", async () => {
   const { cameraForTime } = await importTypeScript("../core/interface/sequencer-state.ts");
   const a = { id: "a" };
   const b = { id: "b" };
-  const scene = { camera: a, cameras: [a, b], cameraCuts: [{ id: "cut-b", time: 4, cameraId: "b" }, { id: "cut-a", time: 9, cameraId: "a" }] };
+  const scene = {
+    camera: a,
+    cameras: [a, b],
+    cameraCuts: [
+      { id: "cut-b", time: 4, cameraId: "b" },
+      { id: "cut-a", time: 9, cameraId: "a" },
+    ],
+  };
   assert.equal(cameraForTime(scene, 3).id, "a");
   assert.equal(cameraForTime(scene, 4).id, "b");
   assert.equal(cameraForTime(scene, 12).id, "a");
@@ -538,7 +600,9 @@ test("preview resize keeps its center while Ctrl is held", async () => {
 });
 
 test("timeline Shift-drag locks movement to its dominant axis", async () => {
-  const { constrainTimelineDrag, resolveTimelineDragAxis } = await importTypeScript("../core/interface/timeline-drag.ts");
+  const { constrainTimelineDrag, resolveTimelineDragAxis } = await importTypeScript(
+    "../core/interface/timeline-drag.ts",
+  );
   const horizontal = resolveTimelineDragAxis(12, 5, null, true);
   assert.equal(horizontal, "horizontal");
   assert.deepEqual(constrainTimelineDrag(12, 5, horizontal), { deltaX: 12, deltaY: 0 });
@@ -552,14 +616,18 @@ test("timeline Shift-drag locks movement to its dominant axis", async () => {
 
 test("timeline resize alignment offers the playhead for either clip edge", async () => {
   const { findTimelinePlayheadAlignment } = await importTypeScript("../core/interface/timeline-playhead-alignment.ts");
-  assert.deepEqual(
-    findTimelinePlayheadAlignment({ start: 4.5, duration: 2 }, 5, 10, ["start"]),
-    { distance: 5, start: 5, time: 5, movingEdge: "start" },
-  );
-  assert.deepEqual(
-    findTimelinePlayheadAlignment({ start: 2, duration: 2.5 }, 5, 10, ["end"]),
-    { distance: 5, start: 2.5, time: 5, movingEdge: "end" },
-  );
+  assert.deepEqual(findTimelinePlayheadAlignment({ start: 4.5, duration: 2 }, 5, 10, ["start"]), {
+    distance: 5,
+    start: 5,
+    time: 5,
+    movingEdge: "start",
+  });
+  assert.deepEqual(findTimelinePlayheadAlignment({ start: 2, duration: 2.5 }, 5, 10, ["end"]), {
+    distance: 5,
+    start: 2.5,
+    time: 5,
+    movingEdge: "end",
+  });
   assert.equal(findTimelinePlayheadAlignment({ start: 4, duration: 2 }, 5, 10, ["start"]), null);
 });
 
@@ -570,7 +638,10 @@ test("live panel resizing coalesces layout and defers expensive viewport work", 
   const applied = [];
   let nextHandle = 0;
   const batch = createAnimationFrameBatch(
-    (callback) => { callbacks.push(callback); return ++nextHandle; },
+    (callback) => {
+      callbacks.push(callback);
+      return ++nextHandle;
+    },
     (handle) => cancelled.push(handle),
     (value) => applied.push(value),
   );
@@ -620,20 +691,38 @@ test("the timeline thumbnail lane remains serial and can cancel pending requests
   lane.enqueue("a");
   lane.enqueue("b");
   lane.enqueue("c");
-  assert.equal(lane.remove((message) => message === "b"), 1);
+  assert.equal(
+    lane.remove((message) => message === "b"),
+    1,
+  );
   await Promise.resolve();
   assert.deepEqual(handled, ["start:a"]);
-  assert.equal(lane.hasActive((message) => message === "a"), true);
-  assert.equal(lane.hasActive((message) => message === "c"), false);
+  assert.equal(
+    lane.hasActive((message) => message === "a"),
+    true,
+  );
+  assert.equal(
+    lane.hasActive((message) => message === "c"),
+    false,
+  );
   releases.shift()();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(handled, ["start:a", "end:a", "start:c"]);
-  assert.equal(lane.hasActive((message) => message === "a"), false);
-  assert.equal(lane.hasActive((message) => message === "c"), true);
+  assert.equal(
+    lane.hasActive((message) => message === "a"),
+    false,
+  );
+  assert.equal(
+    lane.hasActive((message) => message === "c"),
+    true,
+  );
   releases.shift()();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(handled, ["start:a", "end:a", "start:c", "end:c"]);
-  assert.equal(lane.hasActive(() => true), false);
+  assert.equal(
+    lane.hasActive(() => true),
+    false,
+  );
 });
 
 test("video export collects clip, material, background, and environment assets", async () => {
@@ -642,23 +731,43 @@ test("video export collects clip, material, background, and environment assets",
     background: { backgroundAssetId: "background", environmentAssetId: "environment" },
   };
   const clips = [
-    { assetId: "video", masks: [{ sourceAssetId: "clip-mask" }], sceneObject: { material: { mapAssetId: "albedo", normalMapAssetId: "normal", masks: [{ sourceAssetId: "material-mask" }] } } },
+    {
+      assetId: "video",
+      masks: [{ sourceAssetId: "clip-mask" }],
+      sceneObject: {
+        material: { mapAssetId: "albedo", normalMapAssetId: "normal", masks: [{ sourceAssetId: "material-mask" }] },
+      },
+    },
     { assetId: "video", sceneObject: { material: { emissiveMapAssetId: "emissive" } } },
   ];
   const objects = [{ material: { roughnessMapAssetId: "roughness" } }];
-  assert.deepEqual(collectExportAssetIds(clips, sceneSettings, objects), ["background", "environment", "video", "clip-mask", "albedo", "normal", "material-mask", "emissive", "roughness"]);
+  assert.deepEqual(collectExportAssetIds(clips, sceneSettings, objects), [
+    "background",
+    "environment",
+    "video",
+    "clip-mask",
+    "albedo",
+    "normal",
+    "material-mask",
+    "emissive",
+    "roughness",
+  ]);
 });
 
 test("Ctrl+Meta+number resolves preview tabs in their visible order", async () => {
   const { resolvePreviewTabShortcut } = await importTypeScript("../core/interface/preview-tab-shortcut.ts");
-  const shortcut = (key, overrides = {}) => resolvePreviewTabShortcut({
-    key,
-    ctrlKey: true,
-    metaKey: true,
-    altKey: false,
-    shiftKey: false,
-    ...overrides,
-  }, ["clip-a", "clip-b"]);
+  const shortcut = (key, overrides = {}) =>
+    resolvePreviewTabShortcut(
+      {
+        key,
+        ctrlKey: true,
+        metaKey: true,
+        altKey: false,
+        shiftKey: false,
+        ...overrides,
+      },
+      ["clip-a", "clip-b"],
+    );
 
   assert.deepEqual(shortcut("1"), { kind: "view", view: "inspector" });
   assert.deepEqual(shortcut("2"), { kind: "view", view: "camera" });
@@ -671,7 +780,9 @@ test("Ctrl+Meta+number resolves preview tabs in their visible order", async () =
 });
 
 test("S3 addresses normalize prefixes and support path and virtual-host styles", async () => {
-  const { normalizeS3Endpoint, normalizeS3Prefix, s3ObjectUrl } = await importTypeScript("../core/interface/s3-address.ts");
+  const { normalizeS3Endpoint, normalizeS3Prefix, s3ObjectUrl } = await importTypeScript(
+    "../core/interface/s3-address.ts",
+  );
   const endpoint = normalizeS3Endpoint(" https://user:secret@storage.example.test/api?discard=1#fragment ");
   assert.equal(endpoint.href, "https://storage.example.test/api/");
   assert.equal(normalizeS3Prefix("/projects/demo"), "projects/demo/");
@@ -691,7 +802,9 @@ test("S3 addresses normalize prefixes and support path and virtual-host styles",
 });
 
 test("preview crop preserves the opposite edge and shrinks the rendered plane", async () => {
-  const { clampCropInsets, croppedPlaneGeometry, resolveCropDrag } = await importTypeScript("../core/protocol/preview-crop.ts");
+  const { clampCropInsets, croppedPlaneGeometry, resolveCropDrag } = await importTypeScript(
+    "../core/protocol/preview-crop.ts",
+  );
   assert.deepEqual(clampCropInsets(1000, 500, { left: -4, right: 1200, top: 50, bottom: 800 }), {
     left: 0,
     right: 999,
@@ -710,40 +823,72 @@ test("preview crop preserves the opposite edge and shrinks the rendered plane", 
     repeatX: 0.7,
     repeatY: 0.7,
   });
-  assert.deepEqual(resolveCropDrag({
-    sourceWidth: 1000,
-    sourceHeight: 500,
-    start: { left: 100, right: 200, top: 50, bottom: 100 },
-    handle: "nw",
-    localDeltaX: 1,
-    localDeltaY: -0.5,
-    pixelsPerWorldX: 100,
-    pixelsPerWorldY: 100,
-  }), { left: 200, right: 200, top: 100, bottom: 100 });
-  assert.deepEqual(resolveCropDrag({
-    sourceWidth: 1000,
-    sourceHeight: 500,
-    start: { left: 100, right: 200, top: 50, bottom: 100 },
-    handle: "se",
-    localDeltaX: -20,
-    localDeltaY: 20,
-    pixelsPerWorldX: 100,
-    pixelsPerWorldY: 100,
-  }), { left: 100, right: 899, top: 50, bottom: 449 });
+  assert.deepEqual(
+    resolveCropDrag({
+      sourceWidth: 1000,
+      sourceHeight: 500,
+      start: { left: 100, right: 200, top: 50, bottom: 100 },
+      handle: "nw",
+      localDeltaX: 1,
+      localDeltaY: -0.5,
+      pixelsPerWorldX: 100,
+      pixelsPerWorldY: 100,
+    }),
+    { left: 200, right: 200, top: 100, bottom: 100 },
+  );
+  assert.deepEqual(
+    resolveCropDrag({
+      sourceWidth: 1000,
+      sourceHeight: 500,
+      start: { left: 100, right: 200, top: 50, bottom: 100 },
+      handle: "se",
+      localDeltaX: -20,
+      localDeltaY: 20,
+      pixelsPerWorldX: 100,
+      pixelsPerWorldY: 100,
+    }),
+    { left: 100, right: 899, top: 50, bottom: 449 },
+  );
 });
 
 test("the Three.js geometry catalog exposes every core geometry with usable defaults", async () => {
-  const { defaultThreeGeometry, THREE_GEOMETRY_CATALOG } = await importTypeScript("../core/protocol/three-geometry-catalog.ts");
+  const { defaultThreeGeometry, THREE_GEOMETRY_CATALOG } = await importTypeScript(
+    "../core/protocol/three-geometry-catalog.ts",
+  );
   const expected = [
-    "BoxGeometry", "BufferGeometry", "CapsuleGeometry", "CircleGeometry", "ConeGeometry", "CylinderGeometry",
-    "DodecahedronGeometry", "EdgesGeometry", "ExtrudeGeometry", "IcosahedronGeometry", "InstancedBufferGeometry", "LatheGeometry",
-    "OctahedronGeometry", "PlaneGeometry", "PolyhedronGeometry", "RingGeometry", "ShapeGeometry",
-    "SphereGeometry", "TetrahedronGeometry", "TorusGeometry", "TorusKnotGeometry", "TubeGeometry", "WireframeGeometry",
+    "BoxGeometry",
+    "BufferGeometry",
+    "CapsuleGeometry",
+    "CircleGeometry",
+    "ConeGeometry",
+    "CylinderGeometry",
+    "DodecahedronGeometry",
+    "EdgesGeometry",
+    "ExtrudeGeometry",
+    "IcosahedronGeometry",
+    "InstancedBufferGeometry",
+    "LatheGeometry",
+    "OctahedronGeometry",
+    "PlaneGeometry",
+    "PolyhedronGeometry",
+    "RingGeometry",
+    "ShapeGeometry",
+    "SphereGeometry",
+    "TetrahedronGeometry",
+    "TorusGeometry",
+    "TorusKnotGeometry",
+    "TubeGeometry",
+    "WireframeGeometry",
   ];
-  assert.deepEqual(THREE_GEOMETRY_CATALOG.map(({ className }) => className), expected);
+  assert.deepEqual(
+    THREE_GEOMETRY_CATALOG.map(({ className }) => className),
+    expected,
+  );
   assert.deepEqual(
     THREE_GEOMETRY_CATALOG.map(({ className }) => className).toSorted(),
-    Object.keys(THREE).filter((name) => name.endsWith("Geometry")).toSorted(),
+    Object.keys(THREE)
+      .filter((name) => name.endsWith("Geometry"))
+      .toSorted(),
   );
   assert.equal(new Set(THREE_GEOMETRY_CATALOG.map(({ kind }) => kind)).size, expected.length);
   for (const { kind, className } of THREE_GEOMETRY_CATALOG) {
@@ -770,7 +915,9 @@ test("preview rendering preserves the native device pixel ratio", async () => {
 });
 
 test("isolated object previews use a fixed camera-independent orthographic frame", async () => {
-  const { OBJECT_PREVIEW_WORLD_HEIGHT, objectPreviewFrustum } = await importTypeScript("../core/protocol/object-preview-camera.ts");
+  const { OBJECT_PREVIEW_WORLD_HEIGHT, objectPreviewFrustum } = await importTypeScript(
+    "../core/protocol/object-preview-camera.ts",
+  );
   assert.equal(OBJECT_PREVIEW_WORLD_HEIGHT, 9);
   assert.deepEqual(objectPreviewFrustum(16 / 9), { left: -8, right: 8, top: 4.5, bottom: -4.5 });
   assert.deepEqual(objectPreviewFrustum(Number.NaN), { left: -4.5, right: 4.5, top: 4.5, bottom: -4.5 });
@@ -778,8 +925,27 @@ test("isolated object previews use a fixed camera-independent orthographic frame
 
 test("the AviUtl-compatible effect set is wired through definitions, UI, and the shared shader stack", async () => {
   const kinds = [
-    "monochrome", "invert", "colorKey", "luminanceKey", "colorRange", "colorShift", "gradient", "noise", "edge", "sharpen",
-    "blur", "boundaryBlur", "radialBlur", "directionalBlur", "lensBlur", "emission", "glow", "outline", "shadow", "wipe", "displacement",
+    "monochrome",
+    "invert",
+    "colorKey",
+    "luminanceKey",
+    "colorRange",
+    "colorShift",
+    "gradient",
+    "noise",
+    "edge",
+    "sharpen",
+    "blur",
+    "boundaryBlur",
+    "radialBlur",
+    "directionalBlur",
+    "lensBlur",
+    "emission",
+    "glow",
+    "outline",
+    "shadow",
+    "wipe",
+    "displacement",
   ];
   const [protocol, controller, inspector, nodes] = await Promise.all([
     readFile(new URL("../core/protocol/engine-protocol.ts", import.meta.url), "utf8"),
@@ -791,25 +957,50 @@ test("the AviUtl-compatible effect set is wired through definitions, UI, and the
     assert.match(protocol, new RegExp(`\\| "${kind}"`), `${kind} protocol kind`);
     assert.match(controller, new RegExp(`\\n    ${kind}: \\{`), `${kind} defaults`);
     assert.match(inspector, new RegExp(`value="${kind}"`), `${kind} add menu`);
-    assert.match(inspector, new RegExp(`effect\\.kind === "${kind}"|effect\\.kind === "[^\"]+" \\|\\| effect\\.kind === "${kind}"`), `${kind} parameters`);
-    assert.match(nodes, new RegExp(`effect\\.kind === "${kind}"|effect\\.kind === "[^\"]+" \\|\\| effect\\.kind === "${kind}"`), `${kind} shader implementation`);
+    assert.match(
+      inspector,
+      new RegExp(`effect\\.kind === "${kind}"|effect\\.kind === "[^\"]+" \\|\\| effect\\.kind === "${kind}"`),
+      `${kind} parameters`,
+    );
+    assert.match(
+      nodes,
+      new RegExp(`effect\\.kind === "${kind}"|effect\\.kind === "[^\"]+" \\|\\| effect\\.kind === "${kind}"`),
+      `${kind} shader implementation`,
+    );
   }
 });
 
 test("inspector property controls route Ctrl+Z and Ctrl+Y to editor history", async () => {
   const { shouldHandleEditorHistoryShortcut } = await importTypeScript("../core/interface/editor-history-shortcut.ts");
   assert.equal(shouldHandleEditorHistoryShortcut(null), true);
-  assert.equal(shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "number", insideInspector: true }), true);
-  assert.equal(shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "range", insideInspector: true }), true);
-  assert.equal(shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "checkbox", insideInspector: true }), true);
+  assert.equal(
+    shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "number", insideInspector: true }),
+    true,
+  );
+  assert.equal(
+    shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "range", insideInspector: true }),
+    true,
+  );
+  assert.equal(
+    shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "checkbox", insideInspector: true }),
+    true,
+  );
   assert.equal(shouldHandleEditorHistoryShortcut({ tagName: "select", insideInspector: true }), true);
-  assert.equal(shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "text", insideInspector: true }), false);
+  assert.equal(
+    shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "text", insideInspector: true }),
+    false,
+  );
   assert.equal(shouldHandleEditorHistoryShortcut({ tagName: "textarea", insideInspector: true }), false);
-  assert.equal(shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "number", insideInspector: false }), false);
+  assert.equal(
+    shouldHandleEditorHistoryShortcut({ tagName: "input", inputType: "number", insideInspector: false }),
+    false,
+  );
 });
 
 test("visual opacity combines the property and effect stack and updates its live uniform", async () => {
-  const { resolveVisualOpacity, updateVisualOpacityControl } = await importTypeScript("../core/engine/visual-opacity.ts");
+  const { resolveVisualOpacity, updateVisualOpacityControl } = await importTypeScript(
+    "../core/engine/visual-opacity.ts",
+  );
   const opacityEffect = { kind: "opacity", enabled: true, params: { amount: 40 } };
   assert.equal(resolveVisualOpacity(50, [opacityEffect]), 0.2);
   assert.equal(resolveVisualOpacity(50, [{ ...opacityEffect, enabled: false }]), 0.5);

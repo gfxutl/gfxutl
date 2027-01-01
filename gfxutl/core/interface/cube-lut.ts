@@ -23,7 +23,8 @@ export function parseCubeLut(text: string, fallbackName = "Imported LUT"): Color
     else if (keyword === "DOMAIN_MAX") domainMax = tuple(rest, "DOMAIN_MAX");
     else if (/^[+-]?(?:\d|\.\d)/.test(keyword ?? "")) {
       const values = [keyword, ...rest].slice(0, 3).map(Number);
-      if (values.length !== 3 || values.some((value) => !Number.isFinite(value))) throw new Error("LUTのRGB値が不正です");
+      if (values.length !== 3 || values.some((value) => !Number.isFinite(value)))
+        throw new Error("LUTのRGB値が不正です");
       data.push(...values);
     }
   }

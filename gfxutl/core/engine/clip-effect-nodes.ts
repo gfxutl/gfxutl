@@ -1,11 +1,34 @@
 import * as THREE from "three/webgpu";
-import { abs, distance, dot, float, fract, hue, length, luminance, max, min, mix, pow, rtt, saturation, sin, smoothstep, uv, vec2, vec3, vec4 } from "three/tsl";
+import {
+  abs,
+  distance,
+  dot,
+  float,
+  fract,
+  hue,
+  length,
+  luminance,
+  max,
+  min,
+  mix,
+  pow,
+  rtt,
+  saturation,
+  sin,
+  smoothstep,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} from "three/tsl";
 import type { OwnedResources } from "./owned-resources";
 import type { ClipEffect } from "../protocol/engine-protocol";
 import type { createFilterRegionNodeCache } from "./filter-region-nodes";
 
 let effectResolutionLimit = 2048;
-export function setEffectResolutionLimit(limit: number) { effectResolutionLimit = limit; }
+export function setEffectResolutionLimit(limit: number) {
+  effectResolutionLimit = limit;
+}
 
 function createEffectTarget(input: any) {
   const target: any = rtt(input);
@@ -23,8 +46,32 @@ type Node = any;
 type FilterMasks = ReturnType<typeof createFilterRegionNodeCache>;
 type TextureSampler = (coordinates: Node) => Node;
 
-const ALPHA_EFFECTS = new Set<ClipEffect["kind"]>(["opacity", "chromaKey", "colorKey", "luminanceKey", "outline", "shadow", "wipe", "boundaryBlur"]);
-const OFFSCREEN_EFFECTS = new Set<ClipEffect["kind"]>(["pixelate", "colorShift", "edge", "sharpen", "blur", "boundaryBlur", "radialBlur", "directionalBlur", "lensBlur", "emission", "glow", "outline", "shadow", "displacement"]);
+const ALPHA_EFFECTS = new Set<ClipEffect["kind"]>([
+  "opacity",
+  "chromaKey",
+  "colorKey",
+  "luminanceKey",
+  "outline",
+  "shadow",
+  "wipe",
+  "boundaryBlur",
+]);
+const OFFSCREEN_EFFECTS = new Set<ClipEffect["kind"]>([
+  "pixelate",
+  "colorShift",
+  "edge",
+  "sharpen",
+  "blur",
+  "boundaryBlur",
+  "radialBlur",
+  "directionalBlur",
+  "lensBlur",
+  "emission",
+  "glow",
+  "outline",
+  "shadow",
+  "displacement",
+]);
 
 export function clipEffectChangesAlpha(effect: ClipEffect) {
   return ALPHA_EFFECTS.has(effect.kind);
@@ -43,11 +90,12 @@ export interface ClipEffectNodeOptions {
   resolveColor?: (effect: ClipEffect, prefix: string, fallback: [number, number, number]) => Node;
 }
 
-const rgbParam = (params: Record<string, number>, prefix = "", fallback: [number, number, number] = [100, 100, 100]) => vec3(
-  (params[`${prefix}red`] ?? fallback[0]) / 100,
-  (params[`${prefix}green`] ?? fallback[1]) / 100,
-  (params[`${prefix}blue`] ?? fallback[2]) / 100,
-);
+const rgbParam = (params: Record<string, number>, prefix = "", fallback: [number, number, number] = [100, 100, 100]) =>
+  vec3(
+    (params[`${prefix}red`] ?? fallback[0]) / 100,
+    (params[`${prefix}green`] ?? fallback[1]) / 100,
+    (params[`${prefix}blue`] ?? fallback[2]) / 100,
+  );
 
 function average(samples: Node[]) {
   let result = samples[0];
@@ -56,7 +104,16 @@ function average(samples: Node[]) {
 }
 
 function ringSamples(sample: TextureSampler, coordinates: Node, texel: Node, radius: any, includeCenter = true) {
-  const offsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.707, 0.707], [-0.707, 0.707], [0.707, -0.707], [-0.707, -0.707]];
+  const offsets = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [0.707, 0.707],
+    [-0.707, 0.707],
+    [0.707, -0.707],
+    [-0.707, -0.707],
+  ];
   const values = includeCenter ? [sample(coordinates)] : [];
   for (const [x, y] of offsets) values.push(sample(coordinates.add(texel.mul(vec2(x, y)).mul(radius))));
   return values;
@@ -79,33 +136,51 @@ function lumaEdge(sample: TextureSampler, coordinates: Node, texel: Node, radius
  * same sampler abstraction, so preview and export compile identical TSL graphs.
  * This is also the compositing boundary used by future render-target passes.
  */
-export function applyClipEffectNodes({ resources, sample, effects, filterMasks, texel = vec2(1 / 1920, 1 / 1080), coordinates = uv(), input, resolveColor, resolveScalar, resolveRegion }: ClipEffectNodeOptions) {
+export function applyClipEffectNodes({
+  resources,
+  sample,
+  effects,
+  filterMasks,
+  texel = vec2(1 / 1920, 1 / 1080),
+  coordinates = uv(),
+  input,
+  resolveColor,
+  resolveScalar,
+  resolveRegion,
+}: ClipEffectNodeOptions) {
   let rgba: Node = input ?? sample(coordinates);
   for (const effect of effects) {
     if (effect.kind === "transform" || effect.kind === "meshDeform") continue;
     const previous = rgba;
     const p = effect.params;
-    const scalar = (key: string, fallback: number) => resolveScalar ? resolveScalar(effect, key, fallback) : float(p[key] ?? fallback);
-    const rgb = (prefix = "", fallback: [number, number, number] = [100, 100, 100]) => resolveColor ? resolveColor(effect, prefix, fallback) : rgbParam(p, prefix, fallback);
+    const scalar = (key: string, fallback: number) =>
+      resolveScalar ? resolveScalar(effect, key, fallback) : float(p[key] ?? fallback);
+    const rgb = (prefix = "", fallback: [number, number, number] = [100, 100, 100]) =>
+      resolveColor ? resolveColor(effect, prefix, fallback) : rgbParam(p, prefix, fallback);
     let next = rgba;
     const offscreen: any = OFFSCREEN_EFFECTS.has(effect.kind) ? createEffectTarget(rgba) : null;
     if (offscreen) resources?.own(offscreen);
-    const effectSample: TextureSampler = offscreen ? (sampleCoordinates) => offscreen.sample(sampleCoordinates) : sample;
+    const effectSample: TextureSampler = offscreen
+      ? (sampleCoordinates) => offscreen.sample(sampleCoordinates)
+      : sample;
 
     if (effect.kind === "pixelate") {
       const cells = Math.max(1, p.size ?? 8);
       next = effectSample(coordinates.mul(cells).floor().add(0.5).div(cells));
-    } else if (effect.kind === "brightness") next = vec4(rgba.rgb.mul(scalar("amount", 0).div(100).add(1).max(0)), rgba.a);
+    } else if (effect.kind === "brightness")
+      next = vec4(rgba.rgb.mul(scalar("amount", 0).div(100).add(1).max(0)), rgba.a);
     else if (effect.kind === "tint") next = vec4(rgba.rgb.mul(rgb()), rgba.a);
     else if (effect.kind === "opacity") {
       // Full-object opacity is folded into the clip/object transform. Only a
       // regional opacity effect belongs in this fragment stack.
       if (!effect.filterRegion) continue;
       next = vec4(rgba.rgb, rgba.a.mul(scalar("amount", 100).div(100).clamp(0, 1)));
-    }
-    else if (effect.kind === "contrast") next = vec4(rgba.rgb.sub(0.5).mul(scalar("amount", 0).div(100).add(1).max(0)).add(0.5), rgba.a);
-    else if (effect.kind === "saturation") next = vec4(saturation(rgba.rgb, scalar("amount", 100).div(100).max(0)), rgba.a);
-    else if (effect.kind === "gamma") next = vec4(pow(max(rgba.rgb, vec3(0)), vec3(float(1).div(scalar("amount", 100).div(100).max(0.01)))), rgba.a);
+    } else if (effect.kind === "contrast")
+      next = vec4(rgba.rgb.sub(0.5).mul(scalar("amount", 0).div(100).add(1).max(0)).add(0.5), rgba.a);
+    else if (effect.kind === "saturation")
+      next = vec4(saturation(rgba.rgb, scalar("amount", 100).div(100).max(0)), rgba.a);
+    else if (effect.kind === "gamma")
+      next = vec4(pow(max(rgba.rgb, vec3(0)), vec3(float(1).div(scalar("amount", 100).div(100).max(0.01)))), rgba.a);
     else if (effect.kind === "hue") next = vec4(hue(rgba.rgb, scalar("angle", 0).mul(Math.PI / 180)), rgba.a);
     else if (effect.kind === "chromaKey" || effect.kind === "colorKey") {
       const key = rgb("", [0, 100, 0]);
@@ -116,7 +191,9 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
       const value = luminance(rgba.rgb);
       const threshold = THREE.MathUtils.clamp((p.threshold ?? 50) / 100, 0, 1);
       const softness = Math.max(0.001, (p.softness ?? 10) / 100);
-      const keyed = p.invert ? smoothstep(threshold, threshold + softness, value) : float(1).sub(smoothstep(threshold - softness, threshold, value));
+      const keyed = p.invert
+        ? smoothstep(threshold, threshold + softness, value)
+        : float(1).sub(smoothstep(threshold - softness, threshold, value));
       next = vec4(rgba.rgb, rgba.a.mul(keyed));
     } else if (effect.kind === "monochrome") {
       const amount = scalar("amount", 100).div(100).clamp(0, 1);
@@ -124,7 +201,10 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
       next = vec4(mix(rgba.rgb, gray, amount), rgba.a);
     } else if (effect.kind === "invert") {
       const amount = scalar("amount", 100).div(100).clamp(0, 1);
-      next = vec4(mix(rgba.rgb, vec3(1).sub(rgba.rgb), amount), p.alpha ? mix(rgba.a, float(1).sub(rgba.a), amount) : rgba.a);
+      next = vec4(
+        mix(rgba.rgb, vec3(1).sub(rgba.rgb), amount),
+        p.alpha ? mix(rgba.a, float(1).sub(rgba.a), amount) : rgba.a,
+      );
     } else if (effect.kind === "colorRange") {
       const source = rgb("source", [100, 0, 0]);
       const target = rgb("target", [0, 0, 100]);
@@ -142,14 +222,19 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
     } else if (effect.kind === "gradient") {
       const angle = THREE.MathUtils.degToRad(p.angle ?? 0);
       const axis = vec2(Math.cos(angle), Math.sin(angle));
-      const position = coordinates.sub(0.5).dot(axis).add(0.5 + (p.offset ?? 0) / 100);
+      const position = coordinates
+        .sub(0.5)
+        .dot(axis)
+        .add(0.5 + (p.offset ?? 0) / 100);
       const ramp = smoothstep(0, 1, position);
       const gradient = mix(rgb("start", [0, 0, 0]), rgb("end", [100, 100, 100]), ramp);
       next = vec4(mix(rgba.rgb, gradient, scalar("amount", 100).div(100).clamp(0, 1)), rgba.a);
     } else if (effect.kind === "noise") {
       const scale = Math.max(1, p.scale ?? 120);
       const seed = p.seed ?? 0;
-      const random = fract(sin(dot(coordinates.mul(scale).floor().add(seed), vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
+      const random = fract(
+        sin(dot(coordinates.mul(scale).floor().add(seed), vec2(12.9898, 78.233))).mul(43758.5453),
+      ).sub(0.5);
       const amount = (p.amount ?? 15) / 100;
       const colored = vec3(random, fract(random.mul(17.17)).sub(0.5), fract(random.mul(31.73)).sub(0.5));
       next = vec4(max(vec3(0), rgba.rgb.add(p.monochrome ? vec3(random.mul(amount)) : colored.mul(amount))), rgba.a);
@@ -164,7 +249,13 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
     } else if (effect.kind === "blur" || effect.kind === "boundaryBlur") {
       const blurred = average(ringSamples(effectSample, coordinates, texel, scalar("radius", 4).max(0.25)));
       const amount = scalar("amount", 100).div(100).clamp(0, 1);
-      const blend = effect.kind === "boundaryBlur" ? float(1).sub(rgba.a).add(lumaEdge(effectSample, coordinates, texel, scalar("radius", 4).max(0.25))).mul(amount) : amount;
+      const blend =
+        effect.kind === "boundaryBlur"
+          ? float(1)
+              .sub(rgba.a)
+              .add(lumaEdge(effectSample, coordinates, texel, scalar("radius", 4).max(0.25)))
+              .mul(amount)
+          : amount;
       next = mix(rgba, blurred, min(1, blend));
     } else if (effect.kind === "directionalBlur") {
       const radius = scalar("radius", 8).max(0.25);
@@ -182,18 +273,28 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
       const blurred = average(ringSamples(effectSample, coordinates, texel, radius));
       const threshold = scalar("threshold", 55).div(100).clamp(0, 1);
       const light = smoothstep(threshold, threshold.add(0.2).min(1), luminance(blurred.rgb));
-      const emitted = blurred.rgb.mul(rgb("", [100, 100, 100])).mul(light).mul(scalar("amount", 100).div(100).max(0));
+      const emitted = blurred.rgb
+        .mul(rgb("", [100, 100, 100]))
+        .mul(light)
+        .mul(scalar("amount", 100).div(100).max(0));
       next = vec4(rgba.rgb.add(emitted), max(rgba.a, blurred.a.mul(light)));
     } else if (effect.kind === "outline") {
-      const alphaSamples = ringSamples(effectSample, coordinates, texel, scalar("width", 2).max(0.25), false).map((value) => value.a);
+      const alphaSamples = ringSamples(effectSample, coordinates, texel, scalar("width", 2).max(0.25), false).map(
+        (value) => value.a,
+      );
       let expanded = alphaSamples[0];
       for (let index = 1; index < alphaSamples.length; index++) expanded = max(expanded, alphaSamples[index]);
       const outlineAlpha = max(0, expanded.sub(rgba.a)).mul(scalar("opacity", 100).div(100).max(0));
-      next = vec4(rgba.rgb.add(rgb("", [0, 0, 0]).mul(outlineAlpha).mul(float(1).sub(rgba.a))), max(rgba.a, outlineAlpha));
+      next = vec4(
+        rgba.rgb.add(rgb("", [0, 0, 0]).mul(outlineAlpha).mul(float(1).sub(rgba.a))),
+        max(rgba.a, outlineAlpha),
+      );
     } else if (effect.kind === "shadow") {
       const angle = scalar("angle", 45).mul(Math.PI / 180);
       const offset = texel.mul(vec2(angle.cos(), angle.sin().negate())).mul(scalar("distance", 8).max(0));
-      const shadowSample = average(ringSamples(effectSample, coordinates.sub(offset), texel, scalar("blur", 3).max(0.25)));
+      const shadowSample = average(
+        ringSamples(effectSample, coordinates.sub(offset), texel, scalar("blur", 3).max(0.25)),
+      );
       const shadowAlpha = shadowSample.a.mul(scalar("opacity", 60).div(100).max(0)).mul(float(1).sub(rgba.a));
       next = vec4(rgba.rgb.add(rgb("", [0, 0, 0]).mul(shadowAlpha)), rgba.a.add(shadowAlpha));
     } else if (effect.kind === "wipe") {
@@ -214,7 +315,8 @@ export function applyClipEffectNodes({ resources, sample, effects, filterMasks, 
       next = vec4(rgba.rgb.mul(float(1).sub(edge.mul(amount))), rgba.a);
     }
 
-    if (effect.filterRegion) rgba = mix(previous, next, resolveRegion ? resolveRegion(effect) : filterMasks.fragment(effect.filterRegion));
+    if (effect.filterRegion)
+      rgba = mix(previous, next, resolveRegion ? resolveRegion(effect) : filterMasks.fragment(effect.filterRegion));
     else rgba = next;
   }
   return rgba;

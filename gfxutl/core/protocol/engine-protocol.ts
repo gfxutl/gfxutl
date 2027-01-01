@@ -16,11 +16,31 @@ export interface ExportSettings {
 }
 
 export type GeometryKind =
-  | "box" | "capsule" | "circle" | "cone" | "cylinder"
-  | "dodecahedron" | "icosahedron" | "octahedron" | "plane"
-  | "ring" | "sphere" | "tetrahedron" | "torus" | "torusKnot"
-  | "lathe" | "shape" | "extrude" | "tube" | "polyhedron" | "instancedBuffer"
-  | "edges" | "wireframe" | "buffer" | "text" | "text2d";
+  | "box"
+  | "capsule"
+  | "circle"
+  | "cone"
+  | "cylinder"
+  | "dodecahedron"
+  | "icosahedron"
+  | "octahedron"
+  | "plane"
+  | "ring"
+  | "sphere"
+  | "tetrahedron"
+  | "torus"
+  | "torusKnot"
+  | "lathe"
+  | "shape"
+  | "extrude"
+  | "tube"
+  | "polyhedron"
+  | "instancedBuffer"
+  | "edges"
+  | "wireframe"
+  | "buffer"
+  | "text"
+  | "text2d";
 
 export type MaterialKind = "basic" | "lambert" | "phong" | "standard" | "physical" | "toon" | "normal";
 export type BlendMode = "normal" | "add" | "multiply" | "subtract" | "none";
@@ -115,23 +135,60 @@ export interface SceneObjectSpec {
   id: string;
   geometry: GeometrySpec;
   material?: SceneMaterialSpec;
-  transform?: { position?: [number, number, number]; rotation?: [number, number, number]; quaternion?: [number, number, number, number]; scale?: [number, number, number] };
+  transform?: {
+    position?: [number, number, number];
+    rotation?: [number, number, number];
+    quaternion?: [number, number, number, number];
+    scale?: [number, number, number];
+  };
   renderOrder?: number;
   visible?: boolean;
   castShadow?: boolean;
   receiveShadow?: boolean;
   layer?: number;
   parentId?: string;
-  instances?: Array<{ position: [number, number, number]; rotation?: [number, number, number]; scale?: [number, number, number] }>;
+  instances?: Array<{
+    position: [number, number, number];
+    rotation?: [number, number, number];
+    scale?: [number, number, number];
+  }>;
   primitive?: "mesh" | "points" | "line" | "sprite";
 }
 
 export type ClipEffectKind =
-  | "transform" | "meshDeform"
-  | "brightness" | "tint" | "opacity" | "contrast" | "saturation" | "gamma" | "hue" | "chromaKey" | "vignette" | "pixelate"
-  | "monochrome" | "invert" | "colorKey" | "luminanceKey" | "colorRange" | "colorShift" | "gradient" | "noise" | "edge" | "sharpen"
-  | "blur" | "boundaryBlur" | "radialBlur" | "directionalBlur" | "lensBlur"
-  | "emission" | "glow" | "outline" | "shadow" | "wipe" | "displacement";
+  | "transform"
+  | "meshDeform"
+  | "brightness"
+  | "tint"
+  | "opacity"
+  | "contrast"
+  | "saturation"
+  | "gamma"
+  | "hue"
+  | "chromaKey"
+  | "vignette"
+  | "pixelate"
+  | "monochrome"
+  | "invert"
+  | "colorKey"
+  | "luminanceKey"
+  | "colorRange"
+  | "colorShift"
+  | "gradient"
+  | "noise"
+  | "edge"
+  | "sharpen"
+  | "blur"
+  | "boundaryBlur"
+  | "radialBlur"
+  | "directionalBlur"
+  | "lensBlur"
+  | "emission"
+  | "glow"
+  | "outline"
+  | "shadow"
+  | "wipe"
+  | "displacement";
 
 export interface FilterRegion {
   centerX: number;
@@ -220,13 +277,29 @@ export interface ClipMask {
 }
 
 export type KeyframeProperty =
-  | "positionX" | "positionY" | "positionZ"
-  | "scale" | "scaleX" | "scaleY"
-  | "rotation" | "rotationX" | "rotationY" | "opacity"
-  | "cropLeft" | "cropRight" | "cropTop" | "cropBottom"
-  | "volume" | "pan" | "speed"
-  | "fontSize" | "letterSpacing" | "textDepth" | "textOutlineWidth"
-  | "instanceCount" | "instanceSpacing"
+  | "positionX"
+  | "positionY"
+  | "positionZ"
+  | "scale"
+  | "scaleX"
+  | "scaleY"
+  | "rotation"
+  | "rotationX"
+  | "rotationY"
+  | "opacity"
+  | "cropLeft"
+  | "cropRight"
+  | "cropTop"
+  | "cropBottom"
+  | "volume"
+  | "pan"
+  | "speed"
+  | "fontSize"
+  | "letterSpacing"
+  | "textDepth"
+  | "textOutlineWidth"
+  | "instanceCount"
+  | "instanceSpacing"
   | `material.${"color" | "emissive" | "emissiveIntensity" | "roughness" | "metalness" | "clearcoat" | "clearcoatRoughness" | "transmission" | "thickness" | "ior" | "sheen" | "shininess" | "opacity" | "alphaTest" | "pointSize"}`
   | `particleSystem.${"count" | "size" | "spread" | "speed" | "color"}`
   | `animation.${string}.${"weight" | "timeScale" | "offset"}`
@@ -296,11 +369,30 @@ export interface CameraSettings {
 export type PreviewView = "camera" | "inspector";
 export type TransformHandleKind = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "rotation";
 export type CameraHandleKind = "translate-x" | "translate-y" | "translate-z" | "rotate-x" | "rotate-y" | "rotate-z";
-export interface CameraHandleTransform { position: [number, number, number]; target: [number, number, number] }
+export interface CameraHandleTransform {
+  position: [number, number, number];
+  target: [number, number, number];
+}
 /** Screen coordinates normalized to the preview canvas, with a top-left origin. */
-export interface PreviewScreenBounds { left: number; top: number; width: number; height: number }
-export interface PreviewTextCaretLocation { clipId: string; offset: number; position?: { x: number; y: number } }
-export interface PreviewPickResult { clipId?: string; handle?: TransformHandleKind; camera?: boolean; cameraHandle?: CameraHandleKind; textBounds?: PreviewScreenBounds; textCaretOffset?: number }
+export interface PreviewScreenBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+export interface PreviewTextCaretLocation {
+  clipId: string;
+  offset: number;
+  position?: { x: number; y: number };
+}
+export interface PreviewPickResult {
+  clipId?: string;
+  handle?: TransformHandleKind;
+  camera?: boolean;
+  cameraHandle?: CameraHandleKind;
+  textBounds?: PreviewScreenBounds;
+  textCaretOffset?: number;
+}
 
 export interface RendererSettings {
   occlusionCulling?: boolean;
@@ -396,9 +488,18 @@ export interface RendererStats {
   /** CPU submission time; excludes GPU completion. */
   frameMs: number;
   preview?: {
-    samples: number; p95Ms: number; queueMs: number; sceneMs: number; decodeMs: number;
-    pluginMs: number; submitMs: number; cacheHitRate: number;
-    skippedFrames: number; lastFrame: number; scale: number; gpuMs?: number;
+    samples: number;
+    p95Ms: number;
+    queueMs: number;
+    sceneMs: number;
+    decodeMs: number;
+    pluginMs: number;
+    submitMs: number;
+    cacheHitRate: number;
+    skippedFrames: number;
+    lastFrame: number;
+    scale: number;
+    gpuMs?: number;
   };
 }
 
@@ -434,7 +535,9 @@ export interface RenderClip {
   effects: ClipEffect[];
   colorGrading: ColorGradingSpec;
   /** User-defined inspector stack order. Pixel operations are evaluated in this order. */
-  propertyActionOrder?: Array<"transform" | "sceneGraph" | "keyframes" | "crop" | "colorGrading" | "effects" | "masks" | "audio" | "speed">;
+  propertyActionOrder?: Array<
+    "transform" | "sceneGraph" | "keyframes" | "crop" | "colorGrading" | "effects" | "masks" | "audio" | "speed"
+  >;
   /** Timeline filters at or in front of this clip, ordered by increasing Z. */
   filterStack: RenderFilter[];
   masks: ClipMask[];
@@ -533,23 +636,74 @@ export type EngineRequest = EngineRequestPayload & { generation?: number };
 type EngineRequestPayload =
   | { type: "project-reset" }
   | { type: "export-write-ack"; sequence: number; error?: string }
-  | { type: "export-media-register"; assetId: string; kind: "video" | "audio" | "image" | "model"; source: MediaFileSource; file: File; initFile?: File; svg?: SvgAssetSpec; hasAudio?: boolean }
+  | {
+      type: "export-media-register";
+      assetId: string;
+      kind: "video" | "audio" | "image" | "model";
+      source: MediaFileSource;
+      file: File;
+      initFile?: File;
+      svg?: SvgAssetSpec;
+      hasAudio?: boolean;
+    }
   | { type: "font-release"; fontIds: string[] }
-  | { type: "init"; canvas: OffscreenCanvas; port: MessagePort; width: number; height: number; dpr: number; previewCache?: { enabled: boolean; maxBytes: number }; mediaBufferMaxBytes?: number }
+  | {
+      type: "init";
+      canvas: OffscreenCanvas;
+      port: MessagePort;
+      width: number;
+      height: number;
+      dpr: number;
+      previewCache?: { enabled: boolean; maxBytes: number };
+      mediaBufferMaxBytes?: number;
+    }
   | { type: "attach-canvas"; canvas: OffscreenCanvas; width: number; height: number; dpr: number }
   | { type: "resize"; width: number; height: number; dpr: number }
   | { type: "media-buffer-ready"; assetId: string }
-  | { type: "render"; sequence: number; requestedAt?: number; skippedFrames?: number; time: number; cache: boolean; mode: "realtime" | "playback"; fps: number; previewView: PreviewView; focusClipId?: string; sceneSettingsPatch?: SceneSettingsPatch }
+  | {
+      type: "render";
+      sequence: number;
+      requestedAt?: number;
+      skippedFrames?: number;
+      time: number;
+      cache: boolean;
+      mode: "realtime" | "playback";
+      fps: number;
+      previewView: PreviewView;
+      focusClipId?: string;
+      sceneSettingsPatch?: SceneSettingsPatch;
+    }
   | { type: "timeline-sync"; snapshot: TimelineSnapshot }
   | { type: "timeline-patch"; patch: TimelinePatch }
   | { type: "inspect-media"; requestId: string; assetId: string; source: MediaFileSource; file: File; initFile?: File }
-  | { type: "inspect-image"; requestId: string; assetId: string; source: MediaFileSource; file: File; svg?: SvgAssetSpec }
+  | {
+      type: "inspect-image";
+      requestId: string;
+      assetId: string;
+      source: MediaFileSource;
+      file: File;
+      svg?: SvgAssetSpec;
+    }
   | { type: "inspect-model"; requestId: string; assetId: string; source: MediaFileSource; file: File }
   | { type: "media-buffer-plan"; graph: MediaReadGraph }
-  | { type: "media-buffer-load"; assetId: string; kind: "video" | "audio" | "image" | "model"; source: MediaFileSource; file: File; initFile?: File; svg?: SvgAssetSpec }
+  | {
+      type: "media-buffer-load";
+      assetId: string;
+      kind: "video" | "audio" | "image" | "model";
+      source: MediaFileSource;
+      file: File;
+      initFile?: File;
+      svg?: SvgAssetSpec;
+    }
   | { type: "release-media"; assetId: string }
   | { type: "decode-audio-preview"; requestId: string; assetId: string; startTime: number; endTime: number }
-  | { type: "media-thumbnail"; requestId: string; assetId: string; time: number; timeline?: { width: number; height: number } }
+  | {
+      type: "media-thumbnail";
+      requestId: string;
+      assetId: string;
+      time: number;
+      timeline?: { width: number; height: number };
+    }
   | { type: "cancel-request"; requestId: string }
   | { type: "geometry-upsert"; object: SceneObjectSpec }
   | { type: "geometry-remove"; id: string }
@@ -559,21 +713,49 @@ type EngineRequestPayload =
   | { type: "transform-handles"; clipId?: string }
   | { type: "text-caret"; clipId?: string; offset: number; visible: boolean }
   | { type: "camera-handles"; visible: boolean }
-  | { type: "camera-handle-drag"; requestId: string; phase: "start"; handle: CameraHandleKind; ndcX: number; ndcY: number }
+  | {
+      type: "camera-handle-drag";
+      requestId: string;
+      phase: "start";
+      handle: CameraHandleKind;
+      ndcX: number;
+      ndcY: number;
+    }
   | { type: "camera-handle-drag"; requestId: string; phase: "move" | "end"; ndcX: number; ndcY: number }
   | { type: "pick"; requestId: string; ndcX: number; ndcY: number }
   | { type: "plugin-load"; requestId: string; plugin: RendererPluginBundle }
   | { type: "plugin-unload"; pluginId: string }
-  | { type: "export"; requestId: string; settings: ExportSettings; duration: number; clips: RenderClip[]; sceneSettings: SceneSettings; audioChannels: "stereo" | "mono" }
+  | {
+      type: "export";
+      requestId: string;
+      settings: ExportSettings;
+      duration: number;
+      clips: RenderClip[];
+      sceneSettings: SceneSettings;
+      audioChannels: "stereo" | "mono";
+    }
   | { type: "export-cancel"; requestId: string }
-  | { type: "export-still"; requestId: string; width: number; height: number; time: number; clips: RenderClip[]; sceneSettings: SceneSettings }
+  | {
+      type: "export-still";
+      requestId: string;
+      width: number;
+      height: number;
+      time: number;
+      clips: RenderClip[];
+      sceneSettings: SceneSettings;
+    }
   | { type: "preview-cache-settings"; enabled: boolean; maxBytes: number }
   | { type: "clear-cache" };
 
 export type EngineResponse = EngineResponsePayload & { generation?: number };
 
 type EngineResponsePayload =
-  | { type: "ready"; backend: "webgpu" | "webgl2"; mediaBunnyReady: boolean; cameraProjection: "orthographic" | "perspective" }
+  | {
+      type: "ready";
+      backend: "webgpu" | "webgl2";
+      mediaBunnyReady: boolean;
+      cameraProjection: "orthographic" | "perspective";
+    }
   | {
       type: "media-info";
       requestId: string;
@@ -586,9 +768,20 @@ type EngineResponsePayload =
       hasAudio?: boolean;
       sourceProfile?: SourceIoProfile;
     }
-  | { type: "audio-preview-data"; requestId: string; chunks: Array<{ timestamp: number; duration: number; sampleRate: number; channels: ArrayBuffer[] }> }
+  | {
+      type: "audio-preview-data";
+      requestId: string;
+      chunks: Array<{ timestamp: number; duration: number; sampleRate: number; channels: ArrayBuffer[] }>;
+    }
   | { type: "media-thumbnail"; requestId: string; bitmap?: ImageBitmap; frame?: VideoFrame; peaks?: number[] }
-  | { type: "export-write"; requestId: string; sequence: number; target: "media" | "init"; data: Uint8Array<ArrayBuffer>; position: number }
+  | {
+      type: "export-write";
+      requestId: string;
+      sequence: number;
+      target: "media" | "init";
+      data: Uint8Array<ArrayBuffer>;
+      position: number;
+    }
   | { type: "export-progress"; requestId: string; progress: number }
   | { type: "export-complete"; requestId: string; buffer: ArrayBuffer; mimeType: string; initBuffer?: ArrayBuffer }
   | { type: "export-canceled"; requestId: string }
@@ -602,7 +795,22 @@ type EngineResponsePayload =
   | { type: "camera-handle-drag-result"; requestId: string; transform?: CameraHandleTransform }
   | { type: "plugin-state"; plugin: RendererPluginInfo; requestId?: string }
   | { type: "cache"; usedBytes: number; maxBytes: number; entries: number }
-  | { type: "media-buffer-state"; totalEstimatedBytes?: number; totalBudgetBytes?: number; renderTargetBytes?: number; cpuBytes?: number; gpuBytes?: number; sourceBytes?: number; overBudgetBytes?: number; usedBytes: number; maxBytes: number; instanceCount: number; residentAssetIds: string[]; requestedAssetIds: string[]; skippedAssetIds: string[] }
+  | {
+      type: "media-buffer-state";
+      totalEstimatedBytes?: number;
+      totalBudgetBytes?: number;
+      renderTargetBytes?: number;
+      cpuBytes?: number;
+      gpuBytes?: number;
+      sourceBytes?: number;
+      overBudgetBytes?: number;
+      usedBytes: number;
+      maxBytes: number;
+      instanceCount: number;
+      residentAssetIds: string[];
+      requestedAssetIds: string[];
+      skippedAssetIds: string[];
+    }
   | {
       type: "render-complete";
       sequence: number;

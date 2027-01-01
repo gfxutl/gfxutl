@@ -1,6 +1,11 @@
 import type { MediaAsset, TimelineClip } from "./types";
 
-export function resolveTimelineKeyframeTime(requestedTime: number, duration: number, fps: number, snapEnabled: boolean) {
+export function resolveTimelineKeyframeTime(
+  requestedTime: number,
+  duration: number,
+  fps: number,
+  snapEnabled: boolean,
+) {
   const safeDuration = Math.max(0, Number.isFinite(duration) ? duration : 0);
   const clamped = Math.max(0, Math.min(safeDuration, Number.isFinite(requestedTime) ? requestedTime : 0));
   if (!snapEnabled) return clamped;
@@ -16,11 +21,13 @@ export function shouldScaleTimelineKeyframesWithDuration(
   clip: Pick<TimelineClip, "kind">,
   asset?: Pick<MediaAsset, "kind">,
 ) {
-  return clip.kind !== "video"
-    && clip.kind !== "audio"
-    && asset?.kind !== "video"
-    && asset?.kind !== "audio"
-    && asset?.kind !== "image";
+  return (
+    clip.kind !== "video" &&
+    clip.kind !== "audio" &&
+    asset?.kind !== "video" &&
+    asset?.kind !== "audio" &&
+    asset?.kind !== "image"
+  );
 }
 
 export function scaleTimelineKeyframeTimes<T extends { time: number }>(

@@ -3,15 +3,70 @@ import type { FontVariationSettings } from "../fonts/font-variation";
 
 export type TrackKind = "video" | "audio" | "title" | "object" | "filter" | "group";
 
-export type ClipPropertyActionKind = "transform" | "sceneGraph" | "keyframes" | "crop" | "colorGrading" | "effects" | "masks" | "audio" | "speed";
+export type ClipPropertyActionKind =
+  "transform" | "sceneGraph" | "keyframes" | "crop" | "colorGrading" | "effects" | "masks" | "audio" | "speed";
 
 export interface ClipPropertyAction {
   id: string;
   kind: ClipPropertyActionKind;
 }
 
-import type { AudioProcessingSpec, ClipEffect, ClipKeyframe, ClipMask, ColorGradingSpec, ExportSettings, GeometrySpec, ModelAnimationLayerSpec, ModelBonePoseSpec, SceneMaterialSpec, SceneSettings, SourceIoProfile } from "../protocol/engine-protocol";
-export type { AudioProcessingSpec, BackgroundSettings, BlendMode, CameraHandleKind, CameraHandleTransform, CameraSettings, ClipEffect, ClipEffectKind, ClipKeyframe, ClipMask, ColorGradingSpec, EngineRequest, EngineResponse, ExportSettings, FilterRegion, GeometryKind, GeometrySpec, KeyframeProperty, LightKind, LightSpec, MaterialKind, ModelAnimationLayerSpec, ModelBonePoseSpec, ParticleSystemSpec, PreviewPickResult, PreviewView, RendererSettings, RendererStats, RenderClip, RenderFilter, SceneKeyframe, SceneMaterialSpec, SceneObjectSpec, SceneSettings, SceneSettingsPatch, SourceIoProfile, TimelinePatch, TimelineSnapshot, ToneMappingKind, TransformHandleKind } from "../protocol/engine-protocol";
+import type {
+  AudioProcessingSpec,
+  ClipEffect,
+  ClipKeyframe,
+  ClipMask,
+  ColorGradingSpec,
+  ExportSettings,
+  GeometrySpec,
+  ModelAnimationLayerSpec,
+  ModelBonePoseSpec,
+  SceneMaterialSpec,
+  SceneSettings,
+  SourceIoProfile,
+} from "../protocol/engine-protocol";
+export type {
+  AudioProcessingSpec,
+  BackgroundSettings,
+  BlendMode,
+  CameraHandleKind,
+  CameraHandleTransform,
+  CameraSettings,
+  ClipEffect,
+  ClipEffectKind,
+  ClipKeyframe,
+  ClipMask,
+  ColorGradingSpec,
+  EngineRequest,
+  EngineResponse,
+  ExportSettings,
+  FilterRegion,
+  GeometryKind,
+  GeometrySpec,
+  KeyframeProperty,
+  LightKind,
+  LightSpec,
+  MaterialKind,
+  ModelAnimationLayerSpec,
+  ModelBonePoseSpec,
+  ParticleSystemSpec,
+  PreviewPickResult,
+  PreviewView,
+  RendererSettings,
+  RendererStats,
+  RenderClip,
+  RenderFilter,
+  SceneKeyframe,
+  SceneMaterialSpec,
+  SceneObjectSpec,
+  SceneSettings,
+  SceneSettingsPatch,
+  SourceIoProfile,
+  TimelinePatch,
+  TimelineSnapshot,
+  ToneMappingKind,
+  TransformHandleKind,
+} from "../protocol/engine-protocol";
 
 export interface MediaAsset {
   id: string;
@@ -151,8 +206,13 @@ export interface CacheState {
 }
 
 export interface MediaBufferStatus {
-  totalEstimatedBytes?: number; totalBudgetBytes?: number; renderTargetBytes?: number;
-  cpuBytes?: number; gpuBytes?: number; sourceBytes?: number; overBudgetBytes?: number;
+  totalEstimatedBytes?: number;
+  totalBudgetBytes?: number;
+  renderTargetBytes?: number;
+  cpuBytes?: number;
+  gpuBytes?: number;
+  sourceBytes?: number;
+  overBudgetBytes?: number;
   usedBytes: number;
   maxBytes: number;
   entries: number;
@@ -189,9 +249,7 @@ export interface EditorSettings {
   autoKeyEnabled: boolean;
 }
 
-export type EditorDialogState =
-  | { kind: "new-project" }
-  | { kind: "rename-marker"; markerId: string; value: string };
+export type EditorDialogState = { kind: "new-project" } | { kind: "rename-marker"; markerId: string; value: string };
 
 export interface EditorState {
   projectName: string;
@@ -260,12 +318,14 @@ declare global {
       suggestedName?: string;
       types?: Array<{ description: string; accept: Record<string, string[]> }>;
     }) => Promise<FileSystemFileHandle>;
-    queryLocalFonts?: (options?: { postscriptNames?: string[] }) => Promise<Array<{
-      postscriptName: string;
-      fullName: string;
-      family: string;
-      style: string;
-      blob(): Promise<Blob>;
-    }>>;
+    queryLocalFonts?: (options?: { postscriptNames?: string[] }) => Promise<
+      Array<{
+        postscriptName: string;
+        fullName: string;
+        family: string;
+        style: string;
+        blob(): Promise<Blob>;
+      }>
+    >;
   }
 }

@@ -1,6 +1,5 @@
 export type PreviewTabShortcutTarget =
-  | { kind: "view"; view: "inspector" | "camera" }
-  | { kind: "clip"; clipId: string };
+  { kind: "view"; view: "inspector" | "camera" } | { kind: "clip"; clipId: string };
 
 export interface PreviewTabShortcutKey {
   key: string;

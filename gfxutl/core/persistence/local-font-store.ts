@@ -5,7 +5,7 @@ const FONT_CATALOG_KEY = "gfxutl:local-fonts:catalog:v1";
 const FONT_DATA_PREFIX = "gfxutl:local-fonts:data:v1:";
 
 export async function loadLocalFontCatalog() {
-  return await get<FontFaceInfo[]>(FONT_CATALOG_KEY) ?? [];
+  return (await get<FontFaceInfo[]>(FONT_CATALOG_KEY)) ?? [];
 }
 
 export async function saveLocalFontCatalog(fonts: FontFaceInfo[]) {

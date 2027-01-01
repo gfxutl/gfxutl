@@ -20,11 +20,40 @@ const originalGlobals = new Map();
 before(async () => {
   window = new Window({ url: "http://localhost/" });
   const globals = {
-    window, document: window.document, navigator: window.navigator, localStorage: window.localStorage, CSS: window.CSS,
+    window,
+    document: window.document,
+    navigator: window.navigator,
+    localStorage: window.localStorage,
+    CSS: window.CSS,
     IS_REACT_ACT_ENVIRONMENT: true,
   };
-  for (const key of ["HTMLElement", "Element", "Node", "NodeFilter", "Document", "DOMRect", "HTMLInputElement", "HTMLButtonElement", "HTMLTextAreaElement", "HTMLSelectElement", "HTMLAnchorElement", "SVGElement", "ShadowRoot", "MutationObserver", "ResizeObserver", "IntersectionObserver", "KeyboardEvent", "MouseEvent", "Event", "CustomEvent", "InputEvent", "FocusEvent"]) globals[key] = window[key];
-  for (const key of ["requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle"]) globals[key] = window[key].bind(window);
+  for (const key of [
+    "HTMLElement",
+    "Element",
+    "Node",
+    "NodeFilter",
+    "Document",
+    "DOMRect",
+    "HTMLInputElement",
+    "HTMLButtonElement",
+    "HTMLTextAreaElement",
+    "HTMLSelectElement",
+    "HTMLAnchorElement",
+    "SVGElement",
+    "ShadowRoot",
+    "MutationObserver",
+    "ResizeObserver",
+    "IntersectionObserver",
+    "KeyboardEvent",
+    "MouseEvent",
+    "Event",
+    "CustomEvent",
+    "InputEvent",
+    "FocusEvent",
+  ])
+    globals[key] = window[key];
+  for (const key of ["requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle"])
+    globals[key] = window[key].bind(window);
   for (const [key, value] of Object.entries(globals)) {
     originalGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -49,7 +78,10 @@ before(async () => {
   ({ Slider } = await server.ssrLoadModule("/components/ui/slider.tsx"));
   ({ UIProvider } = await server.ssrLoadModule("/components/ui/provider.tsx"));
   const style = window.document.createElement("style");
-  style.textContent = (await readFile(new URL("../styles.css", import.meta.url), "utf8")).replace(/^@import[^;]+;/gm, "");
+  style.textContent = (await readFile(new URL("../styles.css", import.meta.url), "utf8")).replace(
+    /^@import[^;]+;/gm,
+    "",
+  );
   window.document.head.append(style);
   // Happy DOM ANDs comma-separated queries; equivalent individual rules model browser OR semantics.
   const sheet = style.sheet;
@@ -93,10 +125,21 @@ async function inputValue(element, value) {
 test("recording controls validate exact values and retain settings when hidden", async () => {
   window.localStorage.removeItem("gfxutl:recording-settings:v1");
   const { RecordingPanel } = await server.ssrLoadModule("/components/recording-panel.tsx");
-  const props = { active: true, directoryName: "/media", onChooseDirectory: async () => {}, createDestination: async () => { throw new Error("must not record in settings test"); }, onRecordingChange: () => {} };
+  const props = {
+    active: true,
+    directoryName: "/media",
+    onChooseDirectory: async () => {},
+    createDestination: async () => {
+      throw new Error("must not record in settings test");
+    },
+    onRecordingChange: () => {},
+  };
   await render(React.createElement(RecordingPanel, props));
   const panel = () => window.document.querySelector(".recording-panel");
-  const field = (label) => [...panel().querySelectorAll("label.recording-field")].find((element) => element.firstElementChild.textContent === label)?.querySelector("input, select");
+  const field = (label) =>
+    [...panel().querySelectorAll("label.recording-field")]
+      .find((element) => element.firstElementChild.textContent === label)
+      ?.querySelector("input, select");
   assert.equal(field("出力フレームレート").value, "60");
   assert.equal(field("映像ビットレート").value, "12");
   await inputValue(field("出力フレームレート"), "0");
@@ -111,10 +154,15 @@ test("recording controls validate exact values and retain settings when hidden",
   assert.equal(field("出力フレームレート").value, "120");
   assert.equal(field("映像ビットレート").value, "18.5");
   assert.equal(JSON.parse(window.localStorage.getItem("gfxutl:recording-settings:v1")).videoBitrate, 18_500_000);
-  const button = [...panel().querySelectorAll(".recording-presets button")].find((element) => element.textContent === "59.94");
+  const button = [...panel().querySelectorAll(".recording-presets button")].find(
+    (element) => element.textContent === "59.94",
+  );
   await React.act(async () => button.click());
   assert.equal(Number(field("出力フレームレート").value), 60000 / 1001);
-  const checkbox = (label) => [...panel().querySelectorAll(".ui-checkbox")].find((element) => element.textContent.includes(label)).querySelector("input");
+  const checkbox = (label) =>
+    [...panel().querySelectorAll(".ui-checkbox")]
+      .find((element) => element.textContent.includes(label))
+      .querySelector("input");
   await React.act(async () => checkbox("画面を収録").click());
   assert.match(panel().querySelector('[role="alert"]').textContent, /画面またはマイク/);
   assert.equal(checkbox("共有元の音声").disabled, true);
@@ -129,8 +177,19 @@ test("recording controls validate exact values and retain settings when hidden",
 test("recording format selection updates codecs, persists MP4 and restores WebM-compatible choices", async () => {
   window.localStorage.removeItem("gfxutl:recording-settings:v1");
   const { RecordingPanel } = await server.ssrLoadModule("/components/recording-panel.tsx");
-  const props = { active: true, directoryName: "/media", onChooseDirectory: async () => {}, createDestination: async () => { throw new Error("must not record in format test"); }, onRecordingChange: () => {} };
-  const field = (label) => [...window.document.querySelectorAll("label.recording-field")].find((element) => element.firstElementChild.textContent === label);
+  const props = {
+    active: true,
+    directoryName: "/media",
+    onChooseDirectory: async () => {},
+    createDestination: async () => {
+      throw new Error("must not record in format test");
+    },
+    onRecordingChange: () => {},
+  };
+  const field = (label) =>
+    [...window.document.querySelectorAll("label.recording-field")].find(
+      (element) => element.firstElementChild.textContent === label,
+    );
   const select = async (label, value) => {
     await React.act(async () => {
       const element = field(label).querySelector("select");
@@ -141,10 +200,16 @@ test("recording format selection updates codecs, persists MP4 and restores WebM-
   try {
     await render(React.createElement(RecordingPanel, props));
     assert.equal(field("収録形式").querySelector("select").value, "webm");
-    assert.deepEqual([...field("映像コーデック").querySelectorAll("option")].map((option) => option.value), ["vp9", "vp8", "av1"]);
+    assert.deepEqual(
+      [...field("映像コーデック").querySelectorAll("option")].map((option) => option.value),
+      ["vp9", "vp8", "av1"],
+    );
     await select("収録形式", "mp4");
     assert.equal(field("映像コーデック").querySelector("select").value, "avc");
-    assert.deepEqual([...field("映像コーデック").querySelectorAll("option")].map((option) => option.value), ["avc", "hevc", "av1"]);
+    assert.deepEqual(
+      [...field("映像コーデック").querySelectorAll("option")].map((option) => option.value),
+      ["avc", "hevc", "av1"],
+    );
     assert.match(field("音声コーデック").textContent, /AAC/);
     assert.equal(window.document.querySelector(".recording-heading > span").textContent, "MP4");
     await select("映像コーデック", "hevc");
@@ -170,9 +235,23 @@ test("recording permission preparation survives media tab changes and disables m
   const descriptor = Object.getOwnPropertyDescriptor(window.navigator, "mediaDevices");
   let rejectPermission;
   const changes = [];
-  const devices = { enumerateDevices: async () => [], getDisplayMedia: () => new Promise((_resolve, reject) => { rejectPermission = reject; }) };
+  const devices = {
+    enumerateDevices: async () => [],
+    getDisplayMedia: () =>
+      new Promise((_resolve, reject) => {
+        rejectPermission = reject;
+      }),
+  };
   Object.defineProperty(window.navigator, "mediaDevices", { configurable: true, value: devices });
-  const props = { active: true, directoryName: "/media", onChooseDirectory: async () => {}, createDestination: async () => { throw new Error("permission was canceled"); }, onRecordingChange: (busy) => changes.push(busy) };
+  const props = {
+    active: true,
+    directoryName: "/media",
+    onChooseDirectory: async () => {},
+    createDestination: async () => {
+      throw new Error("permission was canceled");
+    },
+    onRecordingChange: (busy) => changes.push(busy),
+  };
   try {
     await render(React.createElement(RecordingPanel, props));
     await React.act(async () => window.document.querySelector(".recording-submit").click());
@@ -200,9 +279,13 @@ async function previewController(moduleServer = server) {
   let controller;
   try {
     for (const name of startup) EditorController.prototype[name] = async () => {};
-    controller = new EditorController(() => { throw new Error("Tests must not start a renderer worker"); });
+    controller = new EditorController(() => {
+      throw new Error("Tests must not start a renderer worker");
+    });
   } finally {
-    startup.forEach((name, index) => { EditorController.prototype[name] = originals[index]; });
+    startup.forEach((name, index) => {
+      EditorController.prototype[name] = originals[index];
+    });
   }
   const messages = [];
   const renders = [];
@@ -213,8 +296,28 @@ async function previewController(moduleServer = server) {
   controller.resizePreview = () => {};
   controller.schedulePersistence = () => {};
   controller.invalidatePreviewCache = () => {};
-  const clip = { id: "text-1", kind: "title", textMode: "2d", text: "Original", name: "Original", start: 0, duration: 5, y: 0, offset: 0, color: "#ffffff" };
-  controller.state = { ...controller.getSnapshot(), clips: [clip], assets: [], activePreviewClipId: clip.id, selectedClipId: clip.id, selectedClipIds: [clip.id], previewClipTabs: [clip.id], projectDirty: false };
+  const clip = {
+    id: "text-1",
+    kind: "title",
+    textMode: "2d",
+    text: "Original",
+    name: "Original",
+    start: 0,
+    duration: 5,
+    y: 0,
+    offset: 0,
+    color: "#ffffff",
+  };
+  controller.state = {
+    ...controller.getSnapshot(),
+    clips: [clip],
+    assets: [],
+    activePreviewClipId: clip.id,
+    selectedClipId: clip.id,
+    selectedClipIds: [clip.id],
+    previewClipTabs: [clip.id],
+    projectDirty: false,
+  };
   return { controller, clip, messages, renders };
 }
 
@@ -223,27 +326,65 @@ test("GitHub plugin sources normalize repository, revision and package directory
   const expected = { kind: "github", repository: "owner/plugin", ref: "v1.2.3", path: "packages/example" };
   assert.deepEqual(resolveGitHubPluginSource("owner/plugin@v1.2.3", "", "packages/example"), expected);
   assert.deepEqual(resolveGitHubPluginSource("https://github.com/owner/plugin/tree/v1.2.3/packages/example"), expected);
-  assert.deepEqual(resolveGitHubPluginSource("https://cdn.jsdelivr.net/gh/owner/plugin@v1.2.3/packages/example/package.json"), expected);
-  assert.deepEqual(resolveGitHubPluginSource("https://github.com/owner/plugin.git", "v1.2.3", "packages/example"), expected);
+  assert.deepEqual(
+    resolveGitHubPluginSource("https://cdn.jsdelivr.net/gh/owner/plugin@v1.2.3/packages/example/package.json"),
+    expected,
+  );
+  assert.deepEqual(
+    resolveGitHubPluginSource("https://github.com/owner/plugin.git", "v1.2.3", "packages/example"),
+    expected,
+  );
   assert.equal(resolveGitHubPluginSource("owner/plugin").ref, "latest");
-  const branch = resolveGitHubPluginSource("https://github.com/owner/plugin/tree/feature/color/packages/example", "feature/color");
+  const branch = resolveGitHubPluginSource(
+    "https://github.com/owner/plugin/tree/feature/color/packages/example",
+    "feature/color",
+  );
   assert.equal(branch.path, "packages/example");
-  assert.equal(githubPluginBaseUrl(branch), "https://cdn.jsdelivr.net/gh/owner/plugin@feature%2Fcolor/packages/example/");
-  for (const invalid of ["owner", "https://example.com/owner/plugin", "http://github.com/owner/plugin", "owner/..", "javascript:alert(1)"]) assert.throws(() => resolveGitHubPluginSource(invalid));
+  assert.equal(
+    githubPluginBaseUrl(branch),
+    "https://cdn.jsdelivr.net/gh/owner/plugin@feature%2Fcolor/packages/example/",
+  );
+  for (const invalid of [
+    "owner",
+    "https://example.com/owner/plugin",
+    "http://github.com/owner/plugin",
+    "owner/..",
+    "javascript:alert(1)",
+  ])
+    assert.throws(() => resolveGitHubPluginSource(invalid));
   assert.throws(() => resolveGitHubPluginSource("owner/plugin", "main", "../outside"));
 });
 
 test("jsDelivr resolves relative modules, JSON and versioned npm dependencies on demand", async () => {
-  const { JsDelivrPluginResolver, resolveGitHubPluginSource } = await server.ssrLoadModule("/core/plugins/plugin-cdn.ts");
+  const { JsDelivrPluginResolver, resolveGitHubPluginSource } =
+    await server.ssrLoadModule("/core/plugins/plugin-cdn.ts");
   const base = "https://cdn.jsdelivr.net/gh/owner/plugin@v1/packages/example/";
   const files = new Map([
-    [`${base}package.json`, JSON.stringify({ name: "test-plugin", version: "1.0.0", gfxutl: { renderer: "./src/main.ts" }, dependencies: { "tiny-helper": "^1.0.0", "@scope/peer": "~2" } })],
+    [
+      `${base}package.json`,
+      JSON.stringify({
+        name: "test-plugin",
+        version: "1.0.0",
+        gfxutl: { renderer: "./src/main.ts" },
+        dependencies: { "tiny-helper": "^1.0.0", "@scope/peer": "~2" },
+      }),
+    ],
     [`${base}src/main.ts`, "import {value} from './lib/value'; export default () => value;"],
     [`${base}src/lib/value.ts`, "export const value = 42;"],
     [`${base}src/settings.json`, '{"size":2}'],
-    ["https://cdn.jsdelivr.net/npm/tiny-helper@%5E1.0.0/package.json", JSON.stringify({ name: "tiny-helper", version: "1.2.0", exports: { "./browser": { browser: "./dist/browser.js" } } })],
+    [
+      "https://cdn.jsdelivr.net/npm/tiny-helper@%5E1.0.0/package.json",
+      JSON.stringify({
+        name: "tiny-helper",
+        version: "1.2.0",
+        exports: { "./browser": { browser: "./dist/browser.js" } },
+      }),
+    ],
     ["https://cdn.jsdelivr.net/npm/tiny-helper@1.2.0/dist/browser.js", "export default 7;"],
-    ["https://cdn.jsdelivr.net/npm/@scope/peer@~2/package.json", JSON.stringify({ name: "@scope/peer", version: "2.3.0", exports: { "./*": "./*.mjs" } })],
+    [
+      "https://cdn.jsdelivr.net/npm/@scope/peer@~2/package.json",
+      JSON.stringify({ name: "@scope/peer", version: "2.3.0", exports: { "./*": "./*.mjs" } }),
+    ],
     ["https://cdn.jsdelivr.net/npm/@scope/peer@2.3.0/tools.mjs", "export const tools = true;"],
   ]);
   const calls = [];
@@ -252,7 +393,9 @@ test("jsDelivr resolves relative modules, JSON and versioned npm dependencies on
     assert.equal(options.credentials, "omit");
     return new Response(files.get(url) ?? "Missing", { status: files.has(url) ? 200 : 404 });
   };
-  const resolver = new JsDelivrPluginResolver(resolveGitHubPluginSource("owner/plugin", "v1", "packages/example"), { fetch: fetcher });
+  const resolver = new JsDelivrPluginResolver(resolveGitHubPluginSource("owner/plugin", "v1", "packages/example"), {
+    fetch: fetcher,
+  });
   const plugin = await resolver.readPackage();
   assert.equal(plugin.entry, "src/main.ts");
   assert.equal(plugin.name, "test-plugin");
@@ -266,7 +409,10 @@ test("jsDelivr resolves relative modules, JSON and versioned npm dependencies on
   const dependency = await resolver.resolve("tiny-helper/browser", entry);
   assert.equal(dependency, "https://cdn.jsdelivr.net/npm/tiny-helper@1.2.0/dist/browser.js");
   assert.equal(await resolver.load(dependency), "export default 7;");
-  assert.equal(await resolver.resolve("@scope/peer/tools", entry), "https://cdn.jsdelivr.net/npm/@scope/peer@2.3.0/tools.mjs");
+  assert.equal(
+    await resolver.resolve("@scope/peer/tools", entry),
+    "https://cdn.jsdelivr.net/npm/@scope/peer@2.3.0/tools.mjs",
+  );
   await assert.rejects(resolver.resolve("undeclared", entry), /package.json/);
   await assert.rejects(resolver.resolve("../../outside.js", entry), /パッケージ外/);
   assert.equal(await resolver.load("https://example.com/unknown.js"), null);
@@ -274,28 +420,63 @@ test("jsDelivr resolves relative modules, JSON and versioned npm dependencies on
 });
 
 test("jsDelivr plugin loading reports missing, oversized and canceled downloads", async () => {
-  const { readGitHubRendererPluginPackage, resolveGitHubPluginSource } = await server.ssrLoadModule("/core/plugins/plugin-cdn.ts");
+  const { readGitHubRendererPluginPackage, resolveGitHubPluginSource } =
+    await server.ssrLoadModule("/core/plugins/plugin-cdn.ts");
   const source = resolveGitHubPluginSource("owner/plugin", "main");
-  await assert.rejects(readGitHubRendererPluginPackage(source, { fetch: async () => new Response("Missing", { status: 404 }) }), /package.json/);
-  await assert.rejects(readGitHubRendererPluginPackage(source, { fetch: async () => new Response("Failure", { status: 503 }) }), /HTTP 503/);
-  await assert.rejects(readGitHubRendererPluginPackage(source, { fetch: async () => new Response("x".repeat(4 * 1024 * 1024 + 1)) }), /4 MiB/);
+  await assert.rejects(
+    readGitHubRendererPluginPackage(source, { fetch: async () => new Response("Missing", { status: 404 }) }),
+    /package.json/,
+  );
+  await assert.rejects(
+    readGitHubRendererPluginPackage(source, { fetch: async () => new Response("Failure", { status: 503 }) }),
+    /HTTP 503/,
+  );
+  await assert.rejects(
+    readGitHubRendererPluginPackage(source, { fetch: async () => new Response("x".repeat(4 * 1024 * 1024 + 1)) }),
+    /4 MiB/,
+  );
   const abort = new AbortController();
   abort.abort();
   let fetched = false;
-  await assert.rejects(readGitHubRendererPluginPackage(source, { signal: abort.signal, fetch: async () => { fetched = true; return new Response("{}"); } }), { name: "AbortError" });
+  await assert.rejects(
+    readGitHubRendererPluginPackage(source, {
+      signal: abort.signal,
+      fetch: async () => {
+        fetched = true;
+        return new Response("{}");
+      },
+    }),
+    { name: "AbortError" },
+  );
   assert.equal(fetched, false);
 });
 
 test("GitHub plugins bundle through jsDelivr, reload after project restore and cancel on removal", async () => {
   const { controller } = await previewController();
-  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule("/core/project/project-document.ts");
+  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule(
+    "/core/project/project-document.ts",
+  );
   const originalFetch = globalThis.fetch;
   const base = "https://cdn.jsdelivr.net/gh/owner/plugin@v1/";
   const files = new Map([
-    [`${base}package.json`, JSON.stringify({ name: "remote-example", version: "1.0.0", gfxutl: { renderer: "index.ts" }, dependencies: { "math-helper": "^1" } })],
-    [`${base}index.ts`, "import {add} from 'math-helper'; import settings from './settings.json'; export default () => add(settings.value, 2);"],
+    [
+      `${base}package.json`,
+      JSON.stringify({
+        name: "remote-example",
+        version: "1.0.0",
+        gfxutl: { renderer: "index.ts" },
+        dependencies: { "math-helper": "^1" },
+      }),
+    ],
+    [
+      `${base}index.ts`,
+      "import {add} from 'math-helper'; import settings from './settings.json'; export default () => add(settings.value, 2);",
+    ],
     [`${base}settings.json`, '{"value":40}'],
-    ["https://cdn.jsdelivr.net/npm/math-helper@%5E1/package.json", JSON.stringify({ name: "math-helper", version: "1.2.3", module: "index.js" })],
+    [
+      "https://cdn.jsdelivr.net/npm/math-helper@%5E1/package.json",
+      JSON.stringify({ name: "math-helper", version: "1.2.3", module: "index.js" }),
+    ],
     ["https://cdn.jsdelivr.net/npm/math-helper@1.2.3/index.js", "export const add = (a, b) => a + b;"],
   ]);
   const requests = [];
@@ -306,7 +487,16 @@ test("GitHub plugins bundle through jsDelivr, reload after project restore and c
   const bundles = [];
   controller.engine.loadRendererPlugin = async (bundle) => {
     bundles.push(bundle);
-    return { id: bundle.id, name: bundle.name, version: bundle.version, entry: bundle.entry, source: bundle.source, moduleCount: bundle.moduleCount, bundleBytes: bundle.code.length, status: "active" };
+    return {
+      id: bundle.id,
+      name: bundle.name,
+      version: bundle.version,
+      entry: bundle.entry,
+      source: bundle.source,
+      moduleCount: bundle.moduleCount,
+      bundleBytes: bundle.code.length,
+      status: "active",
+    };
   };
   controller.engine.unloadRendererPlugin = () => {};
   try {
@@ -318,7 +508,9 @@ test("GitHub plugins bundle through jsDelivr, reload after project restore and c
     assert.ok(plugin.moduleCount >= 5);
     assert.equal(new Function(`${bundles[0].code};return __gfxutlPluginExports.default();`)(), 42);
     const source = controller.getSnapshot();
-    const restored = parseProjectDocument(JSON.stringify(createProjectDocument({ ...source, name: source.projectName })));
+    const restored = parseProjectDocument(
+      JSON.stringify(createProjectDocument({ ...source, name: source.projectName })),
+    );
     controller.state = { ...source, plugins: restored.plugins.map((item) => ({ ...item, status: "error" })) };
     await controller.reloadRendererPlugin(plugin.id);
     assert.equal(controller.getSnapshot().plugins[0].status, "active");
@@ -328,7 +520,10 @@ test("GitHub plugins bundle through jsDelivr, reload after project restore and c
     assert.equal(await controller.reloadRendererPlugin(plugin.id), false);
     assert.equal(controller.getSnapshot().plugins[0].status, "error");
     assert.match(controller.getSnapshot().plugins[0].error, /HTTP 503/);
-    globalThis.fetch = (_url, options) => new Promise((_resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }));
+    globalThis.fetch = (_url, options) =>
+      new Promise((_resolve, reject) =>
+        options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }),
+      );
     const pending = controller.reloadRendererPlugin(plugin.id);
     assert.equal(controller.getSnapshot().plugins[0].status, "loading");
     controller.removeRendererPlugin(plugin.id);
@@ -336,7 +531,9 @@ test("GitHub plugins bundle through jsDelivr, reload after project restore and c
     controller.engine.receive({ data: { type: "plugin-state", plugin } });
     assert.equal(controller.getSnapshot().plugins.length, 0);
     assert.equal(bundles.length, 2);
-  } finally { globalThis.fetch = originalFetch; }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("the plugin tab loads GitHub sources without directory-picker support and exposes reload", async () => {
@@ -344,25 +541,51 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
   controller.state = { ...controller.getSnapshot(), fileSystemAccess: false, plugins: [] };
   const calls = [];
   let finish;
-  controller.loadGitHubRendererPlugin = (...args) => { calls.push(args); return new Promise((resolve) => { finish = resolve; }); };
-  controller.reloadRendererPlugin = async (id) => { calls.push(["reload", id]); };
-  controller.removeRendererPlugin = (id) => { calls.push(["remove", id]); controller.updateRuntime({ plugins: [] }); };
+  controller.loadGitHubRendererPlugin = (...args) => {
+    calls.push(args);
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+  controller.reloadRendererPlugin = async (id) => {
+    calls.push(["reload", id]);
+  };
+  controller.removeRendererPlugin = (id) => {
+    calls.push(["remove", id]);
+    controller.updateRuntime({ plugins: [] });
+  };
   globalThis.__gfxutlPluginPanelTestController = controller;
   const { createServer } = await import("vite");
   const pluginServer = await createServer({
-    configFile: false, cacheDir: join(cacheDir, "plugin-panel"),
-    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
-    plugins: [{ name: "plugin-panel-test-runtime", enforce: "pre", load(id) {
-      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlPluginPanelTestController;";
-    } }],
+    configFile: false,
+    cacheDir: join(cacheDir, "plugin-panel"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+    logLevel: "error",
+    plugins: [
+      {
+        name: "plugin-panel-test-runtime",
+        enforce: "pre",
+        load(id) {
+          if (id.endsWith("/core/runtime.ts"))
+            return "export const editorController = globalThis.__gfxutlPluginPanelTestController;";
+        },
+      },
+    ],
   });
   try {
     const { PluginPanel } = await pluginServer.ssrLoadModule("/components/plugin-panel.tsx");
     await render(React.createElement(PluginPanel));
     const inputs = [...window.document.querySelectorAll(".plugin-github-form input")];
-    const localButton = [...window.document.querySelectorAll(".plugin-panel-intro button")].find((button) => button.textContent.includes("ディレクトリを選択"));
+    const localButton = [...window.document.querySelectorAll(".plugin-panel-intro button")].find((button) =>
+      button.textContent.includes("ディレクトリを選択"),
+    );
     assert.equal(localButton.disabled, true);
-    assert.match(window.document.getElementById(localButton.getAttribute("aria-describedby")).textContent, /対応していません/);
+    assert.match(
+      window.document.getElementById(localButton.getAttribute("aria-describedby")).textContent,
+      /対応していません/,
+    );
     assert.ok(window.document.querySelector(".plugin-empty"));
     const options = window.document.querySelector(".plugin-options");
     assert.equal(options.open, false);
@@ -372,9 +595,14 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
     await inputValue(inputs[1], "v1");
     await inputValue(inputs[2], "packages/example");
     const form = window.document.querySelector(".plugin-github-form");
-    assert.equal(form.querySelector(".plugin-url-preview a").href, "https://cdn.jsdelivr.net/gh/owner/plugin@v1/packages/example/package.json");
+    assert.equal(
+      form.querySelector(".plugin-url-preview a").href,
+      "https://cdn.jsdelivr.net/gh/owner/plugin@v1/packages/example/package.json",
+    );
     let parentContextMenu = false;
-    const onContextMenu = () => { parentContextMenu = true; };
+    const onContextMenu = () => {
+      parentContextMenu = true;
+    };
     window.document.addEventListener("contextmenu", onContextMenu);
     const contextMenu = new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true });
     inputs[0].dispatchEvent(contextMenu);
@@ -394,7 +622,15 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
     assert.equal(calls.length, 1);
     await inputValue(inputs[0], "owner/plugin");
     assert.equal(form.querySelector('[role="alert"]'), null);
-    const plugin = { id: "github:owner/plugin@v1/packages/example", name: "Remote", entry: "index.js", status: "active", moduleCount: 2, bundleBytes: 2 * 1024 * 1024, source: { kind: "github", repository: "owner/plugin", ref: "v1", path: "packages/example" } };
+    const plugin = {
+      id: "github:owner/plugin@v1/packages/example",
+      name: "Remote",
+      entry: "index.js",
+      status: "active",
+      moduleCount: 2,
+      bundleBytes: 2 * 1024 * 1024,
+      source: { kind: "github", repository: "owner/plugin", ref: "v1", path: "packages/example" },
+    };
     await React.act(async () => controller.updateRuntime({ plugins: [plugin] }));
     assert.equal(window.document.querySelector(".plugin-empty"), null);
     assert.equal(window.document.querySelector(".plugin-source").textContent, "owner/plugin@v1/packages/example");
@@ -402,14 +638,19 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
     await React.act(async () => window.document.querySelector(".plugin-card-actions button").click());
     assert.deepEqual(calls.at(-1), ["reload", plugin.id]);
     await React.act(async () => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
-    await React.act(async () => { controller.updateRuntime({ plugins: [{ ...plugin, status: "error", error: "HTTP 503" }] }); finish(false); });
+    await React.act(async () => {
+      controller.updateRuntime({ plugins: [{ ...plugin, status: "error", error: "HTTP 503" }] });
+      finish(false);
+    });
     assert.match(form.querySelector('[role="alert"]').textContent, /HTTP 503/);
     assert.match(window.document.querySelector(".plugin-card-actions button").textContent, /再試行/);
     await React.act(async () => controller.updateRuntime({ plugins: [{ ...plugin, status: "loading" }] }));
     assert.equal(window.document.querySelector(".plugin-card").getAttribute("aria-busy"), "true");
     assert.equal(window.document.querySelector(".plugin-card-actions button").disabled, true);
     assert.match(window.document.querySelector(".plugin-status").textContent, /取得中/);
-    await React.act(async () => window.document.querySelector('.plugin-card-actions button[aria-label$="キャンセル"]').click());
+    await React.act(async () =>
+      window.document.querySelector('.plugin-card-actions button[aria-label$="キャンセル"]').click(),
+    );
     assert.deepEqual(calls.at(-1), ["remove", plugin.id]);
     assert.ok(window.document.querySelector(".plugin-empty"));
   } finally {
@@ -421,17 +662,32 @@ test("the plugin tab loads GitHub sources without directory-picker support and e
 
 test("the settings tab applies occlusion to render requests and persists it with backwards-compatible defaults", async () => {
   const { controller, renders } = await previewController();
-  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule("/core/project/project-document.ts");
+  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule(
+    "/core/project/project-document.ts",
+  );
   let saved = 0;
-  controller.schedulePersistence = () => { saved++; };
+  controller.schedulePersistence = () => {
+    saved++;
+  };
   globalThis.__gfxutlOcclusionSettingsController = controller;
   const { createServer } = await import("vite");
   const settingsServer = await createServer({
-    configFile: false, cacheDir: join(cacheDir, "occlusion-settings"),
-    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
-    plugins: [{ name: "occlusion-settings-runtime", enforce: "pre", load(id) {
-      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlOcclusionSettingsController;";
-    } }],
+    configFile: false,
+    cacheDir: join(cacheDir, "occlusion-settings"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+    logLevel: "error",
+    plugins: [
+      {
+        name: "occlusion-settings-runtime",
+        enforce: "pre",
+        load(id) {
+          if (id.endsWith("/core/runtime.ts"))
+            return "export const editorController = globalThis.__gfxutlOcclusionSettingsController;";
+        },
+      },
+    ],
   });
   try {
     const { SettingsPanel } = await settingsServer.ssrLoadModule("/components/settings-panel.tsx");
@@ -462,23 +718,38 @@ test("the settings tab applies occlusion to render requests and persists it with
 test("portrait panes switch on media drags without remounting and retain desktop layout after rotation", async () => {
   const { controller } = await previewController();
   let playbackToggles = 0;
-  controller.togglePlayback = () => { playbackToggles++; };
+  controller.togglePlayback = () => {
+    playbackToggles++;
+  };
   globalThis.__gfxutlCompositeTestController = controller;
   const { createServer } = await import("vite");
   const panels = new Map([
-    ["timeline", "TimelinePanel"], ["media", "MediaPanel"], ["inspector", "InspectorPanel"],
+    ["timeline", "TimelinePanel"],
+    ["media", "MediaPanel"],
+    ["inspector", "InspectorPanel"],
   ]);
   const mobileServer = await createServer({
-    configFile: false, cacheDir: join(cacheDir, "mobile-panes"),
+    configFile: false,
+    cacheDir: join(cacheDir, "mobile-panes"),
     server: { middlewareMode: true, watch: null, hmr: false, ws: false },
-    optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
-    plugins: [{ name: "mobile-pane-runtime", enforce: "pre", load(id) {
-      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlCompositeTestController;";
-      for (const [pane, name] of panels) {
-        if (id.endsWith(`/components/${pane}-panel.tsx`)) return `import { createElement } from "react";
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+    logLevel: "error",
+    plugins: [
+      {
+        name: "mobile-pane-runtime",
+        enforce: "pre",
+        load(id) {
+          if (id.endsWith("/core/runtime.ts"))
+            return "export const editorController = globalThis.__gfxutlCompositeTestController;";
+          for (const [pane, name] of panels) {
+            if (id.endsWith(`/components/${pane}-panel.tsx`))
+              return `import { createElement } from "react";
           export function ${name}() { return createElement("section", { className: "${pane}-panel panel" }, createElement("input", { "aria-label": "${pane} draft", defaultValue: "" })); }`;
-      }
-    } }],
+          }
+        },
+      },
+    ],
   });
   const originalViewport = { width: window.innerWidth, height: window.innerHeight };
   const setViewport = (width, height) => {
@@ -489,22 +760,35 @@ test("portrait panes switch on media drags without remounting and retain desktop
   try {
     setViewport(390, 844);
     const { CompositePanel } = await mobileServer.ssrLoadModule("/components/composite-panel.tsx");
-    await render(React.createElement(React.Fragment, null,
-      React.createElement("section", { className: "preview-panel panel" }),
-      React.createElement(CompositePanel),
-      React.createElement("footer", { className: "status-bar" }),
-      React.createElement("div", { className: "panel-resizer" }),
-    ));
+    await render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement("section", { className: "preview-panel panel" }),
+        React.createElement(CompositePanel),
+        React.createElement("footer", { className: "status-bar" }),
+        React.createElement("div", { className: "panel-resizer" }),
+      ),
+    );
     const composite = window.document.querySelector(".composite-panel");
-    assert.equal(composite.lastElementChild, composite.querySelector(".composite-tabs"), "pane tabs follow the editing content at the bottom");
+    assert.equal(
+      composite.lastElementChild,
+      composite.querySelector(".composite-tabs"),
+      "pane tabs follow the editing content at the bottom",
+    );
     const content = (pane) => composite.querySelector(`[data-pane="${pane}"]`);
     const drafts = new Map([...panels.keys()].map((pane) => [pane, content(pane).querySelector("input")]));
     const style = (element) => window.getComputedStyle(element);
     const select = async (label) => {
-      const tab = [...composite.querySelectorAll('[role="tab"]')].find((element) => element.querySelector(".fui-Tab__content")?.textContent === label);
+      const tab = [...composite.querySelectorAll('[role="tab"]')].find(
+        (element) => element.querySelector(".fui-Tab__content")?.textContent === label,
+      );
       await React.act(async () => tab.click());
       assert.equal(tab.getAttribute("aria-selected"), "true");
-      assert.equal(window.document.getElementById(tab.getAttribute("aria-controls")), content(composite.dataset.activePane));
+      assert.equal(
+        window.document.getElementById(tab.getAttribute("aria-controls")),
+        content(composite.dataset.activePane),
+      );
     };
     assert.equal(style(window.document.body).minWidth, "0");
     assert.equal(style(composite).display, "flex");
@@ -536,7 +820,13 @@ test("portrait panes switch on media drags without remounting and retain desktop
     assert.equal(controller.getSnapshot().currentTime, 0);
     const timelineTab = composite.querySelector('.composite-tabs [value="timeline"]');
     const hoverTimeline = async (eventType, types) => {
-      const dataTransfer = { types, dropEffect: "none", getData() { throw new Error("drag data is protected before drop"); } };
+      const dataTransfer = {
+        types,
+        dropEffect: "none",
+        getData() {
+          throw new Error("drag data is protected before drop");
+        },
+      };
       const event = new window.Event(eventType, { bubbles: true, cancelable: true });
       Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
       // A finger may be over the label inside the tab button.
@@ -585,24 +875,54 @@ test("portrait panes switch on media drags without remounting and retain desktop
 test("timeline bars keep the same height at every zoom and group ranges stay resizable", async () => {
   const { controller } = await previewController();
   const clips = ["group", "video", "audio", "title", "title", "object", "filter"].map((kind, index) => ({
-    id: `uniform-${index}`, kind, name: kind, start: kind === "group" ? 0 : 1, duration: kind === "group" ? 20 : 2,
-    offset: 0, y: 20 + index * 40, color: "#8899aa", groupHeight: kind === "group" ? 300 : undefined,
-    textMode: kind === "title" ? index === 3 ? "2d" : "3d" : undefined, groupId: index ? "uniform-0" : undefined,
+    id: `uniform-${index}`,
+    kind,
+    name: kind,
+    start: kind === "group" ? 0 : 1,
+    duration: kind === "group" ? 20 : 2,
+    offset: 0,
+    y: 20 + index * 40,
+    color: "#8899aa",
+    groupHeight: kind === "group" ? 300 : undefined,
+    textMode: kind === "title" ? (index === 3 ? "2d" : "3d") : undefined,
+    groupId: index ? "uniform-0" : undefined,
   }));
-  controller.state = { ...controller.getSnapshot(), clips, selectedClipId: clips[0].id, selectedClipIds: [clips[0].id], timelineVerticalZoom: 1 };
+  controller.state = {
+    ...controller.getSnapshot(),
+    clips,
+    selectedClipId: clips[0].id,
+    selectedClipIds: [clips[0].id],
+    timelineVerticalZoom: 1,
+  };
   globalThis.__gfxutlTimelineTestController = controller;
   const { createServer } = await import("vite");
   const timelineServer = await createServer({
-    configFile: false, cacheDir: join(cacheDir, "uniform-timeline"),
-    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
-    plugins: [{ name: "timeline-test-runtime", enforce: "pre", load(id) {
-      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlTimelineTestController;";
-    } }],
+    configFile: false,
+    cacheDir: join(cacheDir, "uniform-timeline"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+    logLevel: "error",
+    plugins: [
+      {
+        name: "timeline-test-runtime",
+        enforce: "pre",
+        load(id) {
+          if (id.endsWith("/core/runtime.ts"))
+            return "export const editorController = globalThis.__gfxutlTimelineTestController;";
+        },
+      },
+    ],
   });
   try {
     const { TimelinePanel } = await timelineServer.ssrLoadModule("/components/timeline-panel.tsx");
     await render(React.createElement(TimelinePanel));
-    const touchDown = new window.PointerEvent("pointerdown", { pointerType: "touch", button: 0, bubbles: true, cancelable: true });
+    const touchDown = new window.PointerEvent("pointerdown", {
+      pointerType: "touch",
+      button: 0,
+      bubbles: true,
+      cancelable: true,
+    });
     await React.act(async () => window.document.querySelector(".timeline-workspace").dispatchEvent(touchDown));
     assert.equal(touchDown.defaultPrevented, false, "touches on empty space must allow native scrolling");
     for (const zoom of [1, 0.5, 2]) {
@@ -617,7 +937,12 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
     await React.act(async () => controller.resizeTimelineGroup(clips[0].id, 0, 20, 20, 400));
     assert.equal(window.document.querySelector(".timeline-group-bounds").style.height, "800px");
     assert.equal(window.document.querySelector(".clip-group").style.height, "64px");
-    assert.ok(controller.getSnapshot().clips.slice(1).every((clip) => clip.groupId === clips[0].id));
+    assert.ok(
+      controller
+        .getSnapshot()
+        .clips.slice(1)
+        .every((clip) => clip.groupId === clips[0].id),
+    );
   } finally {
     await render(null);
     await timelineServer.close();
@@ -628,10 +953,15 @@ test("timeline bars keep the same height at every zoom and group ranges stay res
 test("2D text formatting controls update rendering, preserve project data and support undo", async () => {
   const { controller, clip, messages } = await previewController();
   const { Text2DFormatting } = await server.ssrLoadModule("/components/text2d-formatting.tsx");
-  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule("/core/project/project-document.ts");
+  const { createProjectDocument, parseProjectDocument } = await server.ssrLoadModule(
+    "/core/project/project-document.ts",
+  );
   function Formatting() {
     const snapshot = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-    return React.createElement(Text2DFormatting, { clip: snapshot.clips[0], onChange: (patch) => controller.updateClip(clip.id, patch) });
+    return React.createElement(Text2DFormatting, {
+      clip: snapshot.clips[0],
+      onChange: (patch) => controller.updateClip(clip.id, patch),
+    });
   }
   await render(React.createElement(Formatting));
   const button = (label) => window.document.querySelector(`button[aria-label="${label}"]`);
@@ -646,14 +976,18 @@ test("2D text formatting controls update rendering, preserve project data and su
   assert.equal(controller.getSnapshot().clips[0].textAlign, "left");
   await React.act(async () => button("右揃え").click());
   assert.equal(button("左揃え").getAttribute("aria-pressed"), "false");
-  const geometry = messages.filter((message) => message.type === "timeline-patch").at(-1).patch.upserts[0].sceneObject.geometry;
+  const geometry = messages.filter((message) => message.type === "timeline-patch").at(-1).patch.upserts[0]
+    .sceneObject.geometry;
   assert.equal(geometry.bold, true);
   assert.equal(geometry.italic, true);
   assert.equal(geometry.underline, true);
   assert.equal(geometry.textAlign, "right");
   const snapshot = controller.getSnapshot();
-  const restored = parseProjectDocument(JSON.stringify(createProjectDocument({ ...snapshot, name: snapshot.projectName })));
-  for (const property of ["textBold", "textItalic", "textUnderline", "textAlign"]) assert.equal(restored.clips[0][property], snapshot.clips[0][property]);
+  const restored = parseProjectDocument(
+    JSON.stringify(createProjectDocument({ ...snapshot, name: snapshot.projectName })),
+  );
+  for (const property of ["textBold", "textItalic", "textUnderline", "textAlign"])
+    assert.equal(restored.clips[0][property], snapshot.clips[0][property]);
   // Separate the rendering assertions from history coalescing timing.
   while (controller.getSnapshot().canUndo) await React.act(async () => controller.undo());
   for (const label of ["太字", "斜体", "下線"]) assert.equal(button(label).getAttribute("aria-pressed"), "false");
@@ -672,14 +1006,29 @@ test("Canvas 2D text styles and line alignment use the same positions as inserti
   const canvases = [];
   class RecordingCanvas {
     constructor(width, height) {
-      this.width = width; this.height = height;
+      this.width = width;
+      this.height = height;
       this.context = {
-        font: "", fills: [], underlines: [], outlineUnderlines: [],
-        measureText(text) { return { width: [...text].length * 50 }; },
-        clearRect() {}, save() {}, restore() {}, strokeText() {},
-        fillText(text, x, y) { this.fills.push({ text, x, y, font: this.font }); },
-        fillRect(...rect) { this.underlines.push(rect); },
-        strokeRect(...rect) { this.outlineUnderlines.push(rect); },
+        font: "",
+        fills: [],
+        underlines: [],
+        outlineUnderlines: [],
+        measureText(text) {
+          return { width: [...text].length * 50 };
+        },
+        clearRect() {},
+        save() {},
+        restore() {},
+        strokeText() {},
+        fillText(text, x, y) {
+          this.fills.push({ text, x, y, font: this.font });
+        },
+        fillRect(...rect) {
+          this.underlines.push(rect);
+        },
+        strokeRect(...rect) {
+          this.outlineUnderlines.push(rect);
+        },
       };
       canvases.push(this);
     }
@@ -692,7 +1041,18 @@ test("Canvas 2D text styles and line alignment use the same positions as inserti
   Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, value: RecordingCanvas });
   try {
     for (const textAlign of ["left", "center", "right"]) {
-      const geometry = Text2DObject.createGeometry({ id: "styled", kind: "text2d", text: "ABCD\nX", size: 1, rasterPixelsPerUnit: 100, bold: true, italic: true, underline: true, textAlign, outlineWidth: 2 });
+      const geometry = Text2DObject.createGeometry({
+        id: "styled",
+        kind: "text2d",
+        text: "ABCD\nX",
+        size: 1,
+        rasterPixelsPerUnit: 100,
+        bold: true,
+        italic: true,
+        underline: true,
+        textAlign,
+        outlineWidth: 2,
+      });
       const context = canvases.at(-1).context;
       const [long, short] = context.fills;
       assert.match(long.font, /^italic 700 100px /);
@@ -723,7 +1083,15 @@ test("Spectrum v3 color pickers show an opaque editor and publish only the lates
   function ControlledColor() {
     const [value, setValue] = React.useState("#ff0000");
     setExternalValue = setValue;
-    return React.createElement(ColorPickerField, { label: "背景色", value, showValue: true, onChange: (next) => { changes.push(next); setValue(next); } });
+    return React.createElement(ColorPickerField, {
+      label: "背景色",
+      value,
+      showValue: true,
+      onChange: (next) => {
+        changes.push(next);
+        setValue(next);
+      },
+    });
   }
   await render(React.createElement(ControlledColor));
   const button = window.document.querySelector(".color-picker-provider button");
@@ -740,11 +1108,19 @@ test("Spectrum v3 color pickers show an opaque editor and publish only the lates
   const requestFrame = window.requestAnimationFrame;
   const cancelFrame = window.cancelAnimationFrame;
   let nextFrame = 0;
-  window.requestAnimationFrame = (callback) => { const id = ++nextFrame; scheduled.set(id, callback); return id; };
-  window.cancelAnimationFrame = (id) => { scheduled.delete(id); };
+  window.requestAnimationFrame = (callback) => {
+    const id = ++nextFrame;
+    scheduled.set(id, callback);
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    scheduled.delete(id);
+  };
   try {
     for (let index = 0; index < 3; index++) {
-      await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+      await React.act(async () =>
+        hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })),
+      );
     }
     assert.equal(changes.length, 0);
     const draft = window.document.querySelector(".color-field code").textContent;
@@ -754,12 +1130,18 @@ test("Spectrum v3 color pickers show an opaque editor and publish only the lates
       scheduled.clear();
     });
     assert.deepEqual(changes, [draft]);
-    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+    await React.act(async () =>
+      hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })),
+    );
     const final = window.document.querySelector(".color-field code").textContent;
-    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true })));
+    await React.act(async () =>
+      hue.dispatchEvent(new window.KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true })),
+    );
     assert.equal(changes.at(-1), final);
     assert.notEqual(final, draft);
-    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+    await React.act(async () =>
+      hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })),
+    );
     const beforeExternalChange = changes.length;
     await React.act(async () => setExternalValue("#00ff00"));
     assert.equal(window.document.querySelector(".color-field code").textContent, "#00ff00");
@@ -768,7 +1150,9 @@ test("Spectrum v3 color pickers show an opaque editor and publish only the lates
       scheduled.clear();
     });
     assert.equal(changes.length, beforeExternalChange);
-    await React.act(async () => hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })));
+    await React.act(async () =>
+      hue.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })),
+    );
     const beforeUnmount = window.document.querySelector(".color-field code").textContent;
     await render(null);
     assert.equal(changes.at(-1), beforeUnmount);
@@ -781,7 +1165,9 @@ test("Spectrum v3 color pickers show an opaque editor and publish only the lates
 
 test("3D text color updates reuse materials without recompiling shaders", async () => {
   const { createGfxTextDocument } = await server.ssrLoadModule("/core/interface/gfxtext-document.ts");
-  const { createGfxTextPreviewMaterial, updateGfxTextPreviewMaterial } = await server.ssrLoadModule("/core/engine/gfxtext-preview-material.ts");
+  const { createGfxTextPreviewMaterial, updateGfxTextPreviewMaterial } = await server.ssrLoadModule(
+    "/core/engine/gfxtext-preview-material.ts",
+  );
   const document = createGfxTextDocument();
   const material = createGfxTextPreviewMaterial(document);
   const version = material.version;
@@ -808,15 +1194,25 @@ test("scene and effect color edits keep GPU shader nodes and material versions",
   const { ThreeSceneCore } = await server.ssrLoadModule("/core/engine/three-scene-core.ts");
   const core = new ThreeSceneCore(new THREE.Scene());
   try {
-    for (const effects of [[], [{ id: "tint", kind: "tint", enabled: true, params: { red: 40, green: 60, blue: 80 } }]]) {
-      const spec = { id: "color-object", geometry: { id: "box", kind: "box" }, material: { kind: "standard", color: 0x123456, effects } };
+    for (const effects of [
+      [],
+      [{ id: "tint", kind: "tint", enabled: true, params: { red: 40, green: 60, blue: 80 } }],
+    ]) {
+      const spec = {
+        id: "color-object",
+        geometry: { id: "box", kind: "box" },
+        material: { kind: "standard", color: 0x123456, effects },
+      };
       const root = await core.upsert(spec);
       const material = root.material;
       const graph = material.colorNode;
       const version = material.version;
       for (let index = 0; index < 60; index++) {
         const nextEffects = effects.map((effect) => ({ ...effect, params: { ...effect.params, red: index + 1 } }));
-        const next = await core.upsert({ ...spec, material: { ...spec.material, color: 0x123457 + index, emissive: index, effects: nextEffects } });
+        const next = await core.upsert({
+          ...spec,
+          material: { ...spec.material, color: 0x123457 + index, emissive: index, effects: nextEffects },
+        });
         assert.equal(next, root);
         assert.equal(next.material, material);
         assert.equal(material.colorNode, graph);
@@ -825,22 +1221,40 @@ test("scene and effect color edits keep GPU shader nodes and material versions",
         assert.equal(material.emissive.getHex(), index);
       }
       if (effects.length) {
-        const white = await core.upsert({ ...spec, material: { ...spec.material, effects: [{ ...effects[0], params: { red: 100, green: 100, blue: 100 } }] } });
+        const white = await core.upsert({
+          ...spec,
+          material: { ...spec.material, effects: [{ ...effects[0], params: { red: 100, green: 100, blue: 100 } }] },
+        });
         assert.equal(white.material.colorNode, graph);
         assert.equal(white.material.version, version);
       }
-      const changed = await core.upsert({ ...spec, material: { ...spec.material, effects: [...effects, { id: "contrast", kind: "contrast", enabled: true, params: { amount: 50 } }] } });
+      const changed = await core.upsert({
+        ...spec,
+        material: {
+          ...spec.material,
+          effects: [...effects, { id: "contrast", kind: "contrast", enabled: true, params: { amount: 50 } }],
+        },
+      });
       assert.notEqual(changed.material.colorNode, graph);
       assert.ok(changed.material.version > version);
       core.remove(spec.id);
     }
-  } finally { core.dispose(); }
+  } finally {
+    core.dispose();
+  }
 });
 
 test("effect color bindings retain RGB nodes, defaults and structural invalidation", async () => {
-  const { EffectColorBindings, shaderEffectStructure } = await server.ssrLoadModule("/core/engine/effect-color-bindings.ts");
+  const { EffectColorBindings, shaderEffectStructure } = await server.ssrLoadModule(
+    "/core/engine/effect-color-bindings.ts",
+  );
   const bindings = new EffectColorBindings();
-  const effect = { id: "range", kind: "colorRange", enabled: true, params: { sourcered: 100, sourcegreen: 25, sourceblue: 0, threshold: 20 } };
+  const effect = {
+    id: "range",
+    kind: "colorRange",
+    enabled: true,
+    params: { sourcered: 100, sourcegreen: 25, sourceblue: 0, threshold: 20 },
+  };
   const source = bindings.resolve(effect, "source", [100, 0, 0]);
   const target = bindings.resolve(effect, "target", [0, 0, 100]);
   assert.deepEqual(source.value.toArray(), [1, 0.25, 0]);
@@ -852,7 +1266,10 @@ test("effect color bindings retain RGB nodes, defaults and structural invalidati
   assert.deepEqual(source.value.toArray(), [0.1, 0.25, 0]);
   assert.deepEqual(target.value.toArray(), [0, 0.75, 1]);
   assert.equal(JSON.stringify(shaderEffectStructure([changed])), signature);
-  assert.notEqual(JSON.stringify(shaderEffectStructure([{ ...changed, params: { ...changed.params, threshold: 40 } }])), signature);
+  assert.notEqual(
+    JSON.stringify(shaderEffectStructure([{ ...changed, params: { ...changed.params, threshold: 40 } }])),
+    signature,
+  );
 });
 
 test("2D text colors reuse shared coverage textures and update each object's palette and caret", async () => {
@@ -863,17 +1280,44 @@ test("2D text colors reuse shared coverage textures and update each object's pal
   let canvases = 0;
   let measurements = 0;
   class ColorMaskCanvas {
-    constructor(width, height) { this.width = width; this.height = height; canvases++; }
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      canvases++;
+    }
     getContext(_, options) {
       assert.equal(options.willReadFrequently, true);
-      return { measureText(text) { measurements++; return { width: text.length * 50 }; }, clearRect() {}, save() {}, restore() {}, fillText() {}, strokeText() {}, fillRect() {}, strokeRect() {} };
+      return {
+        measureText(text) {
+          measurements++;
+          return { width: text.length * 50 };
+        },
+        clearRect() {},
+        save() {},
+        restore() {},
+        fillText() {},
+        strokeText() {},
+        fillRect() {},
+        strokeRect() {},
+      };
     }
   }
   Object.defineProperty(globalThis, "OffscreenCanvas", { configurable: true, value: ColorMaskCanvas });
   const core = new ThreeSceneCore(new THREE.Scene());
   const caret = new ThreeTextCaret();
   try {
-    const spec = { id: "text-a", geometry: { id: "text", kind: "text2d", text: "Shared text", color: 0x112233, outlineColor: 0xffffff, outlineWidth: 2 }, material: { kind: "standard", color: 0xffffff, transparent: true } };
+    const spec = {
+      id: "text-a",
+      geometry: {
+        id: "text",
+        kind: "text2d",
+        text: "Shared text",
+        color: 0x112233,
+        outlineColor: 0xffffff,
+        outlineWidth: 2,
+      },
+      material: { kind: "standard", color: 0xffffff, transparent: true },
+    };
     const first = await core.upsert(spec);
     const second = await core.upsert({ ...spec, id: "text-b", geometry: { ...spec.geometry, color: 0x990000 } });
     assert.equal(first.geometry, second.geometry);
@@ -886,7 +1330,10 @@ test("2D text colors reuse shared coverage textures and update each object's pal
     const graph = first.material.colorNode;
     const secondPalette = second.material.userData.gfxMaterialEffects.color;
     for (let index = 0; index < 60; index++) {
-      const next = await core.upsert({ ...spec, geometry: { ...spec.geometry, color: 0x112234 + index, outlineColor: index } });
+      const next = await core.upsert({
+        ...spec,
+        geometry: { ...spec.geometry, color: 0x112234 + index, outlineColor: index },
+      });
       assert.equal(next, first);
       assert.equal(first.geometry, second.geometry);
       assert.equal(first.material.map, texture);
@@ -914,10 +1361,18 @@ test("2D text colors reuse shared coverage textures and update each object's pal
 
 test("color edits preserve other render nodes and defer RAM preview encoding", async () => {
   const { controller, clip, renders } = await previewController();
-  controller.state = { ...controller.getSnapshot(), activePreviewClipId: null, activePreviewView: "camera", clips: Array.from({ length: 20 }, (_, index) => ({ ...clip, id: `retained-${index}`, y: index * 40 })) };
+  controller.state = {
+    ...controller.getSnapshot(),
+    activePreviewClipId: null,
+    activePreviewView: "camera",
+    clips: Array.from({ length: 20 }, (_, index) => ({ ...clip, id: `retained-${index}`, y: index * 40 })),
+  };
   let mediaPlans = 0;
   const build = controller.mediaReadPlanner.build.bind(controller.mediaReadPlanner);
-  controller.mediaReadPlanner.build = (...args) => { mediaPlans++; return build(...args); };
+  controller.mediaReadPlanner.build = (...args) => {
+    mediaPlans++;
+    return build(...args);
+  };
   controller.renderPreview(false);
   const before = controller.getRenderClips();
   const exportSettings = controller.getSnapshot().exportSettings;
@@ -965,43 +1420,77 @@ test("Space toggles playback after focusing other panels without activating thei
   const { controller } = await previewController();
   let toggles = 0;
   let activations = 0;
-  controller.togglePlayback = () => { toggles++; };
+  controller.togglePlayback = () => {
+    toggles++;
+  };
   globalThis.__gfxutlKeyboardTestController = controller;
   const { createServer } = await import("vite");
   const panels = new Map([
-    ["media-panel", "MediaPanel"], ["preview-panel", "PreviewPanel"],
-    ["inspector-panel", "InspectorPanel"], ["timeline-panel", "TimelinePanel"],
-    ["status-bar", "StatusBar"], ["panel-resizers", "PanelResizers"],
+    ["media-panel", "MediaPanel"],
+    ["preview-panel", "PreviewPanel"],
+    ["inspector-panel", "InspectorPanel"],
+    ["timeline-panel", "TimelinePanel"],
+    ["status-bar", "StatusBar"],
+    ["panel-resizers", "PanelResizers"],
     ["editor-context-menu", "EditorContextMenu"],
   ]);
   const keyboardServer = await createServer({
-    configFile: false, cacheDir: join(cacheDir, "keyboard"),
+    configFile: false,
+    cacheDir: join(cacheDir, "keyboard"),
     server: { middlewareMode: true, watch: null, hmr: false, ws: false },
-    optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
-    plugins: [{ name: "keyboard-test-runtime", enforce: "pre", load(id) {
-      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlKeyboardTestController;";
-      for (const [file, name] of panels) {
-        if (id.endsWith(`/components/${file}.tsx`)) return `export function ${name}() { return null; }`;
-      }
-    } }],
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+    logLevel: "error",
+    plugins: [
+      {
+        name: "keyboard-test-runtime",
+        enforce: "pre",
+        load(id) {
+          if (id.endsWith("/core/runtime.ts"))
+            return "export const editorController = globalThis.__gfxutlKeyboardTestController;";
+          for (const [file, name] of panels) {
+            if (id.endsWith(`/components/${file}.tsx`)) return `export function ${name}() { return null; }`;
+          }
+        },
+      },
+    ],
   });
   try {
     const { App } = await keyboardServer.ssrLoadModule("/App.tsx");
     const { Tab, TabList, Toolbar, ToolbarButton } = await import("@fluentui/react-components");
-    await render(React.createElement(React.Fragment, null,
-      React.createElement(App),
-      React.createElement(Button, { id: "media-action", onClick: () => activations++ }, "Media"),
-      React.createElement(TabList, { onTabSelect: () => activations++ }, React.createElement(Tab, { value: "camera" }, "Camera")),
-      React.createElement(Toolbar, null, React.createElement(ToolbarButton, { onClick: () => activations++ }, "Inspector")),
-      React.createElement("textarea"),
-      React.createElement("input"),
-      React.createElement("select", null, React.createElement("option", null, "Value")),
-      React.createElement("div", { contentEditable: true, tabIndex: 0 }),
-      ...["textbox", "combobox", "listbox", "dialog", "alertdialog", "menu"].map((role) =>
-        React.createElement("div", { key: role, role, tabIndex: 0 })),
-    ));
+    await render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(App),
+        React.createElement(Button, { id: "media-action", onClick: () => activations++ }, "Media"),
+        React.createElement(
+          TabList,
+          { onTabSelect: () => activations++ },
+          React.createElement(Tab, { value: "camera" }, "Camera"),
+        ),
+        React.createElement(
+          Toolbar,
+          null,
+          React.createElement(ToolbarButton, { onClick: () => activations++ }, "Inspector"),
+        ),
+        React.createElement("textarea"),
+        React.createElement("input"),
+        React.createElement("select", null, React.createElement("option", null, "Value")),
+        React.createElement("div", { contentEditable: true, tabIndex: 0 }),
+        ...["textbox", "combobox", "listbox", "dialog", "alertdialog", "menu"].map((role) =>
+          React.createElement("div", { key: role, role, tabIndex: 0 }),
+        ),
+      ),
+    );
     const press = async (target, options = {}) => {
-      const event = new window.KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true, ...options });
+      const event = new window.KeyboardEvent("keydown", {
+        key: " ",
+        code: "Space",
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      });
       await React.act(async () => {
         target.focus();
         assert.equal(window.document.activeElement, target);
@@ -1013,7 +1502,10 @@ test("Space toggles playback after focusing other panels without activating thei
     assert.equal(toggles, 1);
     for (const control of window.document.querySelectorAll("#media-action, [role='tab'], [role='toolbar'] button")) {
       if (control.disabled) continue;
-      await React.act(async () => { control.focus(); control.click(); });
+      await React.act(async () => {
+        control.focus();
+        control.click();
+      });
       const clicksBeforeSpace = activations;
       const before = toggles;
       assert.equal((await press(control)).defaultPrevented, true);
@@ -1024,7 +1516,9 @@ test("Space toggles playback after focusing other panels without activating thei
       assert.equal((await press(control, { key: "Enter", code: "Enter" })).defaultPrevented, false);
     }
     const before = toggles;
-    for (const control of window.document.querySelectorAll("#main textarea, #main input, #main select, #main [contenteditable], #main [role='textbox'], #main [role='combobox'], #main [role='listbox'], #main [role='dialog'], #main [role='alertdialog'], #main [role='menu']")) {
+    for (const control of window.document.querySelectorAll(
+      "#main textarea, #main input, #main select, #main [contenteditable], #main [role='textbox'], #main [role='combobox'], #main [role='listbox'], #main [role='dialog'], #main [role='alertdialog'], #main [role='menu']",
+    )) {
       assert.equal((await press(control)).defaultPrevented, false);
       assert.equal(toggles, before);
     }
@@ -1050,12 +1544,37 @@ test("transparent preview text input streams multiline and IME input without int
   let caretLocationListener;
   const subscribeCaretPosition = (listener) => {
     caretLocationListener = listener;
-    return () => { caretLocationListener = undefined; };
+    return () => {
+      caretLocationListener = undefined;
+    };
   };
-  const show = async (key) => render(React.createElement("div", null,
-    React.createElement("div", { className: "preview-stage", tabIndex: 0, onKeyDown: () => stageKeys++, onPointerDown: () => stagePointers++ },
-      React.createElement(PreviewTextEditor, { key, clip, subscribeCaretPosition, onPickCaret: async () => 3, onChange: (value) => changes.push(value), onCaretChange: (offset, visible) => carets.push({ offset, visible }), onCommit: () => commits++, onCancel: () => cancels++ })),
-    React.createElement("button", { id: "outside-text-editor" }, "Outside")));
+  const show = async (key) =>
+    render(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(
+          "div",
+          {
+            className: "preview-stage",
+            tabIndex: 0,
+            onKeyDown: () => stageKeys++,
+            onPointerDown: () => stagePointers++,
+          },
+          React.createElement(PreviewTextEditor, {
+            key,
+            clip,
+            subscribeCaretPosition,
+            onPickCaret: async () => 3,
+            onChange: (value) => changes.push(value),
+            onCaretChange: (offset, visible) => carets.push({ offset, visible }),
+            onCommit: () => commits++,
+            onCancel: () => cancels++,
+          }),
+        ),
+        React.createElement("button", { id: "outside-text-editor" }, "Outside"),
+      ),
+    );
   await show("commit");
   let textarea = window.document.querySelector(".preview-text-input");
   assert.equal(window.document.activeElement, textarea);
@@ -1069,13 +1588,19 @@ test("transparent preview text input streams multiline and IME input without int
   assert.equal(style.userSelect, "none");
   assert.equal(style.width, "1px");
   assert.equal(style.height, "1px");
-  await React.act(async () => caretLocationListener({ clipId: clip.id, offset: clip.text.length, position: { x: 0.23, y: 0.71 } }));
+  await React.act(async () =>
+    caretLocationListener({ clipId: clip.id, offset: clip.text.length, position: { x: 0.23, y: 0.71 } }),
+  );
   assert.equal(textarea.style.left, "23%");
   assert.equal(textarea.style.top, "71%");
-  await React.act(async () => caretLocationListener({ clipId: "another-clip", offset: clip.text.length, position: { x: 0, y: 0 } }));
+  await React.act(async () =>
+    caretLocationListener({ clipId: "another-clip", offset: clip.text.length, position: { x: 0, y: 0 } }),
+  );
   await React.act(async () => caretLocationListener({ clipId: clip.id, offset: 1, position: { x: 0, y: 0 } }));
   assert.equal(textarea.style.left, "23%");
-  await React.act(async () => caretLocationListener({ clipId: clip.id, offset: clip.text.length, position: { x: 1.25, y: -0.2 } }));
+  await React.act(async () =>
+    caretLocationListener({ clipId: clip.id, offset: clip.text.length, position: { x: 1.25, y: -0.2 } }),
+  );
   assert.equal(textarea.style.left, "125%");
   assert.equal(textarea.style.top, "-20%");
   assert.equal(window.document.activeElement, textarea);
@@ -1116,7 +1641,9 @@ test("transparent preview text input streams multiline and IME input without int
   textarea = window.document.querySelector(".preview-text-input");
   await inputValue(textarea, "");
   assert.equal(changes.at(-1), "");
-  await React.act(async () => textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await React.act(async () =>
+    textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
   assert.equal(cancels, 1);
   assert.equal(commits, 1);
 
@@ -1142,7 +1669,12 @@ test("2D text drafts reach renderer patches immediately and commit as a single u
   assert.equal(renders.length, 2);
   assert.ok(renders.every((args) => args[1] === false));
   controller.finishPreviewTextEdit(clip.id, false);
-  assert.deepEqual(messages.filter((message) => message.type === "text-caret").at(-1), { type: "text-caret", clipId: undefined, offset: 0, visible: false });
+  assert.deepEqual(messages.filter((message) => message.type === "text-caret").at(-1), {
+    type: "text-caret",
+    clipId: undefined,
+    offset: 0,
+    visible: false,
+  });
   assert.equal(lastPatch().patch.upserts[0].sceneObject.geometry.text, "Original");
   assert.equal(controller.getSnapshot().canUndo, false);
 
@@ -1175,30 +1707,39 @@ test("2D text editing bounds follow the camera, parent transforms and clipping",
   camera.position.z = 10;
   const text = new THREE.Mesh(new THREE.PlaneGeometry(4, 2));
   text.userData.gfxTextMode = "2d";
-  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.00001, `${actual} should equal ${expected}`);
+  const near = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) < 0.00001, `${actual} should equal ${expected}`);
   const initial = previewTextBounds(text, camera);
-  near(initial.left, 0.4); near(initial.top, 0.4);
-  near(initial.width, 0.2); near(initial.height, 0.2);
+  near(initial.left, 0.4);
+  near(initial.top, 0.4);
+  near(initial.width, 0.2);
+  near(initial.height, 0.2);
   const parent = new THREE.Group();
   parent.position.set(2, 1, 0);
   parent.add(text);
   text.scale.x = 2;
   text.rotation.z = Math.PI / 2;
   const transformed = previewTextBounds(text, camera);
-  near(transformed.left, 0.55); near(transformed.top, 0);
-  near(transformed.width, 0.1); near(transformed.height, 0.8);
+  near(transformed.left, 0.55);
+  near(transformed.top, 0);
+  near(transformed.width, 0.1);
+  near(transformed.height, 0.8);
   parent.position.x = 100;
   assert.equal(previewTextBounds(text, camera), undefined);
   parent.position.set(0, 0, 0);
-  text.scale.setScalar(1); text.rotation.z = 0;
+  text.scale.setScalar(1);
+  text.rotation.z = 0;
   const perspective = new THREE.PerspectiveCamera(90, 2, 0.1, 100);
   perspective.position.z = 10;
   const projected = previewTextBounds(text, perspective);
-  near(projected.left, 0.45); near(projected.top, 0.45);
-  near(projected.width, 0.1); near(projected.height, 0.1);
+  near(projected.left, 0.45);
+  near(projected.top, 0.45);
+  near(projected.width, 0.1);
+  near(projected.height, 0.1);
   text.visible = false;
   assert.equal(previewTextBounds(text, perspective), undefined);
-  text.geometry.dispose(); text.material.dispose();
+  text.geometry.dispose();
+  text.material.dispose();
 });
 
 test("Canvas carets follow UTF-16 offsets, multiline text, letter spacing and object transforms", async () => {
@@ -1206,10 +1747,15 @@ test("Canvas carets follow UTF-16 offsets, multiline text, letter spacing and ob
   const { textCaretLayout, textCaretOffsetAtPoint } = await server.ssrLoadModule("/core/engine/text-caret-layout.ts");
   const { ThreeTextCaret } = await server.ssrLoadModule("/core/engine/three-text-caret.ts");
   const layout = textCaretLayout("AB\n😀C", 1, 1.2, (value) => [...value].length * 0.5, 0.1);
-  assert.deepEqual(layout.map((position) => position.offset), [0, 1, 2, 3, 5, 6]);
+  assert.deepEqual(
+    layout.map((position) => position.offset),
+    [0, 1, 2, 3, 5, 6],
+  );
   const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.00001);
-  near(layout[0].x, -0.55); near(layout[0].y, 0.6);
-  near(layout[2].x, 0.55); near(layout[3].y, -0.6);
+  near(layout[0].x, -0.55);
+  near(layout[0].y, 0.6);
+  near(layout[2].x, 0.55);
+  near(layout[3].y, -0.6);
   near(layout[4].x, 0.05);
   assert.equal(textCaretOffsetAtPoint(layout, 0.05, -0.6), 5);
   assert.equal(textCaretOffsetAtPoint(layout, -100, 0.6), 0);
@@ -1232,19 +1778,26 @@ test("Canvas carets follow UTF-16 offsets, multiline text, letter spacing and ob
   const camera = new THREE.OrthographicCamera(-10, 10, 5, -5, 0.1, 100);
   camera.position.z = 10;
   const anchor = caret.screenPosition(camera);
-  near(anchor.x, 0.61); near(anchor.y, 0.295);
+  near(anchor.x, 0.61);
+  near(anchor.y, 0.295);
   caret.sync(text, 5, false);
   assert.equal(caret.line.visible, false);
   near(caret.screenPosition(camera).x, anchor.x);
-  camera.left = -20; camera.right = 20; camera.updateProjectionMatrix();
+  camera.left = -20;
+  camera.right = 20;
+  camera.updateProjectionMatrix();
   near(caret.screenPosition(camera).x, 0.555);
-  camera.left = -10; camera.right = 10; camera.updateProjectionMatrix();
+  camera.left = -10;
+  camera.right = 10;
+  camera.updateProjectionMatrix();
   text.position.x = 15;
   near(caret.screenPosition(camera).x, 1.31);
   caret.sync();
   assert.equal(caret.line.parent, null);
   assert.equal(caret.screenPosition(camera), undefined);
-  caret.dispose(); text.geometry.dispose(); text.material.dispose();
+  caret.dispose();
+  text.geometry.dispose();
+  text.material.dispose();
 });
 
 test("text caret picks use the text plane through transform bounds and transformed text groups", async () => {
@@ -1312,11 +1865,22 @@ test("preview double-click edits live text at the picked caret, cancels drafts a
   const { createServer } = await import("vite");
   globalThis.__gfxutlPreviewTestController = controller;
   const previewServer = await createServer({
-    configFile: false, cacheDir: join(cacheDir, "preview-panel"),
-    server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] }, appType: "custom", logLevel: "error",
-    plugins: [{ name: "preview-test-runtime", enforce: "pre", load(id) {
-      if (id.endsWith("/core/runtime.ts")) return "export const editorController = globalThis.__gfxutlPreviewTestController;";
-    } }],
+    configFile: false,
+    cacheDir: join(cacheDir, "preview-panel"),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    appType: "custom",
+    logLevel: "error",
+    plugins: [
+      {
+        name: "preview-test-runtime",
+        enforce: "pre",
+        load(id) {
+          if (id.endsWith("/core/runtime.ts"))
+            return "export const editorController = globalThis.__gfxutlPreviewTestController;";
+        },
+      },
+    ],
   });
   try {
     const { PreviewPanel } = await previewServer.ssrLoadModule("/components/preview-panel.tsx");
@@ -1328,45 +1892,82 @@ test("preview double-click edits live text at the picked caret, cancels drafts a
     await render(React.createElement(PreviewPanel));
     const stage = window.document.querySelector(".preview-stage");
     stage.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 450);
-    const doubleClick = () => React.act(async () => stage.dispatchEvent(new window.MouseEvent("dblclick", { clientX: 400, clientY: 225, bubbles: true })));
+    const doubleClick = () =>
+      React.act(async () =>
+        stage.dispatchEvent(new window.MouseEvent("dblclick", { clientX: 400, clientY: 225, bubbles: true })),
+      );
     await doubleClick();
     let textarea = window.document.querySelector(".preview-text-input");
     assert.ok(textarea);
     assert.deepEqual(picks, [[0, 0]]);
     assert.equal(textarea.selectionStart, 3);
     assert.equal(textarea.selectionEnd, 3);
-    assert.deepEqual(messages.filter((message) => message.type === "text-caret").at(-1), { type: "text-caret", clipId: clip.id, offset: 3, visible: true });
+    assert.deepEqual(messages.filter((message) => message.type === "text-caret").at(-1), {
+      type: "text-caret",
+      clipId: clip.id,
+      offset: 3,
+      visible: true,
+    });
     assert.equal(window.getComputedStyle(textarea).width, "1px");
     assert.equal(window.getComputedStyle(textarea).height, "1px");
     const beforePosition = controller.getSnapshot();
-    await React.act(async () => controller.engine.receive({ data: { type: "text-caret-position", clipId: clip.id, offset: textarea.selectionEnd, position: { x: 0.75, y: 0.33 } } }));
+    await React.act(async () =>
+      controller.engine.receive({
+        data: {
+          type: "text-caret-position",
+          clipId: clip.id,
+          offset: textarea.selectionEnd,
+          position: { x: 0.75, y: 0.33 },
+        },
+      }),
+    );
     assert.equal(textarea.style.left, "75%");
     assert.equal(textarea.style.top, "33%");
     assert.equal(controller.getSnapshot(), beforePosition);
     controller.engine.pick = async () => ({ clipId: clip.id, textCaretOffset: 2 });
-    await React.act(async () => window.document.querySelector(".preview-text-editor").dispatchEvent(new window.MouseEvent("pointerdown", { clientX: 350, clientY: 225, bubbles: true, cancelable: true })));
+    await React.act(async () =>
+      window.document
+        .querySelector(".preview-text-editor")
+        .dispatchEvent(
+          new window.MouseEvent("pointerdown", { clientX: 350, clientY: 225, bubbles: true, cancelable: true }),
+        ),
+    );
     assert.equal(textarea.selectionStart, 2);
     assert.equal(textarea.selectionEnd, 2);
-    await React.act(async () => controller.engine.receive({ data: { type: "text-caret-position", clipId: clip.id, offset: 2, position: { x: 0.4, y: 0.6 } } }));
+    await React.act(async () =>
+      controller.engine.receive({
+        data: { type: "text-caret-position", clipId: clip.id, offset: 2, position: { x: 0.4, y: 0.6 } },
+      }),
+    );
     assert.equal(textarea.style.left, "40%");
     assert.equal(textarea.style.top, "60%");
     await inputValue(textarea, "Live text");
-    assert.equal(messages.filter((message) => message.type === "timeline-patch").at(-1).patch.upserts[0].sceneObject.geometry.text, "Live text");
+    assert.equal(
+      messages.filter((message) => message.type === "timeline-patch").at(-1).patch.upserts[0].sceneObject.geometry.text,
+      "Live text",
+    );
     assert.equal(controller.getSnapshot().clips[0].text, "Original");
     assert.equal(controller.textCaretListeners.size, 1);
-    await React.act(async () => textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await React.act(async () =>
+      textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
     assert.equal(window.document.querySelector(".preview-text-input"), null);
     assert.equal(controller.textCaretListeners.size, 0);
     assert.equal(controller.getSnapshot().clips[0].text, "Original");
     await doubleClick();
     textarea = window.document.querySelector(".preview-text-input");
     await inputValue(textarea, "Applied");
-    await React.act(async () => textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })));
+    await React.act(async () =>
+      textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })),
+    );
     assert.equal(controller.getSnapshot().clips[0].text, "Applied");
     assert.equal(window.document.querySelector(".preview-text-input"), null);
 
     let resolvePick;
-    controller.engine.pick = () => new Promise((resolve) => { resolvePick = resolve; });
+    controller.engine.pick = () =>
+      new Promise((resolve) => {
+        resolvePick = resolve;
+      });
     await doubleClick();
     await React.act(async () => controller.setTime(1));
     await React.act(async () => resolvePick({ clipId: clip.id }));
@@ -1398,7 +1999,18 @@ test("Fluent portals inherit the theme without covering the editor viewport", as
 test("numeric inputs preserve zero, input refs, focus, and native change values", async () => {
   const ref = React.createRef();
   let nextValue;
-  await render(React.createElement(fields.Input, { ref, type: "number", value: 0, name: "width", "aria-label": "Width", onChange: (event) => { nextValue = Number(event.target.value); } }));
+  await render(
+    React.createElement(fields.Input, {
+      ref,
+      type: "number",
+      value: 0,
+      name: "width",
+      "aria-label": "Width",
+      onChange: (event) => {
+        nextValue = Number(event.target.value);
+      },
+    }),
+  );
   assert.equal(ref.current.tagName, "INPUT");
   assert.equal(ref.current.value, "0");
   assert.equal(ref.current.name, "width");
@@ -1412,11 +2024,24 @@ test("selects and textareas keep native refs, form semantics, and change handler
   const selectRef = React.createRef();
   const textareaRef = React.createRef();
   const changes = [];
-  await render(React.createElement("form", null,
-    React.createElement(fields.Select, { ref: selectRef, name: "format", defaultValue: "mp4", onChange: (event) => changes.push(event.target.value) },
-      React.createElement("option", { value: "mp4" }, "MP4"), React.createElement("option", { value: "webm" }, "WebM")),
-    React.createElement(fields.Textarea, { ref: textareaRef, name: "text", defaultValue: "first\nsecond", onChange: (event) => changes.push(event.target.value) }),
-  ));
+  await render(
+    React.createElement(
+      "form",
+      null,
+      React.createElement(
+        fields.Select,
+        { ref: selectRef, name: "format", defaultValue: "mp4", onChange: (event) => changes.push(event.target.value) },
+        React.createElement("option", { value: "mp4" }, "MP4"),
+        React.createElement("option", { value: "webm" }, "WebM"),
+      ),
+      React.createElement(fields.Textarea, {
+        ref: textareaRef,
+        name: "text",
+        defaultValue: "first\nsecond",
+        onChange: (event) => changes.push(event.target.value),
+      }),
+    ),
+  );
   assert.equal(selectRef.current.tagName, "SELECT");
   assert.equal(selectRef.current.value, "mp4");
   assert.equal(textareaRef.current.tagName, "TEXTAREA");
@@ -1431,10 +2056,25 @@ test("selects and textareas keep native refs, form semantics, and change handler
 
 test("Fluent checkboxes and sliders preserve editor values and native events", async () => {
   const changes = [];
-  await render(React.createElement("div", null,
-    React.createElement(fields.Checkbox, { defaultChecked: false, label: "Enabled", onChange: (event) => changes.push(event.target.checked) }),
-    React.createElement(Slider, { defaultValue: -12, min: -60, max: 12, step: 0.5, "aria-label": "Gain", onChange: (event) => changes.push(Number(event.target.value)) }),
-  ));
+  await render(
+    React.createElement(
+      "div",
+      null,
+      React.createElement(fields.Checkbox, {
+        defaultChecked: false,
+        label: "Enabled",
+        onChange: (event) => changes.push(event.target.checked),
+      }),
+      React.createElement(Slider, {
+        defaultValue: -12,
+        min: -60,
+        max: 12,
+        step: 0.5,
+        "aria-label": "Gain",
+        onChange: (event) => changes.push(Number(event.target.value)),
+      }),
+    ),
+  );
   const checkbox = window.document.querySelector('input[type="checkbox"]');
   const slider = window.document.querySelector('input[type="range"]');
   assert.equal(slider.value, "-12");
@@ -1447,13 +2087,25 @@ test("Fluent checkboxes and sliders preserve editor values and native events", a
 test("action buttons do not submit forms implicitly and disabled actions stay disabled", async () => {
   let clicks = 0;
   let submits = 0;
-  await render(React.createElement("form", { onSubmit: (event) => { event.preventDefault(); submits++; } },
-    React.createElement(Button, { onClick: () => clicks++ }, "Action"),
-    React.createElement(Button, { disabled: true, onClick: () => clicks++ }, "Disabled"),
-    React.createElement(Button, { type: "submit" }, "Confirm"),
-  ));
+  await render(
+    React.createElement(
+      "form",
+      {
+        onSubmit: (event) => {
+          event.preventDefault();
+          submits++;
+        },
+      },
+      React.createElement(Button, { onClick: () => clicks++ }, "Action"),
+      React.createElement(Button, { disabled: true, onClick: () => clicks++ }, "Disabled"),
+      React.createElement(Button, { type: "submit" }, "Confirm"),
+    ),
+  );
   const buttons = window.document.querySelectorAll("#main button");
-  await React.act(async () => { buttons[0].click(); buttons[1].click(); });
+  await React.act(async () => {
+    buttons[0].click();
+    buttons[1].click();
+  });
   assert.equal(clicks, 1);
   assert.equal(submits, 0);
   await React.act(async () => buttons[2].click());
@@ -1464,7 +2116,10 @@ test("the transport exposes all eight actions without a fixed-width clipping reg
   const { TimelineTransport } = await server.ssrLoadModule("/components/timeline-transport.tsx");
   const calls = [];
   const props = {
-    duration: 15, durationLabel: "00:00:15", playing: false, loopPlayback: false,
+    duration: 15,
+    durationLabel: "00:00:15",
+    playing: false,
+    loopPlayback: false,
     onSeek: (value) => calls.push(["seek", value]),
     onNudge: (value) => calls.push(["nudge", value]),
     onTogglePlayback: () => calls.push(["play"]),
@@ -1472,10 +2127,10 @@ test("the transport exposes all eight actions without a fixed-width clipping reg
     onPreviewAction: (value) => calls.push(["preview", value]),
   };
   await render(React.createElement(TimelineTransport, props, React.createElement("time", null, "00:00:00")));
-  const pillStyle = window.getComputedStyle(window.document.querySelector('.timeline-transport-pill'));
+  const pillStyle = window.getComputedStyle(window.document.querySelector(".timeline-transport-pill"));
   assert.equal(pillStyle.paddingLeft, "11px");
   assert.equal(pillStyle.paddingRight, "11px");
-  const buttons = [...window.document.querySelectorAll('.timeline-transport-pill button')];
+  const buttons = [...window.document.querySelectorAll(".timeline-transport-pill button")];
   assert.equal(buttons.length, 8);
   assert.ok(buttons.every((button) => button.getAttribute("aria-label") && button.querySelector("svg")));
   assert.ok(buttons.every((button) => window.getComputedStyle(button).minWidth === "28px"));
@@ -1483,15 +2138,34 @@ test("the transport exposes all eight actions without a fixed-width clipping reg
   assert.equal(window.document.activeElement, buttons[0]);
   // Happy DOM has no :hover/:focus-within layout. Inspect the expansion rule
   // while exercising the actual controls and their focus/handlers below.
-  const expansionRule = [...window.document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+  const expansionRule = [...window.document.styleSheets]
+    .flatMap((sheet) => [...sheet.cssRules])
     .find((rule) => rule.selectorText?.includes(".timeline-transport-pill:focus-within .timeline-pill-expanded"));
   assert.equal(expansionRule.style.width, "max-content");
   assert.equal(expansionRule.style.opacity, "1");
   for (const button of buttons) await React.act(async () => button.click());
-  assert.deepEqual(calls, [["seek", 0], ["nudge", -1], ["play"], ["nudge", 1], ["seek", 15], ["loop"], ["preview", "popout"], ["preview", "fullscreen"]]);
-  await render(React.createElement(TimelineTransport, { ...props, playing: true, loopPlayback: true }, React.createElement("time", null, "00:00:01")));
+  assert.deepEqual(calls, [
+    ["seek", 0],
+    ["nudge", -1],
+    ["play"],
+    ["nudge", 1],
+    ["seek", 15],
+    ["loop"],
+    ["preview", "popout"],
+    ["preview", "fullscreen"],
+  ]);
+  await render(
+    React.createElement(
+      TimelineTransport,
+      { ...props, playing: true, loopPlayback: true },
+      React.createElement("time", null, "00:00:01"),
+    ),
+  );
   assert.ok(window.document.querySelector('button[aria-label="一時停止"]'));
-  assert.equal(window.document.querySelector('button[aria-label="出力範囲をループ"]').getAttribute("aria-pressed"), "true");
+  assert.equal(
+    window.document.querySelector('button[aria-label="出力範囲をループ"]').getAttribute("aria-pressed"),
+    "true",
+  );
 });
 
 test("the font combobox filters fonts and selects their stable IDs through its portal", async () => {
@@ -1502,10 +2176,15 @@ test("the font combobox filters fonts and selects their stable IDs through its p
     { postscriptName: "Alpha-Regular", family: "Alpha", style: "Regular", source: "local" },
     { postscriptName: "Beta-Regular", family: "Beta", style: "Regular", source: "google" },
   ];
-  await render(React.createElement(FontPicker, {
-    fonts, value: "Alpha-Regular", onChange: (value) => changes.push(value),
-    onOpen: () => opens++, loadPreview: async () => undefined,
-  }));
+  await render(
+    React.createElement(FontPicker, {
+      fonts,
+      value: "Alpha-Regular",
+      onChange: (value) => changes.push(value),
+      onOpen: () => opens++,
+      loadPreview: async () => undefined,
+    }),
+  );
   const combobox = window.document.querySelector('[role="combobox"]');
   assert.equal(combobox.value, "Alpha Regular");
   await React.act(async () => {
@@ -1528,22 +2207,45 @@ test("preview tabs keep fixed positions, equal label metrics, and a separate clo
   function PreviewTabs() {
     const [selected, setSelected] = React.useState("inspector");
     const icon = React.createElement("svg", { viewBox: "0 0 16 16" });
-    return React.createElement("section", { className: "preview-panel" },
-      React.createElement(TabList, { className: "preview-tabs", size: "small", selectedValue: selected, onTabSelect: (_, data) => setSelected(data.value) },
-        React.createElement("div", { className: "preview-tab-object preview-tab-composite" },
-          React.createElement(Tab, { value: "inspector", icon, className: "preview-tab" }, "Inspector")),
-        React.createElement("div", { className: "preview-tab-object preview-tab-camera" },
-          React.createElement(Tab, { value: "camera", icon, className: "preview-tab" }, "Camera")),
-        React.createElement("div", { className: "preview-tab-object" },
+    return React.createElement(
+      "section",
+      { className: "preview-panel" },
+      React.createElement(
+        TabList,
+        {
+          className: "preview-tabs",
+          size: "small",
+          selectedValue: selected,
+          onTabSelect: (_, data) => setSelected(data.value),
+        },
+        React.createElement(
+          "div",
+          { className: "preview-tab-object preview-tab-composite" },
+          React.createElement(Tab, { value: "inspector", icon, className: "preview-tab" }, "Inspector"),
+        ),
+        React.createElement(
+          "div",
+          { className: "preview-tab-object preview-tab-camera" },
+          React.createElement(Tab, { value: "camera", icon, className: "preview-tab" }, "Camera"),
+        ),
+        React.createElement(
+          "div",
+          { className: "preview-tab-object" },
           React.createElement(Tab, { value: "clip", className: "preview-tab" }, "A long clip name.jpg"),
-          React.createElement(Button, { size: "icon", variant: "ghost", "aria-label": "Close clip", onClick: () => closed++ }, "×")),
-      ));
+          React.createElement(
+            Button,
+            { size: "icon", variant: "ghost", "aria-label": "Close clip", onClick: () => closed++ },
+            "×",
+          ),
+        ),
+      ),
+    );
   }
   await render(React.createElement(PreviewTabs));
   const inspector = window.document.querySelector('.preview-tabs [value="inspector"]');
   const camera = window.document.querySelector('.preview-tabs [value="camera"]');
-  const tabList = window.document.querySelector('.preview-tabs');
-  assert.ok([...tabList.children].every((child) => child.matches('div.preview-tab-object')));
+  const tabList = window.document.querySelector(".preview-tabs");
+  assert.ok([...tabList.children].every((child) => child.matches("div.preview-tab-object")));
   const metrics = () => {
     assert.equal(window.getComputedStyle(inspector.parentElement).position, "sticky");
     assert.equal(window.getComputedStyle(inspector.parentElement).width, "108px");
@@ -1578,8 +2280,10 @@ test("history retains changed fields, shares immutable data, and preserves Undo/
   assert.deepEqual(Object.keys(controller.undoStack[0]), ["projectName"]);
   assert.equal(controller.historySnapshot().clips, clips);
   assert.equal(controller.historySnapshot().background, background);
-  controller.undo(); assert.equal(controller.state.projectName, originalName);
-  controller.redo(); assert.equal(controller.state.projectName, "Memory audit");
+  controller.undo();
+  assert.equal(controller.state.projectName, originalName);
+  controller.redo();
+  assert.equal(controller.state.projectName, "Memory audit");
   assert.equal(controller.state.background, background);
   // A single oversized edit cannot create an unbounded history entry.
   controller.state = { ...controller.state, clips: [{ ...clips[0], text: "x".repeat(17 * 1024 * 1024) }] };
@@ -1593,41 +2297,84 @@ test("new project clears files, fonts, plugins, clipboard and history without re
   const { controller, messages } = await previewController();
   const engine = controller.engine;
   const file = new File(["media"], "media.mp4");
-  controller.runtimeFiles.set("old", file); engine.registerMediaFile("old", file, "video");
-  controller.runtimeReadyAssetIds.add("old"); controller.registeredFonts.add("old-font");
-  controller.pluginDirectories.set("old-plugin", {}); controller.memoryClipboard = { clips: controller.state.clips };
+  controller.runtimeFiles.set("old", file);
+  engine.registerMediaFile("old", file, "video");
+  controller.runtimeReadyAssetIds.add("old");
+  controller.registeredFonts.add("old-font");
+  controller.pluginDirectories.set("old-plugin", {});
+  controller.memoryClipboard = { clips: controller.state.clips };
   controller.update({ projectName: "Old project" });
   controller.createNewProject();
   assert.equal(controller.engine, engine);
-  assert.equal(controller.runtimeFiles.size, 0); assert.equal(engine.mediaFiles.size, 0);
-  assert.equal(controller.runtimeReadyAssetIds.size, 0); assert.equal(controller.registeredFonts.size, 0);
-  assert.equal(controller.pluginDirectories.size, 0); assert.equal(controller.memoryClipboard, null);
-  assert.equal(controller.undoStack.length, 0); assert.equal(controller.redoStack.length, 0);
-  assert.equal(controller.state.canUndo, false); assert.equal(controller.state.canRedo, false);
-  assert.ok(messages.some(message => message.type === "project-reset"));
+  assert.equal(controller.runtimeFiles.size, 0);
+  assert.equal(engine.mediaFiles.size, 0);
+  assert.equal(controller.runtimeReadyAssetIds.size, 0);
+  assert.equal(controller.registeredFonts.size, 0);
+  assert.equal(controller.pluginDirectories.size, 0);
+  assert.equal(controller.memoryClipboard, null);
+  assert.equal(controller.undoStack.length, 0);
+  assert.equal(controller.redoStack.length, 0);
+  assert.equal(controller.state.canUndo, false);
+  assert.equal(controller.state.canRedo, false);
+  assert.ok(messages.some((message) => message.type === "project-reset"));
 });
 
 test("a file-handle read started in the old project cannot register into the new one", async () => {
   const { controller, messages } = await previewController();
   let finishRead;
-  controller.state = { ...controller.state, assets: [{ id: "old", kind: "video", name: "old.mp4", handle: { getFile: () => new Promise(resolve => { finishRead = resolve; }) } }] };
+  controller.state = {
+    ...controller.state,
+    assets: [
+      {
+        id: "old",
+        kind: "video",
+        name: "old.mp4",
+        handle: {
+          getFile: () =>
+            new Promise((resolve) => {
+              finishRead = resolve;
+            }),
+        },
+      },
+    ],
+  };
   const pending = controller.ensureAssetRuntime("old");
-  controller.createNewProject(); finishRead(new File(["x"], "old.mp4"));
+  controller.createNewProject();
+  finishRead(new File(["x"], "old.mp4"));
   await assert.rejects(pending, { name: "AbortError" });
   assert.equal(controller.runtimeFiles.size, 0);
-  assert.ok(!messages.some(message => message.type === "inspect-media"));
+  assert.ok(!messages.some((message) => message.type === "inspect-media"));
 });
 
 test("engine reset rejects pending requests and closes stale thumbnail results", async () => {
   const { EngineClient } = await server.ssrLoadModule("/core/interface/engine-client.ts");
   const received = [];
-  const client = new EngineClient(() => { throw new Error("No worker in this test"); }, message => received.push(message));
+  const client = new EngineClient(
+    () => {
+      throw new Error("No worker in this test");
+    },
+    (message) => received.push(message),
+  );
   const pending = client.inspectMedia(new File(["x"], "a.mp4"), "a");
-  client.resetProject(); await assert.rejects(pending, { name: "AbortError" });
-  assert.equal(client.pending.size, 0); assert.equal(client.mediaFiles.size, 0);
+  client.resetProject();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(client.pending.size, 0);
+  assert.equal(client.mediaFiles.size, 0);
   let closed = 0;
-  client.receive({ data: { type: "media-thumbnail", generation: 0, requestId: "old", bitmap: { close() { closed++; } } } });
-  assert.equal(closed, 1); assert.equal(received.length, 0);
+  client.receive({
+    data: {
+      type: "media-thumbnail",
+      generation: 0,
+      requestId: "old",
+      bitmap: {
+        close() {
+          closed++;
+        },
+      },
+    },
+  });
+  assert.equal(closed, 1);
+  assert.equal(received.length, 0);
   assert.equal(client.outbox[0].message.type, "project-reset");
 });
 
@@ -1637,33 +2384,62 @@ test("ordinary font previews obey the same byte and entry limits as variable pre
   const fontsDescriptor = Object.getOwnPropertyDescriptor(document, "fonts");
   const faces = new Set();
   Object.defineProperty(document, "fonts", { configurable: true, value: faces });
-  Object.defineProperty(globalThis, "FontFace", { configurable: true, value: class { async load() { return this; } } });
+  Object.defineProperty(globalThis, "FontFace", {
+    configurable: true,
+    value: class {
+      async load() {
+        return this;
+      }
+    },
+  });
   try {
     for (let index = 0; index < 80; index++) {
-      const id = `font-${index}`; controller.fontEntries.set(id, { blob: async () => new Blob(["font"]) });
+      const id = `font-${index}`;
+      controller.fontEntries.set(id, { blob: async () => new Blob(["font"]) });
       await controller.loadFontPreview(id);
     }
-    assert.equal(faces.size, 64); assert.equal(controller.fontPreviewFaces.size, 64);
-    controller.createNewProject(); assert.equal(faces.size, 0);
+    assert.equal(faces.size, 64);
+    assert.equal(controller.fontPreviewFaces.size, 64);
+    controller.createNewProject();
+    assert.equal(faces.size, 0);
   } finally {
-    if (descriptor) Object.defineProperty(globalThis, "FontFace", descriptor); else delete globalThis.FontFace;
-    if (fontsDescriptor) Object.defineProperty(document, "fonts", fontsDescriptor); else delete document.fonts;
+    if (descriptor) Object.defineProperty(globalThis, "FontFace", descriptor);
+    else delete globalThis.FontFace;
+    if (fontsDescriptor) Object.defineProperty(document, "fonts", fontsDescriptor);
+    else delete document.fonts;
   }
 });
 
 test("export registers future disk-backed files without opening preview decoders", async () => {
   const { controller, messages } = await previewController();
   const file = new File(["video"], "future.mp4");
-  controller.state = { ...controller.state,
-    clips: [{ id: "future-clip", assetId: "future", kind: "video", start: 20, duration: 5, offset: 0, name: "Future", y: 0 }],
-    assets: [{ id: "future", kind: "video", name: file.name, hasAudio: false, handle: { async getFile() { return file; } } }],
+  controller.state = {
+    ...controller.state,
+    clips: [
+      { id: "future-clip", assetId: "future", kind: "video", start: 20, duration: 5, offset: 0, name: "Future", y: 0 },
+    ],
+    assets: [
+      {
+        id: "future",
+        kind: "video",
+        name: file.name,
+        hasAudio: false,
+        handle: {
+          async getFile() {
+            return file;
+          },
+        },
+      },
+    ],
   };
   let exports = 0;
   controller.engine.exportVideo = async () => {
-    exports++; assert.equal(controller.engine.mediaFiles.get("future").file, file);
+    exports++;
+    assert.equal(controller.engine.mediaFiles.get("future").file, file);
     return { buffer: new ArrayBuffer(0), mimeType: "video/mp4" };
   };
   await controller.exportVideo();
-  assert.equal(exports, 1); assert.equal(controller.state.exportStatus, "done");
-  assert.ok(!messages.some(message => message.type === "inspect-media"));
+  assert.equal(exports, 1);
+  assert.equal(controller.state.exportStatus, "done");
+  assert.ok(!messages.some((message) => message.type === "inspect-media"));
 });

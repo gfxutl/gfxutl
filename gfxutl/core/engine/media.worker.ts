@@ -1,13 +1,77 @@
 /// <reference lib="webworker" />
 
 import * as THREE from "three/webgpu";
-import { abs, cos, distance, float, Fn, hue, instanceIndex, length, luminance, max, min, mix, positionLocal, pow, saturation, sin, smoothstep, storage, texture as textureNode, textureSize, uniform, uv, vec2, vec3, vec4, vertexIndex } from "three/tsl";
+import {
+  abs,
+  cos,
+  distance,
+  float,
+  Fn,
+  hue,
+  instanceIndex,
+  length,
+  luminance,
+  max,
+  min,
+  mix,
+  positionLocal,
+  pow,
+  saturation,
+  sin,
+  smoothstep,
+  storage,
+  texture as textureNode,
+  textureSize,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+  vertexIndex,
+} from "three/tsl";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BlobSource, StreamTarget, CanvasSource, CmafOutputFormat, Input, MovOutputFormat, Mp4OutputFormat, Output, Quality, type VideoSample, VideoSampleSink, WebMOutputFormat } from "mediabunny";
-import type { AudioProcessingSpec, CameraHandleKind, ClipEffect, ClipKeyframe, EngineRequest, EngineResponse, FilterRegion, MediaFileSource, PreviewPickResult, PreviewView, RenderClip, RenderFilter, SceneKeyframe, SceneObjectSpec, SceneSettings, SvgAssetSpec, TimelinePatch, TimelineSnapshot, TransformHandleKind } from "../protocol/engine-protocol";
+import {
+  ALL_FORMATS,
+  AudioSample,
+  AudioSampleSink,
+  AudioSampleSource,
+  BlobSource,
+  StreamTarget,
+  CanvasSource,
+  CmafOutputFormat,
+  Input,
+  MovOutputFormat,
+  Mp4OutputFormat,
+  Output,
+  Quality,
+  type VideoSample,
+  VideoSampleSink,
+  WebMOutputFormat,
+} from "mediabunny";
+import type {
+  AudioProcessingSpec,
+  CameraHandleKind,
+  ClipEffect,
+  ClipKeyframe,
+  EngineRequest,
+  EngineResponse,
+  FilterRegion,
+  MediaFileSource,
+  PreviewPickResult,
+  PreviewView,
+  RenderClip,
+  RenderFilter,
+  SceneKeyframe,
+  SceneObjectSpec,
+  SceneSettings,
+  SvgAssetSpec,
+  TimelinePatch,
+  TimelineSnapshot,
+  TransformHandleKind,
+} from "../protocol/engine-protocol";
 import { ExportWriteBridge } from "./export-write-bridge";
 import { MEDIA_READ_CACHE_BYTES } from "./resource-memory";
 import { collectExportAssetIds } from "../interface/export-resources";
@@ -17,7 +81,13 @@ import { DecodedPreviewQueue } from "./decoded-preview-queue";
 import { GpuFrameRetirement, submittedGpuWork } from "./gpu-frame-retirement";
 import { AdaptivePreviewQuality, PreviewPerformance, type PreviewFrameTiming } from "./preview-performance";
 import { RamPreviewCache } from "./ram-preview-cache";
-import { createRenderPipeline, renderPipelineSettingsSignature, shadowTypeFrom, ThreeRendererCore, toneMappingFrom } from "./three-renderer-core";
+import {
+  createRenderPipeline,
+  renderPipelineSettingsSignature,
+  shadowTypeFrom,
+  ThreeRendererCore,
+  toneMappingFrom,
+} from "./three-renderer-core";
 import { ThreeSceneCore } from "./three-scene-core";
 import { registerLocalFont, registerLocalFontVariation, releaseLocalFonts } from "./three-geometry-factory";
 import { MediaBuffer } from "./media-buffer";
@@ -54,9 +124,12 @@ function createExportTarget(requestId: string, target: "media" | "init") {
   exportWriteBridge ??= new ExportWriteBridge((sequence, outputTarget, data, position) => {
     send({ type: "export-write", requestId, sequence, target: outputTarget, data, position }, [data.buffer]);
   });
-  return new StreamTarget(new WritableStream({
-    write: (chunk) => exportWriteBridge!.write(target, chunk.data, chunk.position),
-  }), { chunked: true, chunkSize: 1024 * 1024 });
+  return new StreamTarget(
+    new WritableStream({
+      write: (chunk) => exportWriteBridge!.write(target, chunk.data, chunk.position),
+    }),
+    { chunked: true, chunkSize: 1024 * 1024 },
+  );
 }
 
 async function prepareExportAssets(clips: RenderClip[], settings: SceneSettings, time: number) {
@@ -65,13 +138,29 @@ async function prepareExportAssets(clips: RenderClip[], settings: SceneSettings,
   const signature = ids.slice().sort().join("\0");
   if (signature === exportAssetSignature) return;
   exportAssetSignature = signature;
-  mediaBuffer.setGraph({ revision: 0, roots: ids, nodes: ids.map((assetId, priority) => ({ assetId, size: 1, active: true, priority, occurrences: 1, timelineTime: time })), edges: [] });
+  mediaBuffer.setGraph({
+    revision: 0,
+    roots: ids,
+    nodes: ids.map((assetId, priority) => ({
+      assetId,
+      size: 1,
+      active: true,
+      priority,
+      occurrences: 1,
+      timelineTime: time,
+    })),
+    edges: [],
+  });
   for (const id of ids) {
     if (mediaBuffer.has(id)) continue;
     const registration = exportMediaFiles.get(id);
     if (!registration) throw new Error(`書き出し素材 ${id} がありません`);
     await mediaBuffer.load(id, registration.source, registration.file, registration.initFile);
-    bufferedAssets.set(id, { kind: registration.kind === "image" ? "image" : registration.kind === "model" ? "model" : "media", source: registration.source, svg: registration.svg });
+    bufferedAssets.set(id, {
+      kind: registration.kind === "image" ? "image" : registration.kind === "model" ? "model" : "media",
+      source: registration.source,
+      svg: registration.svg,
+    });
     await hydrateBufferedAsset(id);
   }
   mediaBuffer.reconcile();
@@ -83,24 +172,40 @@ async function* exportAudioSamples(assetId: string, start: number, end: number) 
   if (!registration) return;
   const { input, initInput } = createMediaInput({
     mediaSource: new BlobSource(registration.file, { maxCacheSize: MEDIA_READ_CACHE_BYTES }),
-    initMediaSource: registration.initFile ? new BlobSource(registration.initFile, { maxCacheSize: MEDIA_READ_CACHE_BYTES }) : undefined,
+    initMediaSource: registration.initFile
+      ? new BlobSource(registration.initFile, { maxCacheSize: MEDIA_READ_CACHE_BYTES })
+      : undefined,
   });
   try {
     const track = await input.getPrimaryAudioTrack();
     if (track) yield* new AudioSampleSink(track).samples(start, end);
-  } finally { input.dispose(); initInput?.dispose(); }
+  } finally {
+    input.dispose();
+    initInput?.dispose();
+  }
 }
 
 function denyExternalConnections() {
-  const unavailable = () => { throw new TypeError("レンダラーWorkerからの外部接続は禁止されています"); };
+  const unavailable = () => {
+    throw new TypeError("レンダラーWorkerからの外部接続は禁止されています");
+  };
   Object.defineProperty(globalThis, "fetch", {
     configurable: false,
     enumerable: true,
     writable: false,
     value: () => Promise.reject(new TypeError("レンダラーWorkerからのfetchは禁止されています")),
   });
-  for (const name of ["WebSocket", "EventSource", "XMLHttpRequest", "WebTransport", "RTCPeerConnection", "webkitRTCPeerConnection", "importScripts"] as const) {
-    if (name in globalThis) Object.defineProperty(globalThis, name, { configurable: false, writable: false, value: unavailable });
+  for (const name of [
+    "WebSocket",
+    "EventSource",
+    "XMLHttpRequest",
+    "WebTransport",
+    "RTCPeerConnection",
+    "webkitRTCPeerConnection",
+    "importScripts",
+  ] as const) {
+    if (name in globalThis)
+      Object.defineProperty(globalThis, name, { configurable: false, writable: false, value: unavailable });
   }
 }
 
@@ -125,7 +230,11 @@ let encoderSession = 0;
 let previewEncodeSequence = 0;
 let encoderSize = "";
 const previewEncodeTickets = new Map<number, { key: string; revision: number; timestamp: number; fps: number }>();
-const decodedPreviewQueue = new DecodedPreviewQueue<VideoFrame>(3, (frame) => frame.displayWidth * frame.displayHeight * 4, 32 * 1024 * 1024);
+const decodedPreviewQueue = new DecodedPreviewQueue<VideoFrame>(
+  3,
+  (frame) => frame.displayWidth * frame.displayHeight * 4,
+  32 * 1024 * 1024,
+);
 let ramPreviewEnabled = true;
 let requestedPreviewMaxBytes = 128 * 1024 * 1024;
 const WORKER_MEMORY_BUDGET = 384 * 1024 * 1024;
@@ -154,12 +263,67 @@ let cacheStatusTimer = 0;
 let lastCacheStatus = "";
 let lastMediaBufferStatus = "";
 let sceneSettings: SceneSettings = {
-  background: { color: 0xffffff, alpha: 1, fogEnabled: false, fogColor: 0xffffff, fogNear: 5, fogFar: 30, environmentIntensity: 1, environmentRotation: 0, backgroundBlurriness: 0 },
-  camera: { id: "camera-1", name: "Camera 1", projection: "orthographic", position: [0, 0, 10], target: [0, 0, 0], near: 0.01, far: 1_000, fov: 50, zoom: 1, orthographicHeight: 9 },
-  renderer: { previewScale: 1, toneMapping: "aces", exposure: 1, outputBuffer: "uint8", antialias: true, samples: 2, shadows: true, shadowType: "pcf", transparentBackground: false, postProcessing: false, fxaa: false, bloomStrength: 0, bloomRadius: 0.25, bloomThreshold: 0.8, gtaoEnabled: false, gtaoRadius: 0.25, gtaoThickness: 1, gtaoScale: 1, gtaoSamples: 16, depthOfFieldEnabled: false, depthOfFieldFocusDistance: 10, depthOfFieldFocalLength: 1, depthOfFieldBokehScale: 1, motionBlurEnabled: false, motionBlurSamples: 12 },
+  background: {
+    color: 0xffffff,
+    alpha: 1,
+    fogEnabled: false,
+    fogColor: 0xffffff,
+    fogNear: 5,
+    fogFar: 30,
+    environmentIntensity: 1,
+    environmentRotation: 0,
+    backgroundBlurriness: 0,
+  },
+  camera: {
+    id: "camera-1",
+    name: "Camera 1",
+    projection: "orthographic",
+    position: [0, 0, 10],
+    target: [0, 0, 0],
+    near: 0.01,
+    far: 1_000,
+    fov: 50,
+    zoom: 1,
+    orthographicHeight: 9,
+  },
+  renderer: {
+    previewScale: 1,
+    toneMapping: "aces",
+    exposure: 1,
+    outputBuffer: "uint8",
+    antialias: true,
+    samples: 2,
+    shadows: true,
+    shadowType: "pcf",
+    transparentBackground: false,
+    postProcessing: false,
+    fxaa: false,
+    bloomStrength: 0,
+    bloomRadius: 0.25,
+    bloomThreshold: 0.8,
+    gtaoEnabled: false,
+    gtaoRadius: 0.25,
+    gtaoThickness: 1,
+    gtaoScale: 1,
+    gtaoSamples: 16,
+    depthOfFieldEnabled: false,
+    depthOfFieldFocusDistance: 10,
+    depthOfFieldFocalLength: 1,
+    depthOfFieldBokehScale: 1,
+    motionBlurEnabled: false,
+    motionBlurSamples: 12,
+  },
   lights: [
     { id: "ambient", kind: "ambient", color: 0xffffff, intensity: 1.2, position: [0, 0, 0] },
-    { id: "key", kind: "directional", color: 0xffffff, intensity: 2.5, position: [4, 6, 8], target: [0, 0, 0], castShadow: true },
+    {
+      id: "key",
+      kind: "directional",
+      color: 0xffffff,
+      intensity: 2.5,
+      position: [4, 6, 8],
+      target: [0, 0, 0],
+      castShadow: true,
+    },
   ],
 };
 
@@ -175,8 +339,13 @@ interface MediaRuntime {
   hasAudio: boolean;
 }
 
-function createMediaInput(source: { mediaSource: import("mediabunny").BlobSource; initMediaSource?: import("mediabunny").BlobSource }) {
-  const initInput = source.initMediaSource ? new Input({ formats: ALL_FORMATS, source: source.initMediaSource }) : undefined;
+function createMediaInput(source: {
+  mediaSource: import("mediabunny").BlobSource;
+  initMediaSource?: import("mediabunny").BlobSource;
+}) {
+  const initInput = source.initMediaSource
+    ? new Input({ formats: ALL_FORMATS, source: source.initMediaSource })
+    : undefined;
   return {
     input: new Input({ formats: ALL_FORMATS, source: source.mediaSource, ...(initInput ? { initInput } : {}) }),
     initInput,
@@ -308,12 +477,29 @@ let lastTextCaretLocation: Extract<EngineResponse, { type: "text-caret-position"
 
 function syncTextCaret() {
   const root = textCaretState?.clipId ? timelineRoots.get(textCaretState.clipId) : undefined;
-  textCaret.sync(root, textCaretState?.offset, Boolean(root && worldVisible(root) && !playbackActive && textCaretState?.visible));
-  if (!textCaretState?.clipId || !graphics) { lastTextCaretLocation = undefined; return; }
+  textCaret.sync(
+    root,
+    textCaretState?.offset,
+    Boolean(root && worldVisible(root) && !playbackActive && textCaretState?.visible),
+  );
+  if (!textCaretState?.clipId || !graphics) {
+    lastTextCaretLocation = undefined;
+    return;
+  }
   const position = textCaret.screenPosition(graphics.previewCamera);
-  if (lastTextCaretLocation?.clipId === textCaretState.clipId && lastTextCaretLocation.offset === textCaretState.offset
-    && lastTextCaretLocation.position?.x === position?.x && lastTextCaretLocation.position?.y === position?.y) return;
-  lastTextCaretLocation = { type: "text-caret-position", clipId: textCaretState.clipId, offset: textCaretState.offset, position };
+  if (
+    lastTextCaretLocation?.clipId === textCaretState.clipId &&
+    lastTextCaretLocation.offset === textCaretState.offset &&
+    lastTextCaretLocation.position?.x === position?.x &&
+    lastTextCaretLocation.position?.y === position?.y
+  )
+    return;
+  lastTextCaretLocation = {
+    type: "text-caret-position",
+    clipId: textCaretState.clipId,
+    offset: textCaretState.offset,
+    position,
+  };
   send(lastTextCaretLocation);
 }
 /** THREE-OPT: picking is high-frequency; retain Three.js math objects instead of allocating per pointer event. */
@@ -337,7 +523,10 @@ let renderTimelineArray: RenderClip[] = [];
 let renderTimelineArrayDirty = true;
 let timelineRevision = 0;
 const standaloneObjects = new Map<string, SceneObjectSpec>();
-const bufferedAssets = new Map<string, { kind: "media" | "image" | "model"; source: MediaFileSource; svg?: SvgAssetSpec }>();
+const bufferedAssets = new Map<
+  string,
+  { kind: "media" | "image" | "model"; source: MediaFileSource; svg?: SvgAssetSpec }
+>();
 const mediaBuffer = new MediaBuffer(128 * 1024 * 1024, (assetId) => detachAssetInstances(assetId));
 let reportedSceneObjectCount = -1;
 let reportedImageObjectCount = -1;
@@ -365,7 +554,11 @@ let previewDecodeFlushTimer = 0;
 
 function closeVideoFrames(frames: VideoFrame[]) {
   for (const frame of frames) {
-    try { frame.close(); } catch { /* A decoder error may already have invalidated the frame. */ }
+    try {
+      frame.close();
+    } catch {
+      /* A decoder error may already have invalidated the frame. */
+    }
   }
 }
 
@@ -388,7 +581,8 @@ function resolveImageTexture(assetId: string, usage: "color" | "data" | "normal"
   const preserveHdr = usage === "background" || usage === "environment";
   texture = preserveHdr && runtime.sourceTexture ? runtime.sourceTexture.clone() : new THREE.Texture(runtime.bitmap);
   if (!(preserveHdr && runtime.sourceTexture)) texture.flipY = runtime.bitmapFlipY;
-  texture.colorSpace = usage === "color" || usage === "background" || usage === "environment" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  texture.colorSpace =
+    usage === "color" || usage === "background" || usage === "environment" ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   if (usage === "background" || usage === "environment") texture.mapping = THREE.EquirectangularReflectionMapping;
   texture.needsUpdate = true;
   runtime.textures.set(usage, texture);
@@ -412,8 +606,12 @@ function send(message: EngineResponse, transfer: Transferable[] = []) {
 }
 
 const pluginRuntime = new RendererPluginRuntime({
-  context: () => graphics ? { renderer: graphics.renderer, scene: graphics.scene, camera: graphics.camera } : undefined,
-  requestRender: () => { invalidatePreviewCache(); if (!playbackActive) scheduleStoppedPreview(); },
+  context: () =>
+    graphics ? { renderer: graphics.renderer, scene: graphics.scene, camera: graphics.camera } : undefined,
+  requestRender: () => {
+    invalidatePreviewCache();
+    if (!playbackActive) scheduleStoppedPreview();
+  },
   state: (plugin) => send({ type: "plugin-state", plugin }),
 });
 
@@ -430,23 +628,39 @@ function rebalanceMemory(state = mediaBuffer.state()) {
   const waveformBytes = [...audioWaveformCache.values()].reduce((bytes, peaks) => bytes + peaks.length * 8, 0);
   const gpuBytes = OwnedResources.gpuBytes;
   // Reserve space for swap chains, shadow maps and opaque codec/driver overhead.
-  const decodedBytes = decodedPreviewQueue.usedBytes + (cachedPreviewSurface?.frame ? cachedPreviewSurface.frame.displayWidth * cachedPreviewSurface.frame.displayHeight * 4 : 0);
-  const otherBytes = state.usedBytes + gpuBytes + decodedBytes + timelineThumbnailCacheBytes + waveformBytes + 64 * 1024 * 1024;
+  const decodedBytes =
+    decodedPreviewQueue.usedBytes +
+    (cachedPreviewSurface?.frame
+      ? cachedPreviewSurface.frame.displayWidth * cachedPreviewSurface.frame.displayHeight * 4
+      : 0);
+  const otherBytes =
+    state.usedBytes + gpuBytes + decodedBytes + timelineThumbnailCacheBytes + waveformBytes + 64 * 1024 * 1024;
   cache.setMaxBytes(Math.max(0, Math.min(requestedPreviewMaxBytes, WORKER_MEMORY_BUDGET - otherBytes)));
   if (!fullResolutionImages) {
     // Estimate full-resolution target cost to avoid oscillating as targets resize.
     const projectedGpuBytes = gpuBytes / (memoryPreviewScale * memoryPreviewScale);
     const availableGpuBytes = Math.max(8 * 1024 * 1024, 128 * 1024 * 1024 - state.usedBytes);
-    const desiredScale = Math.min(1, Math.sqrt(availableGpuBytes / Math.max(1, projectedGpuBytes)), Math.sqrt(128 * 1024 * 1024 / Math.max(1, state.usedBytes)));
+    const desiredScale = Math.min(
+      1,
+      Math.sqrt(availableGpuBytes / Math.max(1, projectedGpuBytes)),
+      Math.sqrt((128 * 1024 * 1024) / Math.max(1, state.usedBytes)),
+    );
     memoryPreviewScale = Math.max(0.25, Math.min(desiredScale, memoryPreviewScale + 0.05));
     graphics?.setMemoryPressure(memoryPreviewScale);
   }
-  return { totalEstimatedBytes: otherBytes + cache.usedBytes, totalBudgetBytes: WORKER_MEMORY_BUDGET, renderTargetBytes: gpuBytes };
+  return {
+    totalEstimatedBytes: otherBytes + cache.usedBytes,
+    totalBudgetBytes: WORKER_MEMORY_BUDGET,
+    renderTargetBytes: gpuBytes,
+  };
 }
 
 function cacheStatus(immediate = false) {
   rebalanceMemory();
-  if (immediate) { flushCacheStatus(); return; }
+  if (immediate) {
+    flushCacheStatus();
+    return;
+  }
   if (!cacheStatusTimer) cacheStatusTimer = worker.setTimeout(flushCacheStatus, 250);
 }
 
@@ -459,7 +673,12 @@ async function initialize(message: Extract<EngineRequest, { type: "init" }>) {
   }
   await replaceCanvas(message.canvas, message.width, message.height, message.dpr);
   if (!graphics) throw new Error("Three.js scene is not initialized");
-  send({ type: "ready", backend: graphics.backend, mediaBunnyReady: true, cameraProjection: sceneSettings.camera.projection });
+  send({
+    type: "ready",
+    backend: graphics.backend,
+    mediaBunnyReady: true,
+    cameraProjection: sceneSettings.camera.projection,
+  });
   cacheStatus(true);
   sendMediaBufferState();
 }
@@ -499,7 +718,10 @@ async function replaceCanvas(nextCanvas: OffscreenCanvas, nextWidth: number, nex
   dpr = nextDpr;
   graphics = await ThreeRendererCore.create(canvas, width, height, dpr, sceneSettings, {
     onError: (message) => send({ type: "error", message: `GPU: ${message}` }),
-    onDeviceLost: (message) => { send({ type: "error", message: `${message} — rendererを復旧します` }); void recoverRenderer(); },
+    onDeviceLost: (message) => {
+      send({ type: "error", message: `${message} — rendererを復旧します` });
+      void recoverRenderer();
+    },
     resolveTexture: (assetId, usage) => resolveImageTexture(assetId, usage),
   });
   sceneCore = new ThreeSceneCore(graphics.scene, (assetId, usage) => resolveImageTexture(assetId, usage));
@@ -529,10 +751,18 @@ async function recoverRenderer() {
   try {
     await replaceCanvas(canvas, width, height, dpr);
     if (!graphics) throw new Error("renderer recreation failed");
-    send({ type: "ready", backend: graphics.backend, mediaBunnyReady: true, cameraProjection: sceneSettings.camera.projection });
+    send({
+      type: "ready",
+      backend: graphics.backend,
+      mediaBunnyReady: true,
+      cameraProjection: sceneSettings.camera.projection,
+    });
     await render(lastTimelineTime, false, "realtime", previewFps);
   } catch (error) {
-    send({ type: "error", message: `GPU rendererの復旧に失敗しました: ${error instanceof Error ? error.message : String(error)}` });
+    send({
+      type: "error",
+      message: `GPU rendererの復旧に失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+    });
   } finally {
     recoveringGraphics = false;
   }
@@ -556,13 +786,22 @@ function setupEncoder() {
         const bytes = new Uint8Array(chunk.byteLength);
         chunk.copyTo(bytes);
         cache.set(ticket.key, {
-          data: bytes, timestamp: ticket.timestamp,
-          duration: Math.round(1_000_000 / ticket.fps), codedWidth, codedHeight,
-          fps: ticket.fps, revision: ticket.revision,
+          data: bytes,
+          timestamp: ticket.timestamp,
+          duration: Math.round(1_000_000 / ticket.fps),
+          codedWidth,
+          codedHeight,
+          fps: ticket.fps,
+          revision: ticket.revision,
         });
         cacheStatus();
       },
-      error() { if (session === encoderSession) { encoder = null; previewEncodeTickets.clear(); } },
+      error() {
+        if (session === encoderSession) {
+          encoder = null;
+          previewEncodeTickets.clear();
+        }
+      },
     });
     const configuration: VideoEncoderConfig = {
       codec: "avc1.42001f",
@@ -573,17 +812,25 @@ function setupEncoder() {
       avc: { format: "annexb" },
       hardwareAcceleration: "prefer-hardware",
     };
-    try { encoder.configure(configuration); }
-    catch { encoder.configure({ ...configuration, hardwareAcceleration: "no-preference" }); }
+    try {
+      encoder.configure(configuration);
+    } catch {
+      encoder.configure({ ...configuration, hardwareAcceleration: "no-preference" });
+    }
   } catch {
-    try { encoder?.close(); } catch { /* Configuration may already have closed it. */ }
+    try {
+      encoder?.close();
+    } catch {
+      /* Configuration may already have closed it. */
+    }
     encoder = null;
   }
 }
 
 function encodePreviewFrame(source: OffscreenCanvas, time: number, fps: number) {
   if (encoderSize !== `${source.width}x${source.height}`) {
-    encoder?.close(); encoder = null;
+    encoder?.close();
+    encoder = null;
     setupEncoder();
   }
   if (!encoder || encoder.encodeQueueSize >= 1 || previewEncodeTickets.size >= 2) return false;
@@ -593,13 +840,20 @@ function encodePreviewFrame(source: OffscreenCanvas, time: number, fps: number) 
   let frame: VideoFrame | undefined;
   try {
     frame = new VideoFrame(source, { timestamp, duration: Math.round(1_000_000 / fps) });
-    previewEncodeTickets.set(timestamp, { key, revision: previewContentRevision, timestamp: Math.round(time * 1_000_000), fps });
+    previewEncodeTickets.set(timestamp, {
+      key,
+      revision: previewContentRevision,
+      timestamp: Math.round(time * 1_000_000),
+      fps,
+    });
     encoder.encode(frame, { keyFrame: true });
     return true;
   } catch {
     previewEncodeTickets.delete(timestamp);
     return false;
-  } finally { frame?.close(); }
+  } finally {
+    frame?.close();
+  }
 }
 
 function ensureCachedPreviewSurface() {
@@ -607,7 +861,12 @@ function ensureCachedPreviewSurface() {
   const texture = new THREE.VideoFrameTexture();
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.generateMipmaps = false;
-  const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, depthTest: false, depthWrite: false });
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    toneMapped: false,
+    depthTest: false,
+    depthWrite: false,
+  });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), material);
   mesh.position.z = 9;
   mesh.renderOrder = 100_000;
@@ -640,31 +899,44 @@ async function decodeCachedFrame(unit: PreviewAccessUnit) {
         resolve?.(null);
       },
     });
-    const configuration: VideoDecoderConfig = { codec: "avc1.42001f", codedWidth: unit.codedWidth, codedHeight: unit.codedHeight, hardwareAcceleration: "prefer-hardware" };
-    try { previewDecoder.configure(configuration); }
-    catch { previewDecoder.configure({ ...configuration, hardwareAcceleration: "no-preference" }); }
+    const configuration: VideoDecoderConfig = {
+      codec: "avc1.42001f",
+      codedWidth: unit.codedWidth,
+      codedHeight: unit.codedHeight,
+      hardwareAcceleration: "prefer-hardware",
+    };
+    try {
+      previewDecoder.configure(configuration);
+    } catch {
+      previewDecoder.configure({ ...configuration, hardwareAcceleration: "no-preference" });
+    }
   }
   return new Promise<VideoFrame | null>((resolve) => {
     try {
       pendingPreviewDecode = resolve;
-      previewDecoder!.decode(new EncodedVideoChunk({ type: "key", timestamp: unit.timestamp, duration: unit.duration, data: unit.data }));
+      previewDecoder!.decode(
+        new EncodedVideoChunk({ type: "key", timestamp: unit.timestamp, duration: unit.duration, data: unit.data }),
+      );
       // Most decoders emit without flush. Give them that fast path and only
       // flush isolated keyframes as a compatibility fallback.
       previewDecodeFlushTimer = worker.setTimeout(() => {
         previewDecodeFlushTimer = 0;
         if (pendingPreviewDecode !== resolve || !previewDecoder) return;
-        void previewDecoder.flush().then(() => {
-          if (pendingPreviewDecode === resolve) {
-            pendingPreviewDecode = null;
-            resolve(null);
-          }
-        }).catch(() => {
-          if (pendingPreviewDecode === resolve) {
-            pendingPreviewDecode = null;
-            resetPreviewDecoder();
-            resolve(null);
-          }
-        });
+        void previewDecoder
+          .flush()
+          .then(() => {
+            if (pendingPreviewDecode === resolve) {
+              pendingPreviewDecode = null;
+              resolve(null);
+            }
+          })
+          .catch(() => {
+            if (pendingPreviewDecode === resolve) {
+              pendingPreviewDecode = null;
+              resetPreviewDecoder();
+              resolve(null);
+            }
+          });
       }, 4);
     } catch {
       pendingPreviewDecode = null;
@@ -680,7 +952,11 @@ function resetPreviewDecoder() {
   const resolve = pendingPreviewDecode;
   pendingPreviewDecode = null;
   resolve?.(null);
-  try { previewDecoder?.close(); } catch { /* Decoder may already be closed by an error. */ }
+  try {
+    previewDecoder?.close();
+  } catch {
+    /* Decoder may already be closed by an error. */
+  }
   previewDecoder = null;
   previewDecoderSize = "";
 }
@@ -701,13 +977,18 @@ async function renderCachedPreview(time: number, fps: number) {
     await frameRetirement.waitForSlot();
     const startedAt = performance.now();
     graphics.renderCached(cachedPreviewScene, cachedPreviewCamera);
-    if (frameTiming) { frameTiming.submitMs = performance.now() - startedAt; frameTiming.decodeMs = startedAt - cachedDecodeStartedAt; }
+    if (frameTiming) {
+      frameTiming.submitMs = performance.now() - startedAt;
+      frameTiming.decodeMs = startedAt - cachedDecodeStartedAt;
+    }
     for (let offset = 1; offset <= 2; offset++) {
       const nextKey = previewFrameKey((Math.floor(time * fps + 1e-6) + offset) / fps, fps);
       const next = cache.get(nextKey);
       if (next) decodedPreviewQueue.prefetch(nextKey, () => decodeCachedFrame(next));
     }
-  } finally { completePreviewPresentation(retired ? [retired] : []); }
+  } finally {
+    completePreviewPresentation(retired ? [retired] : []);
+  }
   return true;
 }
 
@@ -741,7 +1022,11 @@ function fittedPlaneSize(aspect: number) {
 function visualEffectSignature(clip: RenderClip) {
   return JSON.stringify([
     isNeutralColorGrading(clip.colorGrading) ? null : true,
-    shaderEffectStructure(clip.effects.filter((effect) => effect.kind !== "transform" && (effect.kind !== "opacity" || effect.filterRegion))),
+    shaderEffectStructure(
+      clip.effects.filter(
+        (effect) => effect.kind !== "transform" && (effect.kind !== "opacity" || effect.filterRegion),
+      ),
+    ),
     maskStructure(clip.masks),
     clip.propertyActionOrder,
   ]);
@@ -753,21 +1038,52 @@ function applyColorGrading(input: any, grading: RenderClip["colorGrading"], bind
   const temperature = scalar("temperature").div(100).clamp(-1, 1);
   const tint = scalar("tint").div(100).clamp(-1, 1);
   const lift = vec3(scalar("liftRed"), scalar("liftGreen"), scalar("liftBlue")).mul(0.002);
-  const gamma = vec3(float(1).div(scalar("gammaRed").div(100).add(1).max(0.1)), float(1).div(scalar("gammaGreen").div(100).add(1).max(0.1)), float(1).div(scalar("gammaBlue").div(100).add(1).max(0.1)));
+  const gamma = vec3(
+    float(1).div(scalar("gammaRed").div(100).add(1).max(0.1)),
+    float(1).div(scalar("gammaGreen").div(100).add(1).max(0.1)),
+    float(1).div(scalar("gammaBlue").div(100).add(1).max(0.1)),
+  );
   const gain = vec3(scalar("gainRed"), scalar("gainGreen"), scalar("gainBlue")).div(100).add(1).max(0);
-  let rgb = input.mul(pow(2, scalar("exposure").clamp(-10, 10)))
-    .mul(vec3(float(1).add(temperature.mul(0.18)).add(tint.mul(0.04)), float(1).sub(tint.mul(0.1)), float(1).sub(temperature.mul(0.18)).add(tint.mul(0.04)))).add(lift);
+  let rgb = input
+    .mul(pow(2, scalar("exposure").clamp(-10, 10)))
+    .mul(
+      vec3(
+        float(1).add(temperature.mul(0.18)).add(tint.mul(0.04)),
+        float(1).sub(tint.mul(0.1)),
+        float(1).sub(temperature.mul(0.18)).add(tint.mul(0.04)),
+      ),
+    )
+    .add(lift);
   rgb = pow(max(rgb, vec3(0)), gamma).mul(gain);
   rgb = rgb.sub(0.5).mul(scalar("contrast").div(100).add(1).max(0)).add(0.5);
   const luma = luminance(rgb);
-  rgb = rgb.add(float(1).sub(smoothstep(0.05, 0.55, luma)).mul(scalar("shadows").mul(0.0028)))
+  rgb = rgb
+    .add(
+      float(1)
+        .sub(smoothstep(0.05, 0.55, luma))
+        .mul(scalar("shadows").mul(0.0028)),
+    )
     .add(smoothstep(0.45, 0.95, luma).mul(scalar("highlights").mul(0.0028)))
-    .add(float(1).sub(smoothstep(0, 0.22, luma)).mul(scalar("blacks").mul(0.0018)))
+    .add(
+      float(1)
+        .sub(smoothstep(0, 0.22, luma))
+        .mul(scalar("blacks").mul(0.0018)),
+    )
     .add(smoothstep(0.78, 1, luma).mul(scalar("whites").mul(0.0018)));
   rgb = saturation(rgb, scalar("saturation").div(100).add(1).max(0));
   const channelMax = max(rgb.r, max(rgb.g, rgb.b));
   const channelMin = min(rgb.r, min(rgb.g, rgb.b));
-  rgb = saturation(rgb, max(0, float(1).add(scalar("vibrance").div(100).mul(float(1).sub(channelMax.sub(channelMin))))));
+  rgb = saturation(
+    rgb,
+    max(
+      0,
+      float(1).add(
+        scalar("vibrance")
+          .div(100)
+          .mul(float(1).sub(channelMax.sub(channelMin))),
+      ),
+    ),
+  );
   rgb = hue(rgb, scalar("hue").mul(Math.PI / 180));
   const fade = scalar("fade").div(100).clamp(0, 1);
   return max(rgb.mul(float(1).sub(fade.mul(0.16))).add(vec3(fade.mul(0.12))), vec3(0));
@@ -780,10 +1096,22 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
     const activeEffects = clip.effects.filter(isShaderEffect);
     const effectColors = new EffectColorBindings();
     const activeMasks = clip.masks.filter((mask) => mask.enabled);
-    const alphaMasked = texture.userData.gfxSourceAlpha === true || activeMasks.length > 0 || activeEffects.some(clipEffectChangesAlpha);
-    const hasFragmentEffects = activeEffects.some((effect) => effect.kind !== "transform" && effect.kind !== "meshDeform" && (effect.kind !== "opacity" || Boolean(effect.filterRegion)));
+    const alphaMasked =
+      texture.userData.gfxSourceAlpha === true || activeMasks.length > 0 || activeEffects.some(clipEffectChangesAlpha);
+    const hasFragmentEffects = activeEffects.some(
+      (effect) =>
+        effect.kind !== "transform" &&
+        effect.kind !== "meshDeform" &&
+        (effect.kind !== "opacity" || Boolean(effect.filterRegion)),
+    );
     if (isNeutralColorGrading(clip.colorGrading) && !activeMasks.length && !hasFragmentEffects) {
-      const material = new THREE.MeshBasicNodeMaterial({ map: texture, transparent: alphaMasked || clip.opacity < 100, depthTest: true, depthWrite: !alphaMasked && clip.opacity >= 100, toneMapped: false });
+      const material = new THREE.MeshBasicNodeMaterial({
+        map: texture,
+        transparent: alphaMasked || clip.opacity < 100,
+        depthTest: true,
+        depthWrite: !alphaMasked && clip.opacity >= 100,
+        toneMapped: false,
+      });
       const opacityNode = uniform(resolveVisualOpacity(clip.opacity, clip.effects));
       material.opacityNode = opacityNode;
       material.userData.gfxOpacityNode = opacityNode;
@@ -811,25 +1139,38 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
         texel: vec2(float(1).div(sourceSize.x), float(1).div(sourceSize.y)),
         input: outputColor,
         resolveColor: effectColors.resolve,
-        resolveScalar: effectColors.resolveScalar, resolveRegion: effectColors.resolveRegion,
+        resolveScalar: effectColors.resolveScalar,
+        resolveRegion: effectColors.resolveRegion,
       });
     };
     const applyMasks = () => {
-      outputColor = applyClipMaskNodes(outputColor, activeMasks, uv(), (assetId, coordinates) => {
-        const maskTexture = resolveImageTexture(assetId, "data");
-        if (!maskTexture) return undefined;
-        const node: any = textureNode(maskTexture, coordinates);
-        node.setUpdateMatrix(true);
-        return node;
-      }, effectColors.resolveMask);
+      outputColor = applyClipMaskNodes(
+        outputColor,
+        activeMasks,
+        uv(),
+        (assetId, coordinates) => {
+          const maskTexture = resolveImageTexture(assetId, "data");
+          if (!maskTexture) return undefined;
+          const node: any = textureNode(maskTexture, coordinates);
+          node.setUpdateMatrix(true);
+          return node;
+        },
+        effectColors.resolveMask,
+      );
     };
     const order = clip.propertyActionOrder ?? ["colorGrading", "effects", "masks"];
     for (const action of order) {
-      if (action === "colorGrading") outputColor = vec4(applyColorGrading(outputColor.rgb, clip.colorGrading, effectColors), outputColor.a);
+      if (action === "colorGrading")
+        outputColor = vec4(applyColorGrading(outputColor.rgb, clip.colorGrading, effectColors), outputColor.a);
       else if (action === "effects") applyEffects();
       else if (action === "masks") applyMasks();
     }
-    const material = new THREE.MeshBasicNodeMaterial({ transparent: alphaMasked || clip.opacity < 100, depthTest: true, depthWrite: !alphaMasked && clip.opacity >= 100, toneMapped: false });
+    const material = new THREE.MeshBasicNodeMaterial({
+      transparent: alphaMasked || clip.opacity < 100,
+      depthTest: true,
+      depthWrite: !alphaMasked && clip.opacity >= 100,
+      toneMapped: false,
+    });
     const opacityNode = uniform(resolveVisualOpacity(clip.opacity, clip.effects));
     material.opacityNode = opacityNode;
     material.userData.gfxOpacityNode = opacityNode;
@@ -839,10 +1180,17 @@ function createVisualMaterial(texture: THREE.Texture, clip: RenderClip) {
     material.colorNode = outputColor;
     material.positionNode = meshDeformedPosition(activeEffects, filterMasks, effectColors);
     return material;
-  } catch (error) { resources.dispose(); throw error; }
+  } catch (error) {
+    resources.dispose();
+    throw error;
+  }
 }
 
-function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = createFilterRegionNodeCache(), bindings = new EffectColorBindings()) {
+function meshDeformedPosition(
+  effects: readonly ClipEffect[],
+  filterMasks = createFilterRegionNodeCache(),
+  bindings = new EffectColorBindings(),
+) {
   let displaced: any = positionLocal;
   let active = false;
   for (const effect of effects) {
@@ -850,8 +1198,11 @@ function meshDeformedPosition(effects: readonly ClipEffect[], filterMasks = crea
     active = true;
     const angle = bindings.resolveScalar(effect, "angle", 0).mul(Math.PI / 180);
     const coordinate = displaced.x.mul(angle.cos()).add(displaced.y.mul(angle.sin()));
-    const wave = sin(coordinate.mul(bindings.resolveScalar(effect, "frequency", 2).max(0)).add(bindings.resolveScalar(effect, "phase", 0).mul(Math.PI / 180)))
-      .mul(bindings.resolveScalar(effect, "amount", 25).div(100));
+    const wave = sin(
+      coordinate
+        .mul(bindings.resolveScalar(effect, "frequency", 2).max(0))
+        .add(bindings.resolveScalar(effect, "phase", 0).mul(Math.PI / 180)),
+    ).mul(bindings.resolveScalar(effect, "amount", 25).div(100));
     const regionMask = effect.filterRegion ? bindings.resolveRegion(effect, true) : float(1);
     displaced = displaced.add(vec3(angle.sin().negate(), angle.cos(), 0).mul(wave).mul(regionMask));
   }
@@ -881,7 +1232,11 @@ function refreshVisualMaterial(surface: VideoSurface | ImageSurface, clip: Rende
   }
   const signature = visualEffectSignature(clip);
   if (surface.effectSignature === signature) {
-    (surface.mesh.material.userData.gfxEffectColors as EffectColorBindings | undefined)?.update(clip.effects, clip.masks, clip.colorGrading);
+    (surface.mesh.material.userData.gfxEffectColors as EffectColorBindings | undefined)?.update(
+      clip.effects,
+      clip.masks,
+      clip.colorGrading,
+    );
     return;
   }
   const previous = surface.mesh.material;
@@ -898,20 +1253,35 @@ function ensureVideoSurface(clip: RenderClip, aspect: number) {
   }
   if (!surface) {
     const assetId = clip.assetId!;
-    surface = mediaBuffer.instantiateSync<VideoSurface>(assetId, `three-video-surface:${clip.id}`, () => {
-      const texture = new THREE.VideoFrameTexture();
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.generateMipmaps = false;
-      const material = createVisualMaterial(texture, clip);
-      const fitted = fittedPlaneSize(aspect);
-      const mesh = new THREE.Mesh(createVisualPlaneGeometry(fitted.width, fitted.height, clip), material);
-      mesh.name = `media:${clip.id}`;
-      mesh.position.z = 2;
-      mesh.renderOrder = 0;
-      graphics?.scene.add(mesh);
-      timelineRoots.set(clip.id, mesh);
-      return { assetId, mesh, texture, frame: null, timestamp: -Infinity, requestedTime: -Infinity, aspect, effectSignature: visualEffectSignature(clip), cropSignature: "" };
-    }, (value) => disposeVideoSurface(clip.id, value));
+    surface = mediaBuffer.instantiateSync<VideoSurface>(
+      assetId,
+      `three-video-surface:${clip.id}`,
+      () => {
+        const texture = new THREE.VideoFrameTexture();
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.generateMipmaps = false;
+        const material = createVisualMaterial(texture, clip);
+        const fitted = fittedPlaneSize(aspect);
+        const mesh = new THREE.Mesh(createVisualPlaneGeometry(fitted.width, fitted.height, clip), material);
+        mesh.name = `media:${clip.id}`;
+        mesh.position.z = 2;
+        mesh.renderOrder = 0;
+        graphics?.scene.add(mesh);
+        timelineRoots.set(clip.id, mesh);
+        return {
+          assetId,
+          mesh,
+          texture,
+          frame: null,
+          timestamp: -Infinity,
+          requestedTime: -Infinity,
+          aspect,
+          effectSignature: visualEffectSignature(clip),
+          cropSignature: "",
+        };
+      },
+      (value) => disposeVideoSurface(clip.id, value),
+    );
     videoSurfaces.set(clip.id, surface);
   } else if (Math.abs(surface.aspect - aspect) > 0.001) {
     surface.mesh.geometry.dispose();
@@ -927,8 +1297,8 @@ function ensureVideoSurface(clip: RenderClip, aspect: number) {
 function applyVisualTransform(mesh: THREE.Object3D, material: THREE.Material, clip: RenderClip) {
   let positionX = clip.positionX / 100;
   let positionY = -clip.positionY / 100;
-  let scaleX = clip.scale / 100 * clip.scaleX / 100;
-  let scaleY = clip.scale / 100 * clip.scaleY / 100;
+  let scaleX = ((clip.scale / 100) * clip.scaleX) / 100;
+  let scaleY = ((clip.scale / 100) * clip.scaleY) / 100;
   let rotation = -THREE.MathUtils.degToRad(clip.rotation);
   for (const effect of clip.effects) {
     if (!effect.enabled || isNeutralClipEffect(effect)) continue;
@@ -950,13 +1320,20 @@ function applyVisualTransform(mesh: THREE.Object3D, material: THREE.Material, cl
   mesh.rotation.z = rotation;
   mesh.scale.set(Math.max(0.001, scaleX), Math.max(0.001, scaleY), 1);
   mesh.renderOrder = 0;
-  mesh.frustumCulled = !clip.effects.some((effect) => effect.enabled && !isNeutralClipEffect(effect) && effect.kind === "meshDeform");
+  mesh.frustumCulled = !clip.effects.some(
+    (effect) => effect.enabled && !isNeutralClipEffect(effect) && effect.kind === "meshDeform",
+  );
   const opacity = updateVisualOpacityControl(material, resolveVisualOpacity(clip.opacity, clip.effects));
   material.transparent = Boolean(material.userData.gfxAlphaMasked) || material.opacity < 1;
   material.depthWrite = !material.userData.gfxAlphaMasked && material.opacity >= 1;
 }
 
-function applyTextureCrop(surface: VideoSurface | ImageSurface, clip: RenderClip, sourceWidth: number, sourceHeight: number) {
+function applyTextureCrop(
+  surface: VideoSurface | ImageSurface,
+  clip: RenderClip,
+  sourceWidth: number,
+  sourceHeight: number,
+) {
   const width = Math.max(1, sourceWidth);
   const height = Math.max(1, sourceHeight);
   const fitted = fittedPlaneSize(surface.aspect);
@@ -978,16 +1355,21 @@ function applyTextureCrop(surface: VideoSurface | ImageSurface, clip: RenderClip
   surface.cropSignature = signature;
 }
 
-async function decodeVideoSurfaceSample(surface: VideoSurface, runtime: MediaRuntime, requestedTime: number, sequential: boolean) {
+async function decodeVideoSurfaceSample(
+  surface: VideoSurface,
+  runtime: MediaRuntime,
+  requestedTime: number,
+  sequential: boolean,
+) {
   if (!runtime.videoSink) return null;
   if (!sequential) {
     surface.playbackCursor?.close();
     surface.playbackCursor = undefined;
     return runtime.videoSink.getSample(requestedTime);
   }
-  surface.playbackCursor ??= new SequentialSampleCursor<VideoSample>((startTimestamp) => (
-    runtime.videoSink!.samples(startTimestamp)[Symbol.asyncIterator]()
-  ));
+  surface.playbackCursor ??= new SequentialSampleCursor<VideoSample>((startTimestamp) =>
+    runtime.videoSink!.samples(startTimestamp)[Symbol.asyncIterator](),
+  );
   return surface.playbackCursor.sampleAt(requestedTime);
 }
 
@@ -998,7 +1380,11 @@ function closeVideoSampleCursors() {
   }
 }
 
-async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, mode: "seek" | "playback" | "export" = "seek") {
+async function updateVideoSurfaces(
+  time: number,
+  frame: RenderFrameIndex,
+  mode: "seek" | "playback" | "export" = "seek",
+) {
   const retiredFrames: VideoFrame[] = [];
   const samplesToClose: Array<Awaited<ReturnType<VideoSampleSink["getSample"]>>> = [];
   const readyClipIds: Array<{ clipId: string; timestamp: number }> = [];
@@ -1009,7 +1395,16 @@ async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, mode: 
   // grouped by asset: independent decoders run concurrently while requests
   // against the same MediaBunny sink remain ordered.
   const activeIds = new Set(frame.activeClips.map((clip) => clip.id));
-  const requestsByAsset = new Map<string, Array<{ clip: RenderClip; runtime: MediaRuntime; surface: VideoSurface; requestedTime: number; sequential: boolean }>>();
+  const requestsByAsset = new Map<
+    string,
+    Array<{
+      clip: RenderClip;
+      runtime: MediaRuntime;
+      surface: VideoSurface;
+      requestedTime: number;
+      sequential: boolean;
+    }>
+  >();
   for (const clip of frame.residentClips) {
     if (!clip.assetId) continue;
     const runtime = mediaRuntimes.get(clip.assetId);
@@ -1026,17 +1421,28 @@ async function updateVideoSurfaces(time: number, frame: RenderFrameIndex, mode: 
     requests.push({ clip, runtime, surface, requestedTime, sequential: mode !== "seek" && activeIds.has(clip.id) });
     requestsByAsset.set(clip.assetId, requests);
   }
-  const decoded: Array<{ clip: RenderClip; requestedTime: number; sample: Awaited<ReturnType<VideoSampleSink["getSample"]>> }> = [];
-  const results = await Promise.allSettled([...requestsByAsset.values()].map(async (requests) => {
-    requests.sort((left, right) => Number(activeIds.has(right.clip.id)) - Number(activeIds.has(left.clip.id)));
-    for (const request of requests) {
-      const sample = await decodeVideoSurfaceSample(request.surface, request.runtime, request.requestedTime, request.sequential).catch((error) => {
-        if (mode === "export") throw error;
-        return null;
-      });
-      decoded.push({ clip: request.clip, requestedTime: request.requestedTime, sample });
-    }
-  }));
+  const decoded: Array<{
+    clip: RenderClip;
+    requestedTime: number;
+    sample: Awaited<ReturnType<VideoSampleSink["getSample"]>>;
+  }> = [];
+  const results = await Promise.allSettled(
+    [...requestsByAsset.values()].map(async (requests) => {
+      requests.sort((left, right) => Number(activeIds.has(right.clip.id)) - Number(activeIds.has(left.clip.id)));
+      for (const request of requests) {
+        const sample = await decodeVideoSurfaceSample(
+          request.surface,
+          request.runtime,
+          request.requestedTime,
+          request.sequential,
+        ).catch((error) => {
+          if (mode === "export") throw error;
+          return null;
+        });
+        decoded.push({ clip: request.clip, requestedTime: request.requestedTime, sample });
+      }
+    }),
+  );
   const failure = results.find((result) => result.status === "rejected");
   if (failure?.status === "rejected") {
     for (const { sample } of decoded) sample?.close();
@@ -1096,23 +1502,28 @@ function ensureImageSurface(clip: RenderClip, runtime: ImageRuntime) {
   }
   if (!surface) {
     const assetId = clip.assetId!;
-    surface = mediaBuffer.instantiateSync<ImageSurface>(assetId, `three-image-surface:${clip.id}`, () => {
-      const texture = new THREE.Texture(runtime.bitmap);
-      // Raster images may contain per-pixel alpha even at full clip opacity.
-      // Keep this on the texture so material rebuilds preserve source blending.
-      texture.userData.gfxSourceAlpha = true;
-      texture.flipY = runtime.bitmapFlipY;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.generateMipmaps = false;
-      texture.needsUpdate = true;
-      const material = createVisualMaterial(texture, clip);
-      const fitted = fittedPlaneSize(aspect);
-      const mesh = new THREE.Mesh(createVisualPlaneGeometry(fitted.width, fitted.height, clip), material);
-      mesh.name = `media:${clip.id}`;
-      graphics?.scene.add(mesh);
-      timelineRoots.set(clip.id, mesh);
-      return { assetId, mesh, texture, aspect, effectSignature: visualEffectSignature(clip), cropSignature: "" };
-    }, (value) => disposeImageSurface(clip.id, value));
+    surface = mediaBuffer.instantiateSync<ImageSurface>(
+      assetId,
+      `three-image-surface:${clip.id}`,
+      () => {
+        const texture = new THREE.Texture(runtime.bitmap);
+        // Raster images may contain per-pixel alpha even at full clip opacity.
+        // Keep this on the texture so material rebuilds preserve source blending.
+        texture.userData.gfxSourceAlpha = true;
+        texture.flipY = runtime.bitmapFlipY;
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.generateMipmaps = false;
+        texture.needsUpdate = true;
+        const material = createVisualMaterial(texture, clip);
+        const fitted = fittedPlaneSize(aspect);
+        const mesh = new THREE.Mesh(createVisualPlaneGeometry(fitted.width, fitted.height, clip), material);
+        mesh.name = `media:${clip.id}`;
+        graphics?.scene.add(mesh);
+        timelineRoots.set(clip.id, mesh);
+        return { assetId, mesh, texture, aspect, effectSignature: visualEffectSignature(clip), cropSignature: "" };
+      },
+      (value) => disposeImageSurface(clip.id, value),
+    );
     imageSurfaces.set(clip.id, surface);
   }
   refreshVisualMaterial(surface, clip);
@@ -1121,7 +1532,11 @@ function ensureImageSurface(clip: RenderClip, runtime: ImageRuntime) {
 
 function updateImageSurfaces(frame: RenderFrameIndex) {
   let changed = false;
-  for (const id of imageSurfaces.keys()) if (!frame.imageIds.has(id)) { removeImageSurface(id); changed = true; }
+  for (const id of imageSurfaces.keys())
+    if (!frame.imageIds.has(id)) {
+      removeImageSurface(id);
+      changed = true;
+    }
   for (const clip of frame.residentClips) {
     if (!clip.assetId) continue;
     const runtime = imageRuntimes.get(clip.assetId);
@@ -1162,7 +1577,9 @@ function disposeModelSurface(id: string, surface: ModelSurface) {
   surface.materials.forEach((material) => material.dispose());
   surface.deformGeometries.forEach(({ geometry }) => geometry.dispose());
   const skeletons = new Set<THREE.Skeleton>();
-  surface.model.traverse((object) => { if ((object as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((object as THREE.SkinnedMesh).skeleton); });
+  surface.model.traverse((object) => {
+    if ((object as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((object as THREE.SkinnedMesh).skeleton);
+  });
   for (const skeleton of skeletons) skeleton.dispose();
   surface.root.removeFromParent();
   modelSurfaces.delete(id);
@@ -1177,54 +1594,77 @@ function ensureModelSurface(clip: RenderClip, runtime: ModelRuntime) {
   }
   if (surface) return surface;
   const assetId = clip.assetId!;
-  surface = mediaBuffer.instantiateSync<ModelSurface>(assetId, `three-model-surface:${clip.id}`, () => {
-    const model = cloneSkinned(runtime.scene) as THREE.Group;
-    const objects: THREE.Object3D[] = [];
-    const materials: Array<THREE.Material & { color?: THREE.Color }> = [];
-    const deformGeometries: ModelDeformGeometry[] = [];
-    const bones = new Map<string, ModelBoneRuntime>();
-    // THREE-OPT: flatten the cloned model once; frame updates no longer traverse its scene graph.
-    model.traverse((object) => {
-      objects.push(object);
-      if ((object as THREE.Bone).isBone) {
-        const bone = object as THREE.Bone;
-        const path = modelBonePath(bone, model);
-        bones.set(path, { bone, position: bone.position.clone(), quaternion: bone.quaternion.clone(), scale: bone.scale.clone() });
-      }
-      const mesh = object as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.geometry = mesh.geometry.clone();
-      const position = mesh.geometry.getAttribute("position");
-      if (position) {
-        const basePositions = new Float32Array(position.count * 3);
-        for (let index = 0; index < position.count; index++) {
-          const offset = index * 3;
-          basePositions[offset] = position.getX(index);
-          basePositions[offset + 1] = position.getY(index);
-          basePositions[offset + 2] = position.getZ(index);
+  surface = mediaBuffer.instantiateSync<ModelSurface>(
+    assetId,
+    `three-model-surface:${clip.id}`,
+    () => {
+      const model = cloneSkinned(runtime.scene) as THREE.Group;
+      const objects: THREE.Object3D[] = [];
+      const materials: Array<THREE.Material & { color?: THREE.Color }> = [];
+      const deformGeometries: ModelDeformGeometry[] = [];
+      const bones = new Map<string, ModelBoneRuntime>();
+      // THREE-OPT: flatten the cloned model once; frame updates no longer traverse its scene graph.
+      model.traverse((object) => {
+        objects.push(object);
+        if ((object as THREE.Bone).isBone) {
+          const bone = object as THREE.Bone;
+          const path = modelBonePath(bone, model);
+          bones.set(path, {
+            bone,
+            position: bone.position.clone(),
+            quaternion: bone.quaternion.clone(),
+            scale: bone.scale.clone(),
+          });
         }
-        deformGeometries.push({ geometry: mesh.geometry, position, basePositions });
-      }
-      if (Array.isArray(mesh.material)) mesh.material = mesh.material.map((material) => material.clone());
-      else mesh.material = mesh.material.clone();
-      const meshMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      meshMaterials.forEach((material) => {
-        material.userData.gfxBaseOpacity = material.opacity;
-        const color = (material as THREE.Material & { color?: THREE.Color }).color;
-        if (color) material.userData.gfxBaseColor = color.getHex();
-        materials.push(material as THREE.Material & { color?: THREE.Color });
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.geometry = mesh.geometry.clone();
+        const position = mesh.geometry.getAttribute("position");
+        if (position) {
+          const basePositions = new Float32Array(position.count * 3);
+          for (let index = 0; index < position.count; index++) {
+            const offset = index * 3;
+            basePositions[offset] = position.getX(index);
+            basePositions[offset + 1] = position.getY(index);
+            basePositions[offset + 2] = position.getZ(index);
+          }
+          deformGeometries.push({ geometry: mesh.geometry, position, basePositions });
+        }
+        if (Array.isArray(mesh.material)) mesh.material = mesh.material.map((material) => material.clone());
+        else mesh.material = mesh.material.clone();
+        const meshMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        meshMaterials.forEach((material) => {
+          material.userData.gfxBaseOpacity = material.opacity;
+          const color = (material as THREE.Material & { color?: THREE.Color }).color;
+          if (color) material.userData.gfxBaseColor = color.getHex();
+          materials.push(material as THREE.Material & { color?: THREE.Color });
+        });
       });
-    });
-    const root = new THREE.Group();
-    root.name = `timeline:${clip.id}`;
-    root.add(model);
-    graphics?.scene.add(root);
-    timelineRoots.set(clip.id, root);
-    const mixer = runtime.animations.length ? new THREE.AnimationMixer(model) : undefined;
-    return { assetId, root, model, mixer, actions: new Map(), animationSignature: "", duration: runtime.duration, bones, objects, materials, deformGeometries, deformSignature: "" };
-  }, (value) => disposeModelSurface(clip.id, value));
+      const root = new THREE.Group();
+      root.name = `timeline:${clip.id}`;
+      root.add(model);
+      graphics?.scene.add(root);
+      timelineRoots.set(clip.id, root);
+      const mixer = runtime.animations.length ? new THREE.AnimationMixer(model) : undefined;
+      return {
+        assetId,
+        root,
+        model,
+        mixer,
+        actions: new Map(),
+        animationSignature: "",
+        duration: runtime.duration,
+        bones,
+        objects,
+        materials,
+        deformGeometries,
+        deformSignature: "",
+      };
+    },
+    (value) => disposeModelSurface(clip.id, value),
+  );
   modelSurfaces.set(clip.id, surface);
   void graphics?.precompile();
   return surface;
@@ -1233,8 +1673,8 @@ function ensureModelSurface(clip: RenderClip, runtime: ModelRuntime) {
 function applyModelTransform(surface: ModelSurface, clip: RenderClip) {
   let positionX = clip.positionX / 100;
   let positionY = -clip.positionY / 100;
-  let scaleX = clip.scale / 100 * clip.scaleX / 100;
-  let scaleY = clip.scale / 100 * clip.scaleY / 100;
+  let scaleX = ((clip.scale / 100) * clip.scaleX) / 100;
+  let scaleY = ((clip.scale / 100) * clip.scaleY) / 100;
   let rotationZ = -THREE.MathUtils.degToRad(clip.rotation);
   let opacity = clip.opacity / 100;
   for (const effect of clip.effects) {
@@ -1251,7 +1691,11 @@ function applyModelTransform(surface: ModelSurface, clip: RenderClip) {
     }
   }
   surface.root.position.set(positionX, positionY, clip.positionZ / 100);
-  surface.root.rotation.set(THREE.MathUtils.degToRad(clip.rotationX), THREE.MathUtils.degToRad(clip.rotationY), rotationZ);
+  surface.root.rotation.set(
+    THREE.MathUtils.degToRad(clip.rotationX),
+    THREE.MathUtils.degToRad(clip.rotationY),
+    rotationZ,
+  );
   surface.root.scale.set(Math.max(0.001, scaleX), Math.max(0.001, scaleY), Math.max(0.001, clip.scale / 100));
   surface.root.renderOrder = 0;
   surface.root.layers.set(THREE.MathUtils.clamp(clip.layer, 0, 31));
@@ -1260,7 +1704,10 @@ function applyModelTransform(surface: ModelSurface, clip: RenderClip) {
   // THREE-OPT: operate on the flat Object3D/material arrays captured at instantiation.
   for (const object of surface.objects) object.renderOrder = 0;
   for (const material of surface.materials) {
-    const color = material.color && material.userData.gfxBaseColor !== undefined ? modelTintScratch.setHex(material.userData.gfxBaseColor) : undefined;
+    const color =
+      material.color && material.userData.gfxBaseColor !== undefined
+        ? modelTintScratch.setHex(material.userData.gfxBaseColor)
+        : undefined;
     let materialOpacity = opacity;
     const actionOrder = clip.propertyActionOrder ?? ["colorGrading", "effects"];
     for (const action of actionOrder) {
@@ -1269,14 +1716,29 @@ function applyModelTransform(surface: ModelSurface, clip: RenderClip) {
       for (const effect of clip.effects) {
         if (!effect.enabled || effect.filterRegion || isNeutralClipEffect(effect)) continue;
         if (effect.kind === "opacity") materialOpacity *= (effect.params.amount ?? 100) / 100;
-        else if (effect.kind === "brightness" && color) color.multiplyScalar(Math.max(0, 1 + (effect.params.amount ?? 0) / 100));
-        else if (effect.kind === "tint" && color) color.multiply(modelEffectColorScratch.setRGB((effect.params.red ?? 100) / 100, (effect.params.green ?? 100) / 100, (effect.params.blue ?? 100) / 100));
-        else if (effect.kind === "contrast" && color) applyColorContrast(color, Math.max(0, 1 + (effect.params.amount ?? 0) / 100));
-        else if (effect.kind === "saturation" && color) applyColorSaturation(color, Math.max(0, (effect.params.amount ?? 100) / 100));
-        else if (effect.kind === "gamma" && color) applyColorGamma(color, Math.max(0.01, (effect.params.amount ?? 100) / 100));
+        else if (effect.kind === "brightness" && color)
+          color.multiplyScalar(Math.max(0, 1 + (effect.params.amount ?? 0) / 100));
+        else if (effect.kind === "tint" && color)
+          color.multiply(
+            modelEffectColorScratch.setRGB(
+              (effect.params.red ?? 100) / 100,
+              (effect.params.green ?? 100) / 100,
+              (effect.params.blue ?? 100) / 100,
+            ),
+          );
+        else if (effect.kind === "contrast" && color)
+          applyColorContrast(color, Math.max(0, 1 + (effect.params.amount ?? 0) / 100));
+        else if (effect.kind === "saturation" && color)
+          applyColorSaturation(color, Math.max(0, (effect.params.amount ?? 100) / 100));
+        else if (effect.kind === "gamma" && color)
+          applyColorGamma(color, Math.max(0.01, (effect.params.amount ?? 100) / 100));
         else if (effect.kind === "hue" && color) color.offsetHSL((effect.params.angle ?? 0) / 360, 0, 0);
         else if (effect.kind === "chromaKey" && color) {
-          const key = modelEffectColorScratch.setRGB((effect.params.red ?? 0) / 100, (effect.params.green ?? 100) / 100, (effect.params.blue ?? 0) / 100);
+          const key = modelEffectColorScratch.setRGB(
+            (effect.params.red ?? 0) / 100,
+            (effect.params.green ?? 100) / 100,
+            (effect.params.blue ?? 0) / 100,
+          );
           const distanceToKey = Math.hypot(color.r - key.r, color.g - key.g, color.b - key.b);
           const threshold = Math.max(0, (effect.params.threshold ?? 20) / 100);
           const softness = Math.max(0.001, (effect.params.softness ?? 10) / 100);
@@ -1296,10 +1758,28 @@ function applyModelColorGrading(color: THREE.Color, grading: RenderClip["colorGr
   const temperature = THREE.MathUtils.clamp(grading.temperature / 100, -1, 1);
   const tint = THREE.MathUtils.clamp(grading.tint / 100, -1, 1);
   color.multiplyScalar(2 ** THREE.MathUtils.clamp(grading.exposure, -10, 10));
-  color.multiply(modelEffectColorScratch.setRGB(1 + temperature * 0.18 + tint * 0.04, 1 - tint * 0.1, 1 - temperature * 0.18 + tint * 0.04));
-  color.r = Math.max(0, (color.r + grading.liftRed / 500) ** (1 / Math.max(0.1, 1 + grading.gammaRed / 100)) * Math.max(0, 1 + grading.gainRed / 100));
-  color.g = Math.max(0, (color.g + grading.liftGreen / 500) ** (1 / Math.max(0.1, 1 + grading.gammaGreen / 100)) * Math.max(0, 1 + grading.gainGreen / 100));
-  color.b = Math.max(0, (color.b + grading.liftBlue / 500) ** (1 / Math.max(0.1, 1 + grading.gammaBlue / 100)) * Math.max(0, 1 + grading.gainBlue / 100));
+  color.multiply(
+    modelEffectColorScratch.setRGB(
+      1 + temperature * 0.18 + tint * 0.04,
+      1 - tint * 0.1,
+      1 - temperature * 0.18 + tint * 0.04,
+    ),
+  );
+  color.r = Math.max(
+    0,
+    (color.r + grading.liftRed / 500) ** (1 / Math.max(0.1, 1 + grading.gammaRed / 100)) *
+      Math.max(0, 1 + grading.gainRed / 100),
+  );
+  color.g = Math.max(
+    0,
+    (color.g + grading.liftGreen / 500) ** (1 / Math.max(0.1, 1 + grading.gammaGreen / 100)) *
+      Math.max(0, 1 + grading.gainGreen / 100),
+  );
+  color.b = Math.max(
+    0,
+    (color.b + grading.liftBlue / 500) ** (1 / Math.max(0.1, 1 + grading.gammaBlue / 100)) *
+      Math.max(0, 1 + grading.gainBlue / 100),
+  );
   applyColorContrast(color, Math.max(0, 1 + grading.contrast / 100));
   applyColorSaturation(color, Math.max(0, 1 + grading.saturation / 100));
   color.offsetHSL(grading.hue / 360, 0, 0);
@@ -1322,7 +1802,9 @@ function applyColorGamma(color: THREE.Color, gamma: number) {
 }
 
 function applyModelMeshDeformation(surface: ModelSurface, effects: readonly ClipEffect[]) {
-  const deformations = effects.filter((effect) => effect.enabled && !isNeutralClipEffect(effect) && effect.kind === "meshDeform" && !effect.filterRegion);
+  const deformations = effects.filter(
+    (effect) => effect.enabled && !isNeutralClipEffect(effect) && effect.kind === "meshDeform" && !effect.filterRegion,
+  );
   const signature = JSON.stringify(deformations);
   if (signature === surface.deformSignature) return;
   surface.deformSignature = signature;
@@ -1336,8 +1818,12 @@ function applyModelMeshDeformation(surface: ModelSurface, effects: readonly Clip
       for (const effect of deformations) {
         const angle = THREE.MathUtils.degToRad(effect.params.angle ?? 0);
         const coordinate = x * Math.cos(angle) + y * Math.sin(angle);
-        const displacement = Math.sin(coordinate * Math.max(0, effect.params.frequency ?? 2) + THREE.MathUtils.degToRad(effect.params.phase ?? 0))
-          * (effect.params.amount ?? 25) / 100;
+        const displacement =
+          (Math.sin(
+            coordinate * Math.max(0, effect.params.frequency ?? 2) + THREE.MathUtils.degToRad(effect.params.phase ?? 0),
+          ) *
+            (effect.params.amount ?? 25)) /
+          100;
         x -= Math.sin(angle) * displacement;
         y += Math.cos(angle) * displacement;
       }
@@ -1377,7 +1863,20 @@ function updateModelSurfaces(time: number, frame: RenderFrameIndex) {
 function modelAnimationLayers(clip: RenderClip, runtime: ModelRuntime) {
   if (clip.modelAnimationLayers) return clip.modelAnimationLayers;
   const animation = runtime.animations.find((item) => item.name === clip.modelAnimation) ?? runtime.animations[0];
-  return animation ? [{ id: "legacy", animation: animation.name, enabled: true, weight: 1, timeScale: 1, offset: 0, loop: "repeat" as const, additive: false }] : [];
+  return animation
+    ? [
+        {
+          id: "legacy",
+          animation: animation.name,
+          enabled: true,
+          weight: 1,
+          timeScale: 1,
+          offset: 0,
+          loop: "repeat" as const,
+          additive: false,
+        },
+      ]
+    : [];
 }
 
 function evaluateModelAnimation(surface: ModelSurface, clip: RenderClip, runtime: ModelRuntime, time: number) {
@@ -1388,7 +1887,9 @@ function evaluateModelAnimation(surface: ModelSurface, clip: RenderClip, runtime
   }
   if (!surface.mixer) return;
   const layers = modelAnimationLayers(clip, runtime);
-  const signature = JSON.stringify(layers.map(({ id, animation, enabled, loop, additive }) => [id, animation, enabled, loop, additive]));
+  const signature = JSON.stringify(
+    layers.map(({ id, animation, enabled, loop, additive }) => [id, animation, enabled, loop, additive]),
+  );
   if (signature !== surface.animationSignature) {
     for (const action of surface.actions.values()) {
       action.stop();
@@ -1402,7 +1903,10 @@ function evaluateModelAnimation(surface: ModelSurface, clip: RenderClip, runtime
       const animation = layer.additive ? THREE.AnimationUtils.makeClipAdditive(source.clone()) : source;
       const action = surface.mixer.clipAction(animation).reset().play();
       action.clampWhenFinished = layer.loop === "once";
-      action.setLoop(layer.loop === "once" ? THREE.LoopOnce : layer.loop === "pingpong" ? THREE.LoopPingPong : THREE.LoopRepeat, Infinity);
+      action.setLoop(
+        layer.loop === "once" ? THREE.LoopOnce : layer.loop === "pingpong" ? THREE.LoopPingPong : THREE.LoopRepeat,
+        Infinity,
+      );
       surface.actions.set(layer.id, action);
     }
     surface.animationSignature = signature;
@@ -1435,7 +1939,11 @@ function applyModelBonePoses(surface: ModelSurface, clip: RenderClip) {
     const target = surface.bones.get(path);
     if (!target) continue;
     target.bone.position.add(bonePoseVector.set(...pose.position));
-    bonePoseEuler.set(THREE.MathUtils.degToRad(pose.rotation[0]), THREE.MathUtils.degToRad(pose.rotation[1]), THREE.MathUtils.degToRad(pose.rotation[2]));
+    bonePoseEuler.set(
+      THREE.MathUtils.degToRad(pose.rotation[0]),
+      THREE.MathUtils.degToRad(pose.rotation[1]),
+      THREE.MathUtils.degToRad(pose.rotation[2]),
+    );
     target.bone.quaternion.multiply(bonePoseQuaternion.setFromEuler(bonePoseEuler));
     target.bone.scale.multiply(bonePoseVector.set(...pose.scale));
   }
@@ -1465,7 +1973,8 @@ function parkTimelineRoot(root: THREE.Object3D) {
 }
 
 function canParentObject(object: THREE.Object3D, parent: THREE.Object3D) {
-  for (let current: THREE.Object3D | null = parent; current; current = current.parent) if (current === object) return false;
+  for (let current: THREE.Object3D | null = parent; current; current = current.parent)
+    if (current === object) return false;
   return object !== parent;
 }
 
@@ -1482,7 +1991,8 @@ function removeParticleSurface(id: string) {
 function ensureParticleSurface(clip: RenderClip, renderer: THREE.WebGPURenderer) {
   const spec = clip.particleSystem!;
   const count = Math.max(1, Math.min(100_000, Math.floor(spec.count)));
-  const gpu = (renderer.backend as THREE.WebGPURenderer["backend"] & { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
+  const gpu =
+    (renderer.backend as THREE.WebGPURenderer["backend"] & { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
   const signature = JSON.stringify([count, spec.size, spec.spread, spec.speed, gpu]);
   let surface = particleSurfaces.get(clip.id);
   if (surface?.signature === signature) {
@@ -1491,7 +2001,14 @@ function ensureParticleSurface(clip: RenderClip, renderer: THREE.WebGPURenderer)
   }
   if (surface) removeParticleSurface(clip.id);
   const geometry = new THREE.BufferGeometry();
-  const material = new THREE.PointsNodeMaterial({ color: spec.color, size: Math.max(0.001, spec.size), sizeAttenuation: true, transparent: clip.opacity < 100, depthTest: true, depthWrite: clip.opacity >= 100 });
+  const material = new THREE.PointsNodeMaterial({
+    color: spec.color,
+    size: Math.max(0.001, spec.size),
+    sizeAttenuation: true,
+    transparent: clip.opacity < 100,
+    depthTest: true,
+    depthWrite: clip.opacity >= 100,
+  });
   let positions: THREE.BufferAttribute | THREE.StorageBufferAttribute;
   let timeNode: any;
   let computeNode: any;
@@ -1504,7 +2021,16 @@ function ensureParticleSurface(clip: RenderClip, renderer: THREE.WebGPURenderer)
       const phase = index.mul(12.9898);
       const motion = timeNode.mul(spec.speed);
       const radius = sin(index.mul(0.73).add(motion)).mul(0.5).add(0.5).mul(spec.spread);
-      positionStorage.element(instanceIndex).assign(vec4(cos(phase.add(motion)).mul(radius), sin(index.mul(0.37).add(motion.mul(1.7))).mul(spec.spread), sin(phase.add(motion)).mul(radius), 1));
+      positionStorage
+        .element(instanceIndex)
+        .assign(
+          vec4(
+            cos(phase.add(motion)).mul(radius),
+            sin(index.mul(0.37).add(motion.mul(1.7))).mul(spec.spread),
+            sin(phase.add(motion)).mul(radius),
+            1,
+          ),
+        );
     })().compute(count);
     material.positionNode = positionStorage.element(vertexIndex).xyz;
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
@@ -1542,7 +2068,12 @@ function updateParticleSurfaces(time: number, frame: RenderFrameIndex, renderer 
         const phase = index * 12.9898;
         const motion = localTime * spec.speed;
         const radius = (Math.sin(index * 0.73 + motion) * 0.5 + 0.5) * spec.spread;
-        positions.setXYZ(index, Math.cos(phase + motion) * radius, Math.sin(index * 0.37 + motion * 1.7) * spec.spread, Math.sin(phase + motion) * radius);
+        positions.setXYZ(
+          index,
+          Math.cos(phase + motion) * radius,
+          Math.sin(index * 0.37 + motion * 1.7) * spec.spread,
+          Math.sin(phase + motion) * radius,
+        );
       }
       positions.needsUpdate = true;
     }
@@ -1640,32 +2171,42 @@ function pickSceneObject(ndcX: number, ndcY: number) {
     for (const root of cameraHandles?.pickRoots ?? []) if (root.visible) previewPickRoots.push(root);
   }
   previewPickRoots.push(...activePickRoots);
-  const intersections = previewRaycaster.intersectObjects(previewPickRoots, true)
+  const intersections = previewRaycaster
+    .intersectObjects(previewPickRoots, true)
     .filter((hit) => hit.object.visible && worldVisible(hit.object) && hit.object !== cachedPreviewSurface?.mesh)
     .sort(comparePickIntersections);
   const handleHit = intersections.find((hit) => typeof hit.object.userData.gfxTransformHandleKind === "string");
   if (handleHit && transformHandleClipId) {
-    return { ...clipPickResult(transformHandleClipId), handle: handleHit.object.userData.gfxTransformHandleKind as TransformHandleKind } satisfies PreviewPickResult;
+    return {
+      ...clipPickResult(transformHandleClipId),
+      handle: handleHit.object.userData.gfxTransformHandleKind as TransformHandleKind,
+    } satisfies PreviewPickResult;
   }
   const boundsHit = intersections.some((hit) => hit.object.userData.gfxTransformBounds === true);
   if (boundsHit && transformHandleClipId) {
     return clipPickResult(transformHandleClipId);
   }
-  const cameraHandle = previewView === "inspector" ? intersections
-    .map((hit) => cameraHandleKind(hit.object))
-    .find((handle): handle is CameraHandleKind => Boolean(handle)) : undefined;
+  const cameraHandle =
+    previewView === "inspector"
+      ? intersections
+          .map((hit) => cameraHandleKind(hit.object))
+          .find((handle): handle is CameraHandleKind => Boolean(handle))
+      : undefined;
   if (cameraHandle) return { camera: true, cameraHandle } satisfies PreviewPickResult;
-  const cameraHit = previewView === "inspector" && intersections.some((hit) => {
-    for (let object: THREE.Object3D | null = hit.object; object; object = object.parent) {
-      if (object.userData.gfxCameraHandle || object.name === `editor:${sceneSettings.camera.id}`) return true;
-    }
-    return false;
-  });
+  const cameraHit =
+    previewView === "inspector" &&
+    intersections.some((hit) => {
+      for (let object: THREE.Object3D | null = hit.object; object; object = object.parent) {
+        if (object.userData.gfxCameraHandle || object.name === `editor:${sceneSettings.camera.id}`) return true;
+      }
+      return false;
+    });
   if (cameraHit) return { camera: true } satisfies PreviewPickResult;
   for (const hit of intersections) {
     let object: THREE.Object3D | null = hit.object;
     while (object) {
-      if (object.name.startsWith("media:")) return { clipId: object.name.slice("media:".length) } satisfies PreviewPickResult;
+      if (object.name.startsWith("media:"))
+        return { clipId: object.name.slice("media:".length) } satisfies PreviewPickResult;
       if (object.name.startsWith("timeline:")) return clipPickResult(object.name.slice("timeline:".length));
       object = object.parent;
     }
@@ -1675,7 +2216,8 @@ function pickSceneObject(ndcX: number, ndcY: number) {
 
 function cameraHandleKind(hitObject: THREE.Object3D) {
   for (let object: THREE.Object3D | null = hitObject; object; object = object.parent) {
-    if (typeof object.userData.gfxCameraHandleKind === "string") return object.userData.gfxCameraHandleKind as CameraHandleKind;
+    if (typeof object.userData.gfxCameraHandleKind === "string")
+      return object.userData.gfxCameraHandleKind as CameraHandleKind;
   }
   return undefined;
 }
@@ -1704,7 +2246,8 @@ function applyTimelineHierarchy(clips: RenderClip[]) {
 }
 
 function worldVisible(object: THREE.Object3D) {
-  for (let current: THREE.Object3D | null = object; current; current = current.parent) if (!current.visible) return false;
+  for (let current: THREE.Object3D | null = object; current; current = current.parent)
+    if (!current.visible) return false;
   return true;
 }
 
@@ -1713,7 +2256,11 @@ function evaluateClipsAtTime(clips: RenderClip[], time: number) {
   for (let index = 0; index < clips.length; index++) {
     const clip = clips[index];
     const active = time >= clip.start && time < clip.start + clip.duration;
-    const hasActiveFilter = active && clip.filterStack.some((filter) => filter.enabled && time >= filter.start && time < filter.start + filter.duration);
+    const hasActiveFilter =
+      active &&
+      clip.filterStack.some(
+        (filter) => filter.enabled && time >= filter.start && time < filter.start + filter.duration,
+      );
     if ((!clip.keyframes.length || !active) && !hasActiveFilter) {
       evaluated?.push(clip);
       continue;
@@ -1796,11 +2343,13 @@ function evaluateClipAtTime(clip: RenderClip, timelineTime: number) {
     transform.rotation = rotation;
     const scale = [...(transform.scale ?? [1, 1, 1])] as [number, number, number];
     const globalRatio = evaluated.scale / Math.max(0.001, clip.scale);
-    scale[0] *= globalRatio * evaluated.scaleX / Math.max(0.001, clip.scaleX);
-    scale[1] *= globalRatio * evaluated.scaleY / Math.max(0.001, clip.scaleY);
+    scale[0] *= (globalRatio * evaluated.scaleX) / Math.max(0.001, clip.scaleX);
+    scale[1] *= (globalRatio * evaluated.scaleY) / Math.max(0.001, clip.scaleY);
     scale[2] *= globalRatio;
     transform.scale = scale;
-    if (evaluated.sceneObject.material) evaluated.sceneObject.material.opacity = (evaluated.sceneObject.material.opacity ?? 1) * evaluated.opacity / Math.max(0.001, clip.opacity);
+    if (evaluated.sceneObject.material)
+      evaluated.sceneObject.material.opacity =
+        ((evaluated.sceneObject.material.opacity ?? 1) * evaluated.opacity) / Math.max(0.001, clip.opacity);
   }
   if (evaluated.sceneObject?.material) {
     for (const property of properties.keys()) {
@@ -1809,7 +2358,8 @@ function evaluateClipAtTime(clip: RenderClip, timelineTime: number) {
       const value = (evaluated.sceneObject.material as unknown as Record<string, unknown>)[key];
       if (value === undefined) {
         const source = (clip.sceneObject?.material as unknown as Record<string, unknown> | undefined)?.[key];
-        if (typeof source === "number") (evaluated.sceneObject.material as unknown as Record<string, number>)[key] = source;
+        if (typeof source === "number")
+          (evaluated.sceneObject.material as unknown as Record<string, number>)[key] = source;
       }
     }
     evaluated.sceneObject.material.effects = structuredClone(evaluated.effects);
@@ -1817,19 +2367,27 @@ function evaluateClipAtTime(clip: RenderClip, timelineTime: number) {
   if (evaluated.sceneObject?.geometry) {
     const geometry = evaluated.sceneObject.geometry;
     if (properties.has("fontSize")) geometry.size = animatedNumber(evaluated, "fontSize", geometry.size ?? 1.2);
-    if (properties.has("letterSpacing")) geometry.letterSpacing = animatedNumber(evaluated, "letterSpacing", geometry.letterSpacing ?? 0);
+    if (properties.has("letterSpacing"))
+      geometry.letterSpacing = animatedNumber(evaluated, "letterSpacing", geometry.letterSpacing ?? 0);
     if (properties.has("textDepth")) geometry.depth = animatedNumber(evaluated, "textDepth", geometry.depth ?? 0.12);
     if (properties.has("textOutlineWidth")) {
-      const width = animatedNumber(evaluated, "textOutlineWidth", geometry.outlineWidth ?? evaluated.sceneObject.material?.outlineWidth ?? 0.02);
+      const width = animatedNumber(
+        evaluated,
+        "textOutlineWidth",
+        geometry.outlineWidth ?? evaluated.sceneObject.material?.outlineWidth ?? 0.02,
+      );
       if (geometry.kind === "text2d") geometry.outlineWidth = width;
       else if (evaluated.sceneObject.material) evaluated.sceneObject.material.outlineWidth = width;
     }
   }
   if (evaluated.sceneObject && (properties.has("instanceCount") || properties.has("instanceSpacing"))) {
     const count = Math.max(1, Math.min(1_000, Math.floor(evaluated.instanceCount)));
-    evaluated.sceneObject.instances = count > 1 ? Array.from({ length: count }, (_, index) => ({
-      position: [(index - (count - 1) / 2) * evaluated.instanceSpacing, 0, 0] as [number, number, number],
-    })) : undefined;
+    evaluated.sceneObject.instances =
+      count > 1
+        ? Array.from({ length: count }, (_, index) => ({
+            position: [(index - (count - 1) / 2) * evaluated.instanceSpacing, 0, 0] as [number, number, number],
+          }))
+        : undefined;
   }
   return evaluated;
 }
@@ -1840,11 +2398,13 @@ function applyRenderFilters(source: RenderClip, timelineTime: number) {
     effects: structuredClone(source.effects),
     sceneObject: source.sceneObject ? structuredClone(source.sceneObject) : undefined,
   };
-  const activeFilters = source.filterStack.flatMap((filter) => {
-    if (!filter.enabled || timelineTime < filter.start || timelineTime >= filter.start + filter.duration) return [];
-    const result = evaluateFilter(filter, timelineTime);
-    return result.visible && result.positionZ >= evaluated.positionZ ? [result] : [];
-  }).sort((a, b) => a.positionZ - b.positionZ);
+  const activeFilters = source.filterStack
+    .flatMap((filter) => {
+      if (!filter.enabled || timelineTime < filter.start || timelineTime >= filter.start + filter.duration) return [];
+      const result = evaluateFilter(filter, timelineTime);
+      return result.visible && result.positionZ >= evaluated.positionZ ? [result] : [];
+    })
+    .sort((a, b) => a.positionZ - b.positionZ);
   for (const { effects } of activeFilters) {
     evaluated.effects.push(...effects);
     if (evaluated.sceneObject) applyEffectsToFilteredSceneObject(evaluated.sceneObject, effects);
@@ -1867,21 +2427,23 @@ function evaluateFilter(filter: RenderFilter, timelineTime: number) {
   const localTime = THREE.MathUtils.clamp(timelineTime - filter.start, 0, filter.duration);
   const tracks = keyframeTracksFor(filter, filter.keyframes);
   for (const [property, keys] of tracks) {
-    if (property in transform) transform[property as keyof typeof transform] = interpolateKeyframeTrack(keys, localTime);
+    if (property in transform)
+      transform[property as keyof typeof transform] = interpolateKeyframeTrack(keys, localTime);
   }
   const worldHeight = 9;
   const worldWidth = worldHeight * Math.max(0.000001, filter.compositionAspect);
   const region = {
     centerX: 0.5 + transform.positionX / 100 / worldWidth,
     centerY: 0.5 + transform.positionY / 100 / worldHeight,
-    width: Math.max(0.000001, transform.scale / 100 * transform.scaleX / 100),
-    height: Math.max(0.000001, transform.scale / 100 * transform.scaleY / 100),
+    width: Math.max(0.000001, ((transform.scale / 100) * transform.scaleX) / 100),
+    height: Math.max(0.000001, ((transform.scale / 100) * transform.scaleY) / 100),
     rotation: transform.rotation,
     opacity: THREE.MathUtils.clamp(transform.opacity / 100, 0, 1),
     aspect: filter.compositionAspect,
   };
   const classification = classifyFilterRegion(region);
-  if (classification === "outside") return { effects: [] as ClipEffect[], region, visible: false, positionZ: transform.positionZ };
+  if (classification === "outside")
+    return { effects: [] as ClipEffect[], region, visible: false, positionZ: transform.positionZ };
   const effects = structuredClone(filter.effects);
   for (const [property, keys] of tracks) {
     if (!property.startsWith("effect.")) continue;
@@ -1907,7 +2469,7 @@ function interpolateKeyframeTrack(keys: ClipKeyframe[], localTime: number) {
 }
 
 function applyEffectsToFilteredSceneObject(object: SceneObjectSpec, effects: ClipEffect[]) {
-  const transform = object.transform ??= {};
+  const transform = (object.transform ??= {});
   const position = [...(transform.position ?? [0, 0, 0])] as [number, number, number];
   const rotation = [...(transform.rotation ?? [0, 0, 0])] as [number, number, number];
   const scale = [...(transform.scale ?? [1, 1, 1])] as [number, number, number];
@@ -1925,7 +2487,7 @@ function applyEffectsToFilteredSceneObject(object: SceneObjectSpec, effects: Cli
       rotation[2] -= THREE.MathUtils.degToRad(effect.params.rotation ?? 0);
     } else if (effect.kind === "opacity" && object.material) {
       if (effect.filterRegion) continue;
-      object.material.opacity = (object.material.opacity ?? 1) * (effect.params.amount ?? 100) / 100;
+      object.material.opacity = ((object.material.opacity ?? 1) * (effect.params.amount ?? 100)) / 100;
     }
   }
   transform.position = position;
@@ -1959,7 +2521,8 @@ function setAnimatedClipProperty(clip: RenderClip & Record<string, unknown>, pro
   if (property.startsWith("bone.")) {
     const [, encodedPath, channel, axis] = property.split(".");
     const pose = encodedPath ? clip.modelBonePoses?.[decodeURIComponent(encodedPath)] : undefined;
-    if (pose && (channel === "position" || channel === "rotation" || channel === "scale") && axis !== undefined) pose[channel][Number(axis) as 0 | 1 | 2] = value;
+    if (pose && (channel === "position" || channel === "rotation" || channel === "scale") && axis !== undefined)
+      pose[channel][Number(axis) as 0 | 1 | 2] = value;
     return;
   }
   if (property.startsWith("effect.")) {
@@ -1998,7 +2561,8 @@ function cubicBezierAt(easing: ClipKeyframe["easing"], x: number) {
 
 function evaluateSceneSettingsAtTime(settings: SceneSettings, time: number) {
   const activeCamera = cameraForTime(settings, time);
-  if (!settings.keyframes?.length) return activeCamera === settings.camera ? settings : { ...settings, camera: activeCamera };
+  if (!settings.keyframes?.length)
+    return activeCamera === settings.camera ? settings : { ...settings, camera: activeCamera };
   const evaluated = structuredClone(settings);
   evaluated.camera = structuredClone(activeCamera);
   let tracks = sceneKeyframeTrackCache.get(settings);
@@ -2046,8 +2610,17 @@ function setAnimatedSceneProperty(settings: SceneSettings, property: string, val
   else target[field] = value;
 }
 
-function applyExportFrameSettings(renderer: THREE.WebGPURenderer, camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, settings: SceneSettings, width: number, height: number) {
-  renderer.setClearColor(settings.background.color, settings.renderer.transparentBackground ? settings.background.alpha : 1);
+function applyExportFrameSettings(
+  renderer: THREE.WebGPURenderer,
+  camera: THREE.OrthographicCamera | THREE.PerspectiveCamera,
+  settings: SceneSettings,
+  width: number,
+  height: number,
+) {
+  renderer.setClearColor(
+    settings.background.color,
+    settings.renderer.transparentBackground ? settings.background.alpha : 1,
+  );
   renderer.toneMapping = toneMappingFrom(settings.renderer.toneMapping);
   renderer.toneMappingExposure = Math.max(0, settings.renderer.exposure);
   renderer.shadowMap.enabled = settings.renderer.shadows;
@@ -2073,8 +2646,14 @@ function applyExportFrameSettings(renderer: THREE.WebGPURenderer, camera: THREE.
 }
 
 const reusableRenderFrameIndex: RenderFrameIndex = {
-  clips: [], residentClips: [], activeClips: [],
-  videoIds: new Set(), imageIds: new Set(), modelIds: new Set(), particleIds: new Set(), sceneObjectIds: new Set(),
+  clips: [],
+  residentClips: [],
+  activeClips: [],
+  videoIds: new Set(),
+  imageIds: new Set(),
+  modelIds: new Set(),
+  particleIds: new Set(),
+  sceneObjectIds: new Set(),
 };
 
 /** THREE-OPT: one reusable frame-local index replaces independent scans and per-frame Set allocation. */
@@ -2092,7 +2671,8 @@ function createRenderFrameIndex(clips: RenderClip[], time: number, focusClipId?:
     const active = focusClipId ? clip.id === focusClipId : time >= clip.start && time < clip.start + clip.duration;
     // A small hysteresis window hides decoder/model startup and avoids churn
     // during short reverse scrubs without pinning every future clip.
-    const resident = active || (!fullResolutionImages && !focusClipId && clip.start >= time - 1 && clip.start <= time + 5);
+    const resident =
+      active || (!fullResolutionImages && !focusClipId && clip.start >= time - 1 && clip.start <= time + 5);
     if (!resident) continue;
     frame.residentClips.push(clip);
     if (clip.assetId && mediaRuntimes.get(clip.assetId)?.videoSink) frame.videoIds.add(clip.id);
@@ -2117,7 +2697,11 @@ async function preloadTimelineObjects() {
   if (!graphics) return;
   const focusedClip = previewFocusClipId ? renderTimeline.get(previewFocusClipId) : undefined;
   const preloadTime = focusedClip
-    ? THREE.MathUtils.clamp(lastTimelineTime, focusedClip.start, Math.max(focusedClip.start, focusedClip.start + focusedClip.duration - 1 / previewFps))
+    ? THREE.MathUtils.clamp(
+        lastTimelineTime,
+        focusedClip.start,
+        Math.max(focusedClip.start, focusedClip.start + focusedClip.duration - 1 / previewFps),
+      )
     : lastTimelineTime;
   if (playbackActive) return;
   const clips = evaluateClipsAtTime(currentRenderTimeline(), preloadTime);
@@ -2149,18 +2733,30 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
   updateParticleSurfaces(time, frame);
   if (frameTiming) frameTiming.sceneMs = performance.now() - sceneStartedAt;
   const decodeStartedAt = performance.now();
-  const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(time, frame, playbackActive ? "playback" : "seek");
+  const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(
+    time,
+    frame,
+    playbackActive ? "playback" : "seek",
+  );
   if (frameTiming) frameTiming.decodeMs = performance.now() - decodeStartedAt;
   try {
     applyTimelineHierarchy(frame.activeClips);
     reportActiveSceneObjectCount();
     transformHandles?.sync(
-      previewView === "camera" && !playbackActive && transformHandleClipId ? timelineRoots.get(transformHandleClipId) : undefined,
+      previewView === "camera" && !playbackActive && transformHandleClipId
+        ? timelineRoots.get(transformHandleClipId)
+        : undefined,
       graphics.previewCamera,
       height,
       `${timelineRevision}:${time}`,
     );
-    cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector", cameraHandlesVisible);
+    cameraHandles?.sync(
+      graphics.camera,
+      graphics.previewCamera,
+      height,
+      previewView === "inspector",
+      cameraHandlesVisible,
+    );
     syncTextCaret();
     const pluginStartedAt = performance.now();
     if (frameTiming) frameTiming.sceneMs += pluginStartedAt - decodeStartedAt - frameTiming.decodeMs;
@@ -2181,8 +2777,14 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
         const runtime = mediaRuntimes.get(clip.assetId);
         const surface = videoSurfaces.get(clip.id);
         if (!surface || !runtime?.videoSink) continue;
-        surface.playbackCursor ??= new SequentialSampleCursor<VideoSample>((start) => runtime.videoSink!.samples(start)[Symbol.asyncIterator]());
-        try { surface.playbackCursor.prime(Math.max(0, clip.offset)); } catch { surface.playbackCursor.close(); }
+        surface.playbackCursor ??= new SequentialSampleCursor<VideoSample>((start) =>
+          runtime.videoSink!.samples(start)[Symbol.asyncIterator](),
+        );
+        try {
+          surface.playbackCursor.prime(Math.max(0, clip.offset));
+        } catch {
+          surface.playbackCursor.close();
+        }
         warmed++;
       }
     }
@@ -2190,14 +2792,27 @@ async function renderRealtime(time: number, _shouldCache: boolean, clips: Render
       reportedVideoClips.add(ready.clipId);
     }
     return { frameMs: renderedAt - renderStartedAt, videoFramesReady: readyClipIds.length };
-  } finally { completePreviewPresentation(retiredFrames); samplesToClose.forEach((sample) => sample?.close()); }
+  } finally {
+    completePreviewPresentation(retiredFrames);
+    samplesToClose.forEach((sample) => sample?.close());
+  }
 }
 
-async function render(time: number, shouldCache: boolean, mode: "realtime" | "playback", fps: number, focusClipId = previewFocusClipId) {
+async function render(
+  time: number,
+  shouldCache: boolean,
+  mode: "realtime" | "playback",
+  fps: number,
+  focusClipId = previewFocusClipId,
+) {
   const focusedClip = focusClipId ? renderTimeline.get(focusClipId) : undefined;
   const clips = currentRenderTimeline();
   const renderTime = focusedClip
-    ? THREE.MathUtils.clamp(time, focusedClip.start, Math.max(focusedClip.start, focusedClip.start + focusedClip.duration - 1 / Math.max(1, fps)))
+    ? THREE.MathUtils.clamp(
+        time,
+        focusedClip.start,
+        Math.max(focusedClip.start, focusedClip.start + focusedClip.duration - 1 / Math.max(1, fps)),
+      )
     : time;
   lastTimelineTime = time;
   previewFps = Math.max(1, Math.min(120, fps));
@@ -2210,23 +2825,49 @@ async function render(time: number, shouldCache: boolean, mode: "realtime" | "pl
     }
   }
   graphics?.setObjectPreviewActive(Boolean(focusClipId));
-  graphics?.setPerformanceScale(adaptivePreviewQuality.update(sceneSettings.renderer.adaptivePreview === true, playbackActive, latestGpuMs ?? frameTimingLastSubmitMs, previewFps, performance.now()));
+  graphics?.setPerformanceScale(
+    adaptivePreviewQuality.update(
+      sceneSettings.renderer.adaptivePreview === true,
+      playbackActive,
+      latestGpuMs ?? frameTimingLastSubmitMs,
+      previewFps,
+      performance.now(),
+    ),
+  );
   if (playbackActive) {
     transformHandles?.sync();
     if (previewView !== "inspector") cameraHandles?.sync();
   }
-  if (previewView === "camera" && !focusClipId && mode === "playback" && ramPreviewEnabled && !pluginRuntime.hasFrameHooks && await renderCachedPreview(renderTime, previewFps)) {
+  if (
+    previewView === "camera" &&
+    !focusClipId &&
+    mode === "playback" &&
+    ramPreviewEnabled &&
+    !pluginRuntime.hasFrameHooks &&
+    (await renderCachedPreview(renderTime, previewFps))
+  ) {
     if (frameTiming) frameTiming.cacheHit = true;
     return { previewSource: "cache" as const };
   }
-  if (sceneSettings.keyframes?.length || sceneSettings.cameraCuts?.length) graphics?.applySettings(evaluateSceneSettingsAtTime(sceneSettings, renderTime));
+  if (sceneSettings.keyframes?.length || sceneSettings.cameraCuts?.length)
+    graphics?.applySettings(evaluateSceneSettingsAtTime(sceneSettings, renderTime));
   const { frameMs, videoFramesReady } = await renderRealtime(renderTime, false, clips, focusClipId);
   // Capture only the completed frame, with spare CPU/decode budget. The encoder
   // is independently bounded and never awaited by playback.
-  const cacheable = previewView === "camera" && !focusClipId && ramPreviewEnabled && !pluginRuntime.hasFrameHooks
-    && (playbackActive || (!transformHandleClipId && !textCaretState?.clipId));
-  const spentMs = (frameTiming?.submitMs ?? frameMs) + (frameTiming?.decodeMs ?? 0) + (frameTiming?.sceneMs ?? 0) + (frameTiming?.pluginMs ?? 0) + (frameTiming?.queueMs ?? 0);
-  const spareBudget = !playbackActive || Math.max(spentMs, latestGpuMs ?? 0) + lastPreviewCaptureMs < 1000 / previewFps * 0.65;
+  const cacheable =
+    previewView === "camera" &&
+    !focusClipId &&
+    ramPreviewEnabled &&
+    !pluginRuntime.hasFrameHooks &&
+    (playbackActive || (!transformHandleClipId && !textCaretState?.clipId));
+  const spentMs =
+    (frameTiming?.submitMs ?? frameMs) +
+    (frameTiming?.decodeMs ?? 0) +
+    (frameTiming?.sceneMs ?? 0) +
+    (frameTiming?.pluginMs ?? 0) +
+    (frameTiming?.queueMs ?? 0);
+  const spareBudget =
+    !playbackActive || Math.max(spentMs, latestGpuMs ?? 0) + lastPreviewCaptureMs < (1000 / previewFps) * 0.65;
   if (cacheable && spareBudget && (shouldCache || playbackActive) && canvas) {
     const captureStartedAt = performance.now();
     if (encodePreviewFrame(canvas, renderTime, previewFps)) lastPreviewCaptureMs = performance.now() - captureStartedAt;
@@ -2266,22 +2907,32 @@ function reconcileMediaBuffer() {
 type AssetPublication = (publish: () => void) => void;
 const publishAssetNow: AssetPublication = (publish) => publish();
 const pendingAssetPublications = new Map<string, () => void>();
-const assetPreparationLane = new AsyncMessageLane<{ assetId: string; generation: number }>(async ({ assetId, generation }) => {
-  if (generation !== requestedGeneration || !mediaBuffer.has(assetId)) return;
-  const release = mediaBuffer.retain(assetId);
-  const operation = hydrateBufferedAsset(assetId, (publish) => {
-    pendingAssetPublications.set(assetId, () => {
-      if (generation !== requestedGeneration || !mediaBuffer.has(assetId)) return;
-      publish(); invalidatePreviewCache();
-    });
-  }).then(() => {
-    if (generation === requestedGeneration) enqueueMessage({ type: "media-buffer-ready", assetId, generation });
-  }).catch((error) => {
-    if (generation === requestedGeneration) send({ type: "error", message: String(error) });
-  }).finally(() => { release(); backgroundOperations.delete(operation); });
-  backgroundOperations.add(operation);
-  await operation;
-}, 2);
+const assetPreparationLane = new AsyncMessageLane<{ assetId: string; generation: number }>(
+  async ({ assetId, generation }) => {
+    if (generation !== requestedGeneration || !mediaBuffer.has(assetId)) return;
+    const release = mediaBuffer.retain(assetId);
+    const operation = hydrateBufferedAsset(assetId, (publish) => {
+      pendingAssetPublications.set(assetId, () => {
+        if (generation !== requestedGeneration || !mediaBuffer.has(assetId)) return;
+        publish();
+        invalidatePreviewCache();
+      });
+    })
+      .then(() => {
+        if (generation === requestedGeneration) enqueueMessage({ type: "media-buffer-ready", assetId, generation });
+      })
+      .catch((error) => {
+        if (generation === requestedGeneration) send({ type: "error", message: String(error) });
+      })
+      .finally(() => {
+        release();
+        backgroundOperations.delete(operation);
+      });
+    backgroundOperations.add(operation);
+    await operation;
+  },
+  2,
+);
 function flushAssetPublications() {
   for (const publish of pendingAssetPublications.values()) publish();
   pendingAssetPublications.clear();
@@ -2294,12 +2945,19 @@ async function hydrateBufferedAsset(assetId: string, publish: AssetPublication =
   else if (registration.kind === "image") {
     if (registration.svg) await hydrateSvgImage(assetId, registration.svg, publish);
     else await hydrateImage(assetId, publish);
-  }
-  else await hydrateModel(assetId, publish);
+  } else await hydrateModel(assetId, publish);
 }
 
 async function loadRequestedMediaBufferAsset(message: Extract<EngineRequest, { type: "media-buffer-load" }>) {
-  const registration = bufferedAssets.get(message.assetId) ?? { kind: message.kind === "image" ? "image" as const : message.kind === "model" ? "model" as const : "media" as const, source: message.source };
+  const registration = bufferedAssets.get(message.assetId) ?? {
+    kind:
+      message.kind === "image"
+        ? ("image" as const)
+        : message.kind === "model"
+          ? ("model" as const)
+          : ("media" as const),
+    source: message.source,
+  };
   registration.source = message.source;
   registration.svg = message.svg;
   await mediaBuffer.load(message.assetId, message.source, message.file, message.initFile);
@@ -2308,38 +2966,45 @@ async function loadRequestedMediaBufferAsset(message: Extract<EngineRequest, { t
 }
 
 async function hydrateMedia(assetId: string, publish: AssetPublication = publishAssetNow) {
-  const runtime = await mediaBuffer.instantiate<MediaRuntime>(assetId, "mediabunny-input", async (workerSource) => {
-    const { input, initInput } = createMediaInput(workerSource);
-    try {
-      if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
-      const [durationFromMetadata, video, audio] = await Promise.all([
-        input.getDurationFromMetadata(),
-        input.getPrimaryVideoTrack(),
-        input.getPrimaryAudioTrack(),
-      ]);
-      const duration = durationFromMetadata ?? await input.computeDuration();
-      const codec = video ? await video.getCodec() : audio ? await audio.getCodec() : undefined;
-      const [mediaWidth, mediaHeight] = video
-        ? await Promise.all([video.getDisplayWidth(), video.getDisplayHeight()])
-        : [undefined, undefined];
-      return {
-        input,
-        initInput,
-        videoSink: video ? new VideoSampleSink(video) : undefined,
-        audioSink: audio ? new AudioSampleSink(audio) : undefined,
-        duration,
-        width: mediaWidth,
-        height: mediaHeight,
-        codec: codec ?? undefined,
-        hasAudio: Boolean(audio),
-      };
-    } catch (error) {
-      input.dispose();
-      initInput?.dispose();
-      throw error;
-    }
-  }, disposeMediaRuntime);
-  publish(() => { if (mediaBuffer.getInstance(assetId, "mediabunny-input") === runtime) mediaRuntimes.set(assetId, runtime); });
+  const runtime = await mediaBuffer.instantiate<MediaRuntime>(
+    assetId,
+    "mediabunny-input",
+    async (workerSource) => {
+      const { input, initInput } = createMediaInput(workerSource);
+      try {
+        if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
+        const [durationFromMetadata, video, audio] = await Promise.all([
+          input.getDurationFromMetadata(),
+          input.getPrimaryVideoTrack(),
+          input.getPrimaryAudioTrack(),
+        ]);
+        const duration = durationFromMetadata ?? (await input.computeDuration());
+        const codec = video ? await video.getCodec() : audio ? await audio.getCodec() : undefined;
+        const [mediaWidth, mediaHeight] = video
+          ? await Promise.all([video.getDisplayWidth(), video.getDisplayHeight()])
+          : [undefined, undefined];
+        return {
+          input,
+          initInput,
+          videoSink: video ? new VideoSampleSink(video) : undefined,
+          audioSink: audio ? new AudioSampleSink(audio) : undefined,
+          duration,
+          width: mediaWidth,
+          height: mediaHeight,
+          codec: codec ?? undefined,
+          hasAudio: Boolean(audio),
+        };
+      } catch (error) {
+        input.dispose();
+        initInput?.dispose();
+        throw error;
+      }
+    },
+    disposeMediaRuntime,
+  );
+  publish(() => {
+    if (mediaBuffer.getInstance(assetId, "mediabunny-input") === runtime) mediaRuntimes.set(assetId, runtime);
+  });
   return {
     duration: runtime.duration,
     width: runtime.width,
@@ -2353,29 +3018,34 @@ async function hydrateMedia(assetId: string, publish: AssetPublication = publish
 async function getThumbnailMediaRuntime(assetId: string) {
   const existing = thumbnailMediaRuntimes.get(assetId);
   if (existing) return existing;
-  const runtime = await mediaBuffer.instantiate<MediaRuntime>(assetId, "mediabunny-thumbnail-input", async (workerSource) => {
-    const { input, initInput } = createMediaInput(workerSource);
-    try {
-      if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
-      const video = await input.getPrimaryVideoTrack();
-      if (!video) throw new Error("タイムライン用サムネイルを生成できる映像がありません");
-      const duration = await input.getDurationFromMetadata() ?? await input.computeDuration();
-      return {
-        input,
-        initInput,
-        videoSink: new VideoSampleSink(video),
-        duration,
-        width: await video.getDisplayWidth(),
-        height: await video.getDisplayHeight(),
-        codec: await video.getCodec() ?? undefined,
-        hasAudio: false,
-      };
-    } catch (error) {
-      input.dispose();
-      initInput?.dispose();
-      throw error;
-    }
-  }, disposeMediaRuntime);
+  const runtime = await mediaBuffer.instantiate<MediaRuntime>(
+    assetId,
+    "mediabunny-thumbnail-input",
+    async (workerSource) => {
+      const { input, initInput } = createMediaInput(workerSource);
+      try {
+        if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
+        const video = await input.getPrimaryVideoTrack();
+        if (!video) throw new Error("タイムライン用サムネイルを生成できる映像がありません");
+        const duration = (await input.getDurationFromMetadata()) ?? (await input.computeDuration());
+        return {
+          input,
+          initInput,
+          videoSink: new VideoSampleSink(video),
+          duration,
+          width: await video.getDisplayWidth(),
+          height: await video.getDisplayHeight(),
+          codec: (await video.getCodec()) ?? undefined,
+          hasAudio: false,
+        };
+      } catch (error) {
+        input.dispose();
+        initInput?.dispose();
+        throw error;
+      }
+    },
+    disposeMediaRuntime,
+  );
   thumbnailMediaRuntimes.set(assetId, runtime);
   return runtime;
 }
@@ -2383,26 +3053,31 @@ async function getThumbnailMediaRuntime(assetId: string) {
 async function getWaveformMediaRuntime(assetId: string) {
   const existing = waveformMediaRuntimes.get(assetId);
   if (existing) return existing;
-  const runtime = await mediaBuffer.instantiate<MediaRuntime>(assetId, "mediabunny-waveform-input", async (workerSource) => {
-    const { input, initInput } = createMediaInput(workerSource);
-    try {
-      if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
-      const audio = await input.getPrimaryAudioTrack();
-      if (!audio) throw new Error("音声波形を生成できるトラックがありません");
-      return {
-        input,
-        initInput,
-        audioSink: new AudioSampleSink(audio),
-        duration: await input.getDurationFromMetadata() ?? await input.computeDuration(),
-        codec: await audio.getCodec() ?? undefined,
-        hasAudio: true,
-      };
-    } catch (error) {
-      input.dispose();
-      initInput?.dispose();
-      throw error;
-    }
-  }, disposeMediaRuntime);
+  const runtime = await mediaBuffer.instantiate<MediaRuntime>(
+    assetId,
+    "mediabunny-waveform-input",
+    async (workerSource) => {
+      const { input, initInput } = createMediaInput(workerSource);
+      try {
+        if (!(await input.canRead())) throw new Error("未対応のメディア形式です");
+        const audio = await input.getPrimaryAudioTrack();
+        if (!audio) throw new Error("音声波形を生成できるトラックがありません");
+        return {
+          input,
+          initInput,
+          audioSink: new AudioSampleSink(audio),
+          duration: (await input.getDurationFromMetadata()) ?? (await input.computeDuration()),
+          codec: (await audio.getCodec()) ?? undefined,
+          hasAudio: true,
+        };
+      } catch (error) {
+        input.dispose();
+        initInput?.dispose();
+        throw error;
+      }
+    },
+    disposeMediaRuntime,
+  );
   waveformMediaRuntimes.set(assetId, runtime);
   return runtime;
 }
@@ -2430,7 +3105,9 @@ async function decodeAudioPreview(message: Extract<EngineRequest, { type: "decod
       // Audio can arrive while a resident file is still being prepared. Share
       // that pending input without publishing scene state from this background lane.
       await hydrateMedia(message.assetId, (publish) => {
-        pendingAssetPublications.set(message.assetId, () => { if (generation === requestedGeneration) publish(); });
+        pendingAssetPublications.set(message.assetId, () => {
+          if (generation === requestedGeneration) publish();
+        });
       });
       sink = mediaBuffer.getInstance<MediaRuntime>(message.assetId, "mediabunny-input")?.audioSink;
     }
@@ -2444,13 +3121,24 @@ async function decodeAudioPreview(message: Extract<EngineRequest, { type: "decod
         const channels: ArrayBuffer[] = [];
         for (let planeIndex = 0; planeIndex < sample.numberOfChannels; planeIndex++) {
           const buffer = new ArrayBuffer(sample.allocationSize({ planeIndex, format: "f32-planar" }));
-          sample.copyTo(buffer, { planeIndex, format: "f32-planar" }); channels.push(buffer); transfers.push(buffer);
+          sample.copyTo(buffer, { planeIndex, format: "f32-planar" });
+          channels.push(buffer);
+          transfers.push(buffer);
         }
-        chunks.push({ timestamp: sample.timestamp, duration: sample.duration, sampleRate: sample.sampleRate, channels });
-      } finally { sample.close(); }
+        chunks.push({
+          timestamp: sample.timestamp,
+          duration: sample.duration,
+          sampleRate: sample.sampleRate,
+          channels,
+        });
+      } finally {
+        sample.close();
+      }
     }
     send({ type: "audio-preview-data", requestId: message.requestId, chunks }, transfers);
-  } finally { if (release()) sendMediaBufferState(); }
+  } finally {
+    if (release()) sendMediaBufferState();
+  }
 }
 
 async function createMediaThumbnail(message: Extract<EngineRequest, { type: "media-thumbnail" }>) {
@@ -2458,7 +3146,14 @@ async function createMediaThumbnail(message: Extract<EngineRequest, { type: "med
   try {
     assertThumbnailRequestActive(message.requestId);
     if (message.timeline) {
-      const blob = await getTimelineThumbnailBlob(message.assetId, message.time, message.timeline.width, message.timeline.height, true, message.requestId);
+      const blob = await getTimelineThumbnailBlob(
+        message.assetId,
+        message.time,
+        message.timeline.width,
+        message.timeline.height,
+        true,
+        message.requestId,
+      );
       assertThumbnailRequestActive(message.requestId);
       const bitmap = await createImageBitmap(blob);
       sendThumbnailBitmap(message.requestId, bitmap);
@@ -2498,10 +3193,20 @@ async function createMediaThumbnail(message: Extract<EngineRequest, { type: "med
         try {
           assertThumbnailRequestActive(message.requestId);
           if (!sample.numberOfFrames) continue;
-          const data = new Float32Array(sample.allocationSize({ planeIndex: 0, format: "f32" }) / Float32Array.BYTES_PER_ELEMENT);
+          const data = new Float32Array(
+            sample.allocationSize({ planeIndex: 0, format: "f32" }) / Float32Array.BYTES_PER_ELEMENT,
+          );
           sample.copyTo(data, { planeIndex: 0, format: "f32" });
           decodedFrames += sample.numberOfFrames;
-          accumulateAudioWaveformPeaks(peaks, waveformRuntime.duration, data, sample.numberOfFrames, sample.numberOfChannels, sample.sampleRate, sample.timestamp);
+          accumulateAudioWaveformPeaks(
+            peaks,
+            waveformRuntime.duration,
+            data,
+            sample.numberOfFrames,
+            sample.numberOfChannels,
+            sample.sampleRate,
+            sample.timestamp,
+          );
         } finally {
           sample.close();
         }
@@ -2510,15 +3215,25 @@ async function createMediaThumbnail(message: Extract<EngineRequest, { type: "med
       assertThumbnailRequestActive(message.requestId);
       audioWaveformCache.delete(message.assetId);
       audioWaveformCache.set(message.assetId, peaks);
-      while ([...audioWaveformCache.values()].reduce((bytes, entry) => bytes + entry.length * 8, 0) > 8 * 1024 * 1024) audioWaveformCache.delete(audioWaveformCache.keys().next().value!);
+      while ([...audioWaveformCache.values()].reduce((bytes, entry) => bytes + entry.length * 8, 0) > 8 * 1024 * 1024)
+        audioWaveformCache.delete(audioWaveformCache.keys().next().value!);
       send({ type: "media-thumbnail", requestId: message.requestId, peaks });
       return;
     }
     throw new Error("サムネイルを生成できるトラックがありません");
-  } finally { if (release()) sendMediaBufferState(); }
+  } finally {
+    if (release()) sendMediaBufferState();
+  }
 }
 
-async function getTimelineThumbnailBlob(assetId: string, requestedTime: number, requestedWidth: number, requestedHeight: number, dedicatedVideoRuntime = false, requestId?: string) {
+async function getTimelineThumbnailBlob(
+  assetId: string,
+  requestedTime: number,
+  requestedWidth: number,
+  requestedHeight: number,
+  dedicatedVideoRuntime = false,
+  requestId?: string,
+) {
   const release = mediaBuffer.retain(assetId);
   try {
     let image = imageRuntimes.get(assetId);
@@ -2526,7 +3241,11 @@ async function getTimelineThumbnailBlob(assetId: string, requestedTime: number, 
       await hydrateImage(assetId);
       image = imageRuntimes.get(assetId);
     }
-    const runtime = image ? undefined : dedicatedVideoRuntime ? await getThumbnailMediaRuntime(assetId) : mediaRuntimes.get(assetId);
+    const runtime = image
+      ? undefined
+      : dedicatedVideoRuntime
+        ? await getThumbnailMediaRuntime(assetId)
+        : mediaRuntimes.get(assetId);
     if (!image && !runtime?.videoSink) throw new Error("タイムライン用サムネイルを生成できる映像がありません");
     const time = image ? 0 : Math.max(0, Math.min(requestedTime, Math.max(0, (runtime?.duration ?? 0) - 0.001)));
     const width = Math.max(1, Math.min(512, Math.round(requestedWidth)));
@@ -2563,7 +3282,14 @@ function sendThumbnailBitmap(requestId: string, bitmap: ImageBitmap) {
   send({ type: "media-thumbnail", requestId, bitmap }, [bitmap]);
 }
 
-async function encodeTimelineThumbnail(image: ImageBitmap | undefined, runtime: MediaRuntime | undefined, time: number, width: number, height: number, requestId?: string) {
+async function encodeTimelineThumbnail(
+  image: ImageBitmap | undefined,
+  runtime: MediaRuntime | undefined,
+  time: number,
+  width: number,
+  height: number,
+  requestId?: string,
+) {
   let raster: ImageBitmap | VideoFrame | undefined = image;
   let sample: Awaited<ReturnType<VideoSampleSink["getSample"]>> | null = null;
   try {
@@ -2660,7 +3386,11 @@ async function createHdrPreviewBitmap(texture: THREE.DataTexture) {
 
 function linearHdrToByte(value: number) {
   const linear = Math.max(0, Number.isFinite(value) ? value : 0);
-  const mapped = THREE.MathUtils.clamp(linear * (2.51 * linear + 0.03) / (linear * (2.43 * linear + 0.59) + 0.14), 0, 1);
+  const mapped = THREE.MathUtils.clamp(
+    (linear * (2.51 * linear + 0.03)) / (linear * (2.43 * linear + 0.59) + 0.14),
+    0,
+    1,
+  );
   const srgb = mapped <= 0.0031308 ? mapped * 12.92 : 1.055 * mapped ** (1 / 2.4) - 0.055;
   return Math.round(THREE.MathUtils.clamp(srgb, 0, 1) * 255);
 }
@@ -2670,7 +3400,8 @@ async function hydrateImage(assetId: string, publish: AssetPublication = publish
   const previous = imageRuntimes.get(assetId);
   if (publish === publishAssetNow && previous && previous.fullResolution !== fullResolution) {
     for (const [clipId, surface] of imageSurfaces) if (surface.assetId === assetId) removeImageSurface(clipId);
-    imageRuntimes.delete(assetId); mediaBuffer.releaseInstance(assetId, "three-image");
+    imageRuntimes.delete(assetId);
+    mediaBuffer.releaseInstance(assetId, "three-image");
   }
   const registration = bufferedAssets.get(assetId);
   if (!registration) throw new Error("画像の登録情報がありません");
@@ -2680,59 +3411,81 @@ async function hydrateImage(assetId: string, publish: AssetPublication = publish
     mediaBuffer.releaseInstance(assetId, "three-svg");
   }
   const extension = registration.source.name.split(".").pop()?.toLowerCase();
-  const runtime = await mediaBuffer.instantiate<ImageRuntime>(assetId, "three-image", async (workerSource) => {
-    let bitmap: ImageBitmap;
-    let bitmapFlipY = true;
-    let sourceTexture: THREE.Texture | undefined;
-    let originalWidth = 1, originalHeight = 1;
-    const maxSide = fullResolution ? Infinity : Math.max(512, Math.min(2048, Math.max(width, height) * dpr * sceneSettings.renderer.previewScale));
-    if (extension === "hdr" || extension === "exr") {
-      const bytes = await workerSource.readAll();
-      sourceTexture = extension === "hdr"
-        ? new RGBELoader().createDataTexture(bytes.buffer)
-        : new EXRLoader().createDataTexture(bytes.buffer);
-      const image = sourceTexture.image as { data: any; width: number; height: number };
-      originalWidth = image.width; originalHeight = image.height;
-      const fitted = fitImageSize(image.width, image.height, maxSide);
-      if (fitted.width !== image.width || fitted.height !== image.height) {
-        const channels = image.data.length / (image.width * image.height);
-        const reduced = new image.data.constructor(fitted.width * fitted.height * channels);
-        for (let y = 0; y < fitted.height; y++) for (let x = 0; x < fitted.width; x++) {
-          const from = (Math.floor(y * image.height / fitted.height) * image.width + Math.floor(x * image.width / fitted.width)) * channels;
-          for (let c = 0; c < channels; c++) reduced[(y * fitted.width + x) * channels + c] = image.data[from + c];
+  const runtime = await mediaBuffer.instantiate<ImageRuntime>(
+    assetId,
+    "three-image",
+    async (workerSource) => {
+      let bitmap: ImageBitmap;
+      let bitmapFlipY = true;
+      let sourceTexture: THREE.Texture | undefined;
+      let originalWidth = 1,
+        originalHeight = 1;
+      const maxSide = fullResolution
+        ? Infinity
+        : Math.max(512, Math.min(2048, Math.max(width, height) * dpr * sceneSettings.renderer.previewScale));
+      if (extension === "hdr" || extension === "exr") {
+        const bytes = await workerSource.readAll();
+        sourceTexture =
+          extension === "hdr"
+            ? new RGBELoader().createDataTexture(bytes.buffer)
+            : new EXRLoader().createDataTexture(bytes.buffer);
+        const image = sourceTexture.image as { data: any; width: number; height: number };
+        originalWidth = image.width;
+        originalHeight = image.height;
+        const fitted = fitImageSize(image.width, image.height, maxSide);
+        if (fitted.width !== image.width || fitted.height !== image.height) {
+          const channels = image.data.length / (image.width * image.height);
+          const reduced = new image.data.constructor(fitted.width * fitted.height * channels);
+          for (let y = 0; y < fitted.height; y++)
+            for (let x = 0; x < fitted.width; x++) {
+              const from =
+                (Math.floor((y * image.height) / fitted.height) * image.width +
+                  Math.floor((x * image.width) / fitted.width)) *
+                channels;
+              for (let c = 0; c < channels; c++) reduced[(y * fitted.width + x) * channels + c] = image.data[from + c];
+            }
+          sourceTexture.image = { data: reduced, width: fitted.width, height: fitted.height };
         }
-        sourceTexture.image = { data: reduced, width: fitted.width, height: fitted.height };
+        bitmap = await createHdrPreviewBitmap(sourceTexture as THREE.DataTexture);
+        bitmapFlipY = sourceTexture.flipY;
+      } else {
+        const decoded = await decodeRasterImage(workerSource.blob, maxSide);
+        bitmap = decoded.bitmap;
+        originalWidth = decoded.width;
+        originalHeight = decoded.height;
       }
-      bitmap = await createHdrPreviewBitmap(sourceTexture as THREE.DataTexture);
-      bitmapFlipY = sourceTexture.flipY;
-    } else {
-      const decoded = await decodeRasterImage(workerSource.blob, maxSide);
-      bitmap = decoded.bitmap; originalWidth = decoded.width; originalHeight = decoded.height;
-    }
 
-    return {
-      fullResolution,
-      bitmap,
-      bitmapFlipY,
-      sourceTexture,
-      textures: new Map(),
-      width: originalWidth,
-      height: originalHeight,
-      codec: extension?.toUpperCase() || registration.source.type || "image",
-    };
-  }, (value) => {
-    for (const texture of value.textures.values()) texture.dispose();
-    value.textures.clear();
-    value.bitmap.close();
-    value.sourceTexture?.dispose();
-  });
+      return {
+        fullResolution,
+        bitmap,
+        bitmapFlipY,
+        sourceTexture,
+        textures: new Map(),
+        width: originalWidth,
+        height: originalHeight,
+        codec: extension?.toUpperCase() || registration.source.type || "image",
+      };
+    },
+    (value) => {
+      for (const texture of value.textures.values()) texture.dispose();
+      value.textures.clear();
+      value.bitmap.close();
+      value.sourceTexture?.dispose();
+    },
+  );
   publish(() => {
     if (mediaBuffer.getInstance(assetId, "three-image") !== runtime) return;
     imageRuntimes.set(assetId, runtime);
     graphics?.invalidateTextures();
     graphics?.applySettings(sceneSettings);
   });
-  return { duration: 0, width: runtime.width, height: runtime.height, codec: runtime.codec, sourceProfile: mediaBuffer.open(assetId).profile };
+  return {
+    duration: 0,
+    width: runtime.width,
+    height: runtime.height,
+    codec: runtime.codec,
+    sourceProfile: mediaBuffer.open(assetId).profile,
+  };
 }
 
 async function inspectImage(message: Extract<EngineRequest, { type: "inspect-image" }>) {
@@ -2749,44 +3502,57 @@ async function hydrateSvgImage(assetId: string, svg: SvgAssetSpec, publish: Asse
     imageRuntimes.delete(assetId);
     mediaBuffer.releaseInstance(assetId, "three-image");
   }
-  const runtime = await mediaBuffer.instantiate<ModelRuntime>(assetId, "three-svg", async () => {
-    const scene = new THREE.Group();
-    scene.name = `svg:${assetId}`;
-    const parts = [...svg.meshes].sort((a, b) => a.renderOrder - b.renderOrder);
-    const combined = combineSvgMeshParts(parts);
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(combined.positions, 3));
-    geometry.setIndex(combined.indices);
-    for (const group of combined.groups) geometry.addGroup(group.start, group.count, group.materialIndex);
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    const materials = parts.map((spec) => {
-      const material = new THREE.MeshBasicMaterial({
-        color: spec.color,
-        opacity: spec.opacity,
-        // A single transparent queue preserves SVG fill/stroke painter order,
-        // including opaque parts adjacent to translucent parts.
-        transparent: true,
-        depthTest: true,
-        depthWrite: true,
-        side: THREE.DoubleSide,
-        toneMapped: false,
+  const runtime = await mediaBuffer.instantiate<ModelRuntime>(
+    assetId,
+    "three-svg",
+    async () => {
+      const scene = new THREE.Group();
+      scene.name = `svg:${assetId}`;
+      const parts = [...svg.meshes].sort((a, b) => a.renderOrder - b.renderOrder);
+      const combined = combineSvgMeshParts(parts);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(combined.positions, 3));
+      geometry.setIndex(combined.indices);
+      for (const group of combined.groups) geometry.addGroup(group.start, group.count, group.materialIndex);
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      const materials = parts.map((spec) => {
+        const material = new THREE.MeshBasicMaterial({
+          color: spec.color,
+          opacity: spec.opacity,
+          // A single transparent queue preserves SVG fill/stroke painter order,
+          // including opaque parts adjacent to translucent parts.
+          transparent: true,
+          depthTest: true,
+          depthWrite: true,
+          side: THREE.DoubleSide,
+          toneMapped: false,
+        });
+        material.userData.gfxBaseOpacity = spec.opacity;
+        material.userData.gfxBaseColor = spec.color;
+        material.userData.gfxSvgMaterial = true;
+        material.forceSinglePass = true;
+        return material;
       });
-      material.userData.gfxBaseOpacity = spec.opacity;
-      material.userData.gfxBaseColor = spec.color;
-      material.userData.gfxSvgMaterial = true;
-      material.forceSinglePass = true;
-      return material;
-    });
-    const mesh = new THREE.Mesh(geometry, materials);
-    mesh.name = `svg-parts:${assetId}`;
-    mesh.renderOrder = 0;
-    scene.add(mesh);
-    return { scene, animations: [], boneNames: [], duration: 0 };
-  }, disposeModelRuntime);
-  publish(() => { if (mediaBuffer.getInstance(assetId, "three-svg") === runtime) modelRuntimes.set(assetId, runtime); });
+      const mesh = new THREE.Mesh(geometry, materials);
+      mesh.name = `svg-parts:${assetId}`;
+      mesh.renderOrder = 0;
+      scene.add(mesh);
+      return { scene, animations: [], boneNames: [], duration: 0 };
+    },
+    disposeModelRuntime,
+  );
+  publish(() => {
+    if (mediaBuffer.getInstance(assetId, "three-svg") === runtime) modelRuntimes.set(assetId, runtime);
+  });
   graphics?.applySettings(sceneSettings);
-  return { duration: 0, width: svg.width, height: svg.height, codec: "SVG", sourceProfile: mediaBuffer.open(assetId).profile };
+  return {
+    duration: 0,
+    width: svg.width,
+    height: svg.height,
+    codec: "SVG",
+    sourceProfile: mediaBuffer.open(assetId).profile,
+  };
 }
 
 function disposeModelRuntime(runtime: ModelRuntime) {
@@ -2803,32 +3569,55 @@ function disposeModelRuntime(runtime: ModelRuntime) {
       material.dispose();
     }
   });
-  for (const texture of textures) { texture.dispose(); (texture.image as ImageBitmap | undefined)?.close?.(); }
+  for (const texture of textures) {
+    texture.dispose();
+    (texture.image as ImageBitmap | undefined)?.close?.();
+  }
   runtime.scene.clear();
 }
 
 async function hydrateModel(assetId: string, publish: AssetPublication = publishAssetNow) {
-  const runtime = await mediaBuffer.instantiate<ModelRuntime>(assetId, "three-gltf", async (workerSource) => {
-    const bytes = await workerSource.readAll();
-    const first = bytes.find((value) => value > 0x20);
-    const source: string | ArrayBuffer = first === 0x7b ? new TextDecoder().decode(bytes) : bytes.buffer;
-    const gltf = await new GLTFLoader().parseAsync(source, "");
-    gltf.animations.forEach((animation, index) => { if (!animation.name) animation.name = `Animation ${index + 1}`; });
-    const scene = gltf.scene;
-    scene.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(scene);
-    if (!bounds.isEmpty()) {
-      const center = bounds.getCenter(new THREE.Vector3());
-      const size = bounds.getSize(new THREE.Vector3());
-      const normalization = 3 / Math.max(0.001, size.x, size.y, size.z);
-      scene.position.sub(center);
-      scene.scale.setScalar(normalization);
+  const runtime = await mediaBuffer.instantiate<ModelRuntime>(
+    assetId,
+    "three-gltf",
+    async (workerSource) => {
+      const bytes = await workerSource.readAll();
+      const first = bytes.find((value) => value > 0x20);
+      const source: string | ArrayBuffer = first === 0x7b ? new TextDecoder().decode(bytes) : bytes.buffer;
+      const gltf = await new GLTFLoader().parseAsync(source, "");
+      gltf.animations.forEach((animation, index) => {
+        if (!animation.name) animation.name = `Animation ${index + 1}`;
+      });
+      const scene = gltf.scene;
       scene.updateMatrixWorld(true);
-    }
-    return { scene, animations: gltf.animations, boneNames: collectModelBoneNames(scene), duration: gltf.animations.reduce((maximum, animation) => Math.max(maximum, animation.duration), 0) };
-  }, disposeModelRuntime);
-  publish(() => { if (mediaBuffer.getInstance(assetId, "three-gltf") === runtime) modelRuntimes.set(assetId, runtime); });
-  return { duration: runtime.duration || 5, codec: "glTF 2.0", animationNames: runtime.animations.map((animation, index) => animation.name || `Animation ${index + 1}`), boneNames: runtime.boneNames, sourceProfile: mediaBuffer.open(assetId).profile };
+      const bounds = new THREE.Box3().setFromObject(scene);
+      if (!bounds.isEmpty()) {
+        const center = bounds.getCenter(new THREE.Vector3());
+        const size = bounds.getSize(new THREE.Vector3());
+        const normalization = 3 / Math.max(0.001, size.x, size.y, size.z);
+        scene.position.sub(center);
+        scene.scale.setScalar(normalization);
+        scene.updateMatrixWorld(true);
+      }
+      return {
+        scene,
+        animations: gltf.animations,
+        boneNames: collectModelBoneNames(scene),
+        duration: gltf.animations.reduce((maximum, animation) => Math.max(maximum, animation.duration), 0),
+      };
+    },
+    disposeModelRuntime,
+  );
+  publish(() => {
+    if (mediaBuffer.getInstance(assetId, "three-gltf") === runtime) modelRuntimes.set(assetId, runtime);
+  });
+  return {
+    duration: runtime.duration || 5,
+    codec: "glTF 2.0",
+    animationNames: runtime.animations.map((animation, index) => animation.name || `Animation ${index + 1}`),
+    boneNames: runtime.boneNames,
+    sourceProfile: mediaBuffer.open(assetId).profile,
+  };
 }
 
 async function inspectModel(message: Extract<EngineRequest, { type: "inspect-model" }>) {
@@ -2891,14 +3680,38 @@ interface ExportAudioDspState {
 }
 
 const DEFAULT_AUDIO_PROCESSING: AudioProcessingSpec = {
-  enabled: true, fadeIn: 0, fadeOut: 0, lowCutHz: 20, highCutHz: 20_000,
-  lowShelfDb: 0, midPeakDb: 0, midFrequencyHz: 1_000, highShelfDb: 0,
-  compressorThresholdDb: -24, compressorRatio: 1, compressorAttack: 0.003, compressorRelease: 0.25,
-  reverbMix: 0, reverbDecay: 1.8, delayMix: 0, delayTime: 0.25, delayFeedback: 0.25,
+  enabled: true,
+  fadeIn: 0,
+  fadeOut: 0,
+  lowCutHz: 20,
+  highCutHz: 20_000,
+  lowShelfDb: 0,
+  midPeakDb: 0,
+  midFrequencyHz: 1_000,
+  highShelfDb: 0,
+  compressorThresholdDb: -24,
+  compressorRatio: 1,
+  compressorAttack: 0.003,
+  compressorRelease: 0.25,
+  reverbMix: 0,
+  reverbDecay: 1.8,
+  delayMix: 0,
+  delayTime: 0.25,
+  delayFeedback: 0.25,
 };
 
-function processExportAudio(cursor: ExportAudioCursor, left: number, right: number, timelineTime: number, sampleRate: number) {
-  if (cursor.clip.audioProcessing?.enabled === false) { cursor.processedLeft = left; cursor.processedRight = right; return; }
+function processExportAudio(
+  cursor: ExportAudioCursor,
+  left: number,
+  right: number,
+  timelineTime: number,
+  sampleRate: number,
+) {
+  if (cursor.clip.audioProcessing?.enabled === false) {
+    cursor.processedLeft = left;
+    cursor.processedRight = right;
+    return;
+  }
   if (!cursor.dsp) {
     const spec = { ...DEFAULT_AUDIO_PROCESSING, ...cursor.clip.audioProcessing };
     const dt = 1 / sampleRate;
@@ -2906,15 +3719,29 @@ function processExportAudio(cursor: ExportAudioCursor, left: number, right: numb
     const delayMix = Math.max(0, Math.min(1, spec.delayMix / 100));
     cursor.dsp = {
       spec,
-      delayLeft: new Float32Array(sampleRate * 2), delayRight: new Float32Array(sampleRate * 2), delayIndex: 0,
+      delayLeft: new Float32Array(sampleRate * 2),
+      delayRight: new Float32Array(sampleRate * 2),
+      delayIndex: 0,
       reverbLeft: new Float32Array(Math.max(1, Math.floor(sampleRate * 0.043))),
-      reverbRight: new Float32Array(Math.max(1, Math.floor(sampleRate * 0.047))), reverbIndex: 0,
-      lowLeft: 0, lowRight: 0, highLeft: 0, highRight: 0, highPassLeft: 0, highPassRight: 0, previousLeft: 0, previousRight: 0, highBandLeft: 0, highBandRight: 0,
+      reverbRight: new Float32Array(Math.max(1, Math.floor(sampleRate * 0.047))),
+      reverbIndex: 0,
+      lowLeft: 0,
+      lowRight: 0,
+      highLeft: 0,
+      highRight: 0,
+      highPassLeft: 0,
+      highPassRight: 0,
+      previousLeft: 0,
+      previousRight: 0,
+      highBandLeft: 0,
+      highBandRight: 0,
       highPassAlpha: 1 / (1 + 2 * Math.PI * Math.max(10, spec.lowCutHz) * dt),
       lowPassAlpha: 1 - Math.exp(-2 * Math.PI * Math.min(22_000, Math.max(20, spec.highCutHz)) * dt),
       lowAlpha: 1 - Math.exp(-2 * Math.PI * 250 * dt),
       highBandAlpha: 1 - Math.exp(-2 * Math.PI * Math.max(500, spec.midFrequencyHz * 2) * dt),
-      lowGain: 10 ** (spec.lowShelfDb / 20), midGain: 10 ** (spec.midPeakDb / 20), highGain: 10 ** (spec.highShelfDb / 20),
+      lowGain: 10 ** (spec.lowShelfDb / 20),
+      midGain: 10 ** (spec.midPeakDb / 20),
+      highGain: 10 ** (spec.highShelfDb / 20),
       threshold: 10 ** (spec.compressorThresholdDb / 20),
       compressorGainLeft: 1,
       compressorGainRight: 1,
@@ -2922,24 +3749,35 @@ function processExportAudio(cursor: ExportAudioCursor, left: number, right: numb
       compressorReleaseCoefficient: Math.exp(-1 / Math.max(1, spec.compressorRelease * sampleRate)),
       delayFrames: Math.max(1, Math.min(sampleRate * 2 - 1, Math.floor(spec.delayTime * sampleRate))),
       reverbFeedback: Math.max(0.15, Math.min(0.92, 1 - 0.12 / Math.max(0.1, spec.reverbDecay))),
-      reverbMix, delayMix, dry: 1 - Math.max(reverbMix, delayMix) * 0.35,
+      reverbMix,
+      delayMix,
+      dry: 1 - Math.max(reverbMix, delayMix) * 0.35,
     };
   }
   const dsp = cursor.dsp;
   const spec = dsp.spec;
   dsp.highPassLeft = dsp.highPassAlpha * (dsp.highPassLeft + left - dsp.previousLeft);
   dsp.highPassRight = dsp.highPassAlpha * (dsp.highPassRight + right - dsp.previousRight);
-  dsp.previousLeft = left; dsp.previousRight = right;
-  left = dsp.highPassLeft; right = dsp.highPassRight;
+  dsp.previousLeft = left;
+  dsp.previousRight = right;
+  left = dsp.highPassLeft;
+  right = dsp.highPassRight;
   dsp.highLeft += (left - dsp.highLeft) * dsp.lowPassAlpha;
   dsp.highRight += (right - dsp.highRight) * dsp.lowPassAlpha;
-  left = dsp.highLeft; right = dsp.highRight;
+  left = dsp.highLeft;
+  right = dsp.highRight;
   dsp.lowLeft += (left - dsp.lowLeft) * dsp.lowAlpha;
   dsp.lowRight += (right - dsp.lowRight) * dsp.lowAlpha;
   dsp.highBandLeft += (left - dsp.highBandLeft) * dsp.highBandAlpha;
   dsp.highBandRight += (right - dsp.highBandRight) * dsp.highBandAlpha;
-  left = dsp.lowLeft * dsp.lowGain + (dsp.highBandLeft - dsp.lowLeft) * dsp.midGain + (left - dsp.highBandLeft) * dsp.highGain;
-  right = dsp.lowRight * dsp.lowGain + (dsp.highBandRight - dsp.lowRight) * dsp.midGain + (right - dsp.highBandRight) * dsp.highGain;
+  left =
+    dsp.lowLeft * dsp.lowGain +
+    (dsp.highBandLeft - dsp.lowLeft) * dsp.midGain +
+    (left - dsp.highBandLeft) * dsp.highGain;
+  right =
+    dsp.lowRight * dsp.lowGain +
+    (dsp.highBandRight - dsp.lowRight) * dsp.midGain +
+    (right - dsp.highBandRight) * dsp.highGain;
   const compressedLeft = compressorTargetGain(left, dsp.threshold, spec.compressorRatio);
   const compressedRight = compressorTargetGain(right, dsp.threshold, spec.compressorRatio);
   dsp.compressorGainLeft = smoothCompressorGain(dsp.compressorGainLeft, compressedLeft, dsp);
@@ -2947,7 +3785,8 @@ function processExportAudio(cursor: ExportAudioCursor, left: number, right: numb
   left *= dsp.compressorGainLeft;
   right *= dsp.compressorGainRight;
   const delayRead = (dsp.delayIndex - dsp.delayFrames + dsp.delayLeft.length) % dsp.delayLeft.length;
-  const delayedLeft = dsp.delayLeft[delayRead]; const delayedRight = dsp.delayRight[delayRead];
+  const delayedLeft = dsp.delayLeft[delayRead];
+  const delayedRight = dsp.delayRight[delayRead];
   dsp.delayLeft[dsp.delayIndex] = left + delayedLeft * Math.max(0, Math.min(0.92, spec.delayFeedback));
   dsp.delayRight[dsp.delayIndex] = right + delayedRight * Math.max(0, Math.min(0.92, spec.delayFeedback));
   dsp.delayIndex = (dsp.delayIndex + 1) % dsp.delayLeft.length;
@@ -2958,7 +3797,9 @@ function processExportAudio(cursor: ExportAudioCursor, left: number, right: numb
   dsp.reverbIndex++;
   const localTime = Math.max(0, timelineTime - cursor.clip.start);
   const remaining = Math.max(0, cursor.clip.duration - localTime);
-  const envelope = (spec.fadeIn > 0 ? Math.min(1, localTime / spec.fadeIn) : 1) * (spec.fadeOut > 0 ? Math.min(1, remaining / spec.fadeOut) : 1);
+  const envelope =
+    (spec.fadeIn > 0 ? Math.min(1, localTime / spec.fadeIn) : 1) *
+    (spec.fadeOut > 0 ? Math.min(1, remaining / spec.fadeOut) : 1);
   cursor.processedLeft = (left * dsp.dry + delayedLeft * dsp.delayMix + reverbLeft * dsp.reverbMix) * envelope;
   cursor.processedRight = (right * dsp.dry + delayedRight * dsp.delayMix + reverbRight * dsp.reverbMix) * envelope;
 }
@@ -2983,7 +3824,9 @@ async function advanceExportAudioCursor(cursor: ExportAudioCursor, sourceTime: n
     cursor.planes = [];
     if (cursor.sample) {
       for (let channel = 0; channel < cursor.sample.numberOfChannels; channel++) {
-        const plane = new Float32Array(cursor.sample.allocationSize({ planeIndex: channel, format: "f32-planar" }) / Float32Array.BYTES_PER_ELEMENT);
+        const plane = new Float32Array(
+          cursor.sample.allocationSize({ planeIndex: channel, format: "f32-planar" }) / Float32Array.BYTES_PER_ELEMENT,
+        );
         cursor.sample.copyTo(plane, { planeIndex: channel, format: "f32-planar" });
         cursor.planes.push(plane);
       }
@@ -3000,17 +3843,32 @@ async function createExportAudioCursors(message: Extract<EngineRequest, { type: 
     const runtime = mediaRuntimes.get(clip.assetId);
     const sink = runtime?.audioSink;
     const registration = exportMediaFiles.get(clip.assetId);
-    if (!sink && (!registration || registration.hasAudio === false || registration.kind === "image" || registration.kind === "model")) continue;
+    if (
+      !sink &&
+      (!registration ||
+        registration.hasAudio === false ||
+        registration.kind === "image" ||
+        registration.kind === "model")
+    )
+      continue;
     const timelineStart = Math.max(exportStart, clip.start);
     const timelineEnd = Math.min(exportEnd, clip.start + clip.duration);
     if (timelineEnd <= timelineStart || clip.volume <= -60) continue;
-    const maximumKeyedSpeed = Math.max(clip.speed, ...clip.keyframes.filter((keyframe) => keyframe.property === "speed").map((keyframe) => keyframe.value));
+    const maximumKeyedSpeed = Math.max(
+      clip.speed,
+      ...clip.keyframes.filter((keyframe) => keyframe.property === "speed").map((keyframe) => keyframe.value),
+    );
     const speed = Math.max(0.25, Math.min(10, maximumKeyedSpeed / 100));
     const sourceStart = Math.max(0, clip.offset);
-    const sourceEnd = Math.min(runtime?.duration ?? Infinity, Math.max(sourceStart, clip.offset + (timelineEnd - clip.start) * speed));
+    const sourceEnd = Math.min(
+      runtime?.duration ?? Infinity,
+      Math.max(sourceStart, clip.offset + (timelineEnd - clip.start) * speed),
+    );
     cursors.push({
       clip,
-      iterator: registration ? exportAudioSamples(clip.assetId, sourceStart, sourceEnd) : sink!.samples(sourceStart, sourceEnd),
+      iterator: registration
+        ? exportAudioSamples(clip.assetId, sourceStart, sourceEnd)
+        : sink!.samples(sourceStart, sourceEnd),
       sample: null,
       planes: [],
       outputStart: timelineStart - exportStart,
@@ -3026,14 +3884,24 @@ async function createExportAudioCursors(message: Extract<EngineRequest, { type: 
 function exportHasAudio(message: Extract<EngineRequest, { type: "export" }>, duration: number) {
   const exportStart = message.settings.startTime;
   const exportEnd = exportStart + duration;
-  return message.clips.some((clip) => clip.assetId
-    && clip.volume > -60
-    && clip.start < exportEnd
-    && clip.start + clip.duration > exportStart
-    && Boolean(mediaRuntimes.get(clip.assetId)?.audioSink || (exportMediaFiles.get(clip.assetId)?.hasAudio ?? exportMediaFiles.get(clip.assetId)?.kind === "audio")));
+  return message.clips.some(
+    (clip) =>
+      clip.assetId &&
+      clip.volume > -60 &&
+      clip.start < exportEnd &&
+      clip.start + clip.duration > exportStart &&
+      Boolean(
+        mediaRuntimes.get(clip.assetId)?.audioSink ||
+        (exportMediaFiles.get(clip.assetId)?.hasAudio ?? exportMediaFiles.get(clip.assetId)?.kind === "audio"),
+      ),
+  );
 }
 
-async function encodeExportAudio(source: AudioSampleSource, message: Extract<EngineRequest, { type: "export" }>, duration: number) {
+async function encodeExportAudio(
+  source: AudioSampleSource,
+  message: Extract<EngineRequest, { type: "export" }>,
+  duration: number,
+) {
   const sampleRate = 48_000;
   const blockSize = 1024;
   const channelCount = message.audioChannels === "mono" ? 1 : 2;
@@ -3043,8 +3911,13 @@ async function encodeExportAudio(source: AudioSampleSource, message: Extract<Eng
       if (canceledExports.has(message.requestId)) throw new DOMException("Export canceled", "AbortError");
       for (const cursor of cursors) {
         if (cursor.iterator && blockStartFrame / sampleRate >= cursor.outputEnd && !cursor.released) {
-          cursor.sample?.close(); cursor.sample = null; cursor.planes = []; cursor.dsp = undefined;
-          await cursor.iterator.return(); cursor.done = true; cursor.released = true;
+          cursor.sample?.close();
+          cursor.sample = null;
+          cursor.planes = [];
+          cursor.dsp = undefined;
+          await cursor.iterator.return();
+          cursor.done = true;
+          cursor.released = true;
         }
       }
       while (blockStartFrame / sampleRate > exportVideoTime + 0.5) {
@@ -3063,8 +3936,17 @@ async function encodeExportAudio(source: AudioSampleSource, message: Extract<Eng
           const sourceTime = cursor.clip.offset + (timelineTime - cursor.clip.start) * speed;
           await advanceExportAudioCursor(cursor, sourceTime);
           const sample = cursor.sample;
-          if (!sample || sourceTime < sample.timestamp || sourceTime >= sample.timestamp + sample.duration || !cursor.planes.length) continue;
-          const sampleFrame = Math.min(sample.numberOfFrames - 1, Math.max(0, Math.floor((sourceTime - sample.timestamp) * sample.sampleRate)));
+          if (
+            !sample ||
+            sourceTime < sample.timestamp ||
+            sourceTime >= sample.timestamp + sample.duration ||
+            !cursor.planes.length
+          )
+            continue;
+          const sampleFrame = Math.min(
+            sample.numberOfFrames - 1,
+            Math.max(0, Math.floor((sourceTime - sample.timestamp) * sample.sampleRate)),
+          );
           const monoOrLeft = cursor.planes[0]?.[sampleFrame] ?? 0;
           const right = cursor.planes[Math.min(1, cursor.planes.length - 1)]?.[sampleFrame] ?? monoOrLeft;
           processExportAudio(cursor, monoOrLeft, right, timelineTime, sampleRate);
@@ -3077,8 +3959,8 @@ async function encodeExportAudio(source: AudioSampleSource, message: Extract<Eng
             mixed[frame] += (processedLeft + processedRight) * 0.5 * volume;
           } else {
             const pan = Math.max(-1, Math.min(1, animatedClip.pan / 100));
-            const leftGain = Math.cos((pan + 1) * Math.PI / 4) * Math.SQRT2 * volume;
-            const rightGain = Math.sin((pan + 1) * Math.PI / 4) * Math.SQRT2 * volume;
+            const leftGain = Math.cos(((pan + 1) * Math.PI) / 4) * Math.SQRT2 * volume;
+            const rightGain = Math.sin(((pan + 1) * Math.PI) / 4) * Math.SQRT2 * volume;
             mixed[frame * 2] += processedLeft * leftGain;
             mixed[frame * 2 + 1] += processedRight * rightGain;
           }
@@ -3088,8 +3970,18 @@ async function encodeExportAudio(source: AudioSampleSource, message: Extract<Eng
           mixed[index] = Math.max(-1, Math.min(1, mixed[index]));
         }
       }
-      const sample = new AudioSample({ data: mixed, format: "f32", numberOfChannels: channelCount, sampleRate, timestamp: blockStartFrame / sampleRate });
-      try { await source.add(sample); } finally { sample.close(); }
+      const sample = new AudioSample({
+        data: mixed,
+        format: "f32",
+        numberOfChannels: channelCount,
+        sampleRate,
+        timestamp: blockStartFrame / sampleRate,
+      });
+      try {
+        await source.add(sample);
+      } finally {
+        sample.close();
+      }
     }
   } finally {
     for (const cursor of cursors) {
@@ -3110,17 +4002,36 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
   // Old project documents may not have audio metadata. Probe tracks sequentially,
   // without retaining decoders or hydrating every future visual asset.
   for (const clip of message.clips) {
-    if (!clip.assetId || clip.volume <= -60 || clip.start >= message.settings.startTime + duration || clip.start + clip.duration <= message.settings.startTime) continue;
+    if (
+      !clip.assetId ||
+      clip.volume <= -60 ||
+      clip.start >= message.settings.startTime + duration ||
+      clip.start + clip.duration <= message.settings.startTime
+    )
+      continue;
     const registration = exportMediaFiles.get(clip.assetId);
-    if (!registration || registration.hasAudio !== undefined || registration.kind === "image" || registration.kind === "model") continue;
+    if (
+      !registration ||
+      registration.hasAudio !== undefined ||
+      registration.kind === "image" ||
+      registration.kind === "model"
+    )
+      continue;
     const { input, initInput } = createMediaInput({
       mediaSource: new BlobSource(registration.file, { maxCacheSize: MEDIA_READ_CACHE_BYTES }),
-      initMediaSource: registration.initFile ? new BlobSource(registration.initFile, { maxCacheSize: MEDIA_READ_CACHE_BYTES }) : undefined,
+      initMediaSource: registration.initFile
+        ? new BlobSource(registration.initFile, { maxCacheSize: MEDIA_READ_CACHE_BYTES })
+        : undefined,
     });
-    try { registration.hasAudio = Boolean(await input.getPrimaryAudioTrack()); }
-    finally { input.dispose(); initInput?.dispose(); }
+    try {
+      registration.hasAudio = Boolean(await input.getPrimaryAudioTrack());
+    } finally {
+      input.dispose();
+      initInput?.dispose();
+    }
   }
-  fullResolutionImages = true; setEffectResolutionLimit(Infinity);
+  fullResolutionImages = true;
+  setEffectResolutionLimit(Infinity);
   exportAssetSignature = "";
   await prepareExportAssets(message.clips, message.sceneSettings, message.settings.startTime);
   const exportCanvas = new OffscreenCanvas(exportWidth, exportHeight);
@@ -3131,7 +4042,8 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
     antialias: initialSettings.renderer.antialias,
     samples: initialSettings.renderer.samples,
     alpha: initialSettings.renderer.transparentBackground,
-    outputBufferType: initialSettings.renderer.outputBuffer === "float16" ? THREE.HalfFloatType : THREE.UnsignedByteType,
+    outputBufferType:
+      initialSettings.renderer.outputBuffer === "float16" ? THREE.HalfFloatType : THREE.UnsignedByteType,
   });
   exportRenderer.setPixelRatio(1);
   exportRenderer.setSize(exportWidth, exportHeight, false);
@@ -3147,13 +4059,14 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
 
   const target = createExportTarget(message.requestId, "media");
   const initTarget = message.settings.format === "cmaf" ? createExportTarget(message.requestId, "init") : undefined;
-  const format = message.settings.format === "mp4"
-    ? new Mp4OutputFormat({ fastStart: false })
-    : message.settings.format === "mov"
-      ? new MovOutputFormat({ fastStart: false })
-      : message.settings.format === "cmaf"
-        ? new CmafOutputFormat()
-        : new WebMOutputFormat();
+  const format =
+    message.settings.format === "mp4"
+      ? new Mp4OutputFormat({ fastStart: false })
+      : message.settings.format === "mov"
+        ? new MovOutputFormat({ fastStart: false })
+        : message.settings.format === "cmaf"
+          ? new CmafOutputFormat()
+          : new WebMOutputFormat();
   const output = new Output({ format, target, ...(initTarget ? { initTarget } : {}) });
   const source = new CanvasSource(exportCanvas, {
     codec: message.settings.videoCodec,
@@ -3163,11 +4076,14 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
     latencyMode: "quality",
   });
   output.addVideoTrack(source, { frameRate: fps, maximumPacketCount: totalFrames });
-  const audioSource = message.settings.audioCodec === "none" || !exportHasAudio(message, duration) ? null : new AudioSampleSource({
-    codec: message.settings.audioCodec,
-    quality: new Quality({ bitrate: Math.max(32_000, Math.min(512_000, message.settings.audioBitrate)) }),
-    transform: { numberOfChannels: message.audioChannels === "mono" ? 1 : 2, sampleRate: 48_000 },
-  });
+  const audioSource =
+    message.settings.audioCodec === "none" || !exportHasAudio(message, duration)
+      ? null
+      : new AudioSampleSource({
+          codec: message.settings.audioCodec,
+          quality: new Quality({ bitrate: Math.max(32_000, Math.min(512_000, message.settings.audioBitrate)) }),
+          transform: { numberOfChannels: message.audioChannels === "mono" ? 1 : 2, sampleRate: 48_000 },
+        });
   if (audioSource) output.addAudioTrack(audioSource);
 
   let audioPromise: Promise<void> | null = null;
@@ -3190,14 +4106,17 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
       const timelineTime = message.settings.startTime + time;
       const frameSettings = evaluateSceneSettingsAtTime(message.sceneSettings, timelineTime);
       graphics.applySettings(frameSettings);
-      const projectionChanged = exportCamera.userData.projection !== frameSettings.camera.projection
-        && ((exportCamera instanceof THREE.PerspectiveCamera) !== (frameSettings.camera.projection === "perspective"));
+      const projectionChanged =
+        exportCamera.userData.projection !== frameSettings.camera.projection &&
+        exportCamera instanceof THREE.PerspectiveCamera !== (frameSettings.camera.projection === "perspective");
       if (projectionChanged) exportCamera = graphics.createCameraForSize(exportWidth, exportHeight);
       applyExportFrameSettings(exportRenderer, exportCamera, frameSettings, exportWidth, exportHeight);
       const nextPipelineSignature = renderPipelineSettingsSignature(frameSettings);
       if (nextPipelineSignature !== pipelineSignature) {
         exportPipeline?.dispose();
-        exportPipeline = frameSettings.renderer.postProcessing ? createRenderPipeline(exportRenderer, graphics.scene, exportCamera, frameSettings) : null;
+        exportPipeline = frameSettings.renderer.postProcessing
+          ? createRenderPipeline(exportRenderer, graphics.scene, exportCamera, frameSettings)
+          : null;
         pipelineSignature = nextPipelineSignature;
       }
       exportPipeline?.updateSettings(frameSettings);
@@ -3208,10 +4127,17 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
       updateImageSurfaces(frameIndex);
       updateModelSurfaces(timelineTime, frameIndex);
       updateParticleSurfaces(timelineTime, frameIndex, exportRenderer);
-      const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(timelineTime, frameIndex, "export");
+      const { retiredFrames, readyClipIds, samplesToClose } = await updateVideoSurfaces(
+        timelineTime,
+        frameIndex,
+        "export",
+      );
       try {
         applyTimelineHierarchy(frameIndex.activeClips);
-        await pluginRuntime.runFrame({ time: timelineTime, fps, mode: "export" }, { renderer: exportRenderer, scene: graphics.scene, camera: exportCamera });
+        await pluginRuntime.runFrame(
+          { time: timelineTime, fps, mode: "export" },
+          { renderer: exportRenderer, scene: graphics.scene, camera: exportCamera },
+        );
         graphics.renderCamera(exportRenderer, exportCamera, () => {
           if (exportPipeline) exportPipeline.render();
           else exportRenderer.render(graphics!.scene, exportCamera);
@@ -3236,7 +4162,12 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
     if (audioPromise) await audioPromise;
     await output.finalize();
 
-    const mimeType = message.settings.format === "mov" ? "video/quicktime" : message.settings.format === "webm" ? "video/webm" : "video/mp4";
+    const mimeType =
+      message.settings.format === "mov"
+        ? "video/quicktime"
+        : message.settings.format === "webm"
+          ? "video/webm"
+          : "video/mp4";
     send({ type: "export-complete", requestId: message.requestId, buffer: new ArrayBuffer(0), mimeType });
   } catch (error) {
     // Cancel first to release any backpressure blocking the other track.
@@ -3250,8 +4181,10 @@ async function exportVideo(message: Extract<EngineRequest, { type: "export" }>) 
     throw error;
   } finally {
     canceledExports.delete(message.requestId);
-    exportWriteBridge?.abort(); exportWriteBridge = undefined;
-    fullResolutionImages = false; setEffectResolutionLimit(2048);
+    exportWriteBridge?.abort();
+    exportWriteBridge = undefined;
+    fullResolutionImages = false;
+    setEffectResolutionLimit(2048);
     closeVideoSampleCursors();
     exportPipeline?.dispose();
     await exportRenderer.dispose();
@@ -3268,7 +4201,9 @@ async function exportStill(message: Extract<EngineRequest, { type: "export-still
     flushAssetPublications();
     return await exportStillFrame(message);
   } finally {
-    exclusiveMediaOperation = false; fullResolutionImages = false; setEffectResolutionLimit(2048);
+    exclusiveMediaOperation = false;
+    fullResolutionImages = false;
+    setEffectResolutionLimit(2048);
   }
 }
 
@@ -3294,8 +4229,13 @@ async function exportStillFrame(message: Extract<EngineRequest, { type: "export-
   let pipeline: ReturnType<typeof createRenderPipeline> | null = null;
   try {
     await renderer.init();
-    fullResolutionImages = true; setEffectResolutionLimit(Infinity);
-    const ids = collectExportAssetIds(message.clips.filter((clip) => message.time >= clip.start && message.time < clip.start + clip.duration), stillSettings, standaloneObjects.values());
+    fullResolutionImages = true;
+    setEffectResolutionLimit(Infinity);
+    const ids = collectExportAssetIds(
+      message.clips.filter((clip) => message.time >= clip.start && message.time < clip.start + clip.duration),
+      stillSettings,
+      standaloneObjects.values(),
+    );
     for (const id of ids) if (imageRuntimes.has(id)) await hydrateImage(id);
     const clips = evaluateClipsAtTime(message.clips, message.time);
     const frameIndex = createRenderFrameIndex(clips, message.time);
@@ -3305,9 +4245,14 @@ async function exportStillFrame(message: Extract<EngineRequest, { type: "export-
     updateParticleSurfaces(message.time, frameIndex, renderer);
     const { retiredFrames, samplesToClose } = await updateVideoSurfaces(message.time, frameIndex);
     applyTimelineHierarchy(frameIndex.activeClips);
-    await pluginRuntime.runFrame({ time: message.time, fps: previewFps, mode: "still" }, { renderer, scene: graphics.scene, camera });
+    await pluginRuntime.runFrame(
+      { time: message.time, fps: previewFps, mode: "still" },
+      { renderer, scene: graphics.scene, camera },
+    );
     await renderer.compileAsync(graphics.scene, camera);
-    pipeline = stillSettings.renderer.postProcessing ? createRenderPipeline(renderer, graphics.scene, camera, stillSettings) : null;
+    pipeline = stillSettings.renderer.postProcessing
+      ? createRenderPipeline(renderer, graphics.scene, camera, stillSettings)
+      : null;
     graphics.renderCamera(renderer, camera, () => {
       if (pipeline) pipeline.render();
       else renderer.render(graphics!.scene, camera);
@@ -3321,7 +4266,8 @@ async function exportStillFrame(message: Extract<EngineRequest, { type: "export-
   } finally {
     pipeline?.dispose();
     await renderer.dispose();
-    fullResolutionImages = false; setEffectResolutionLimit(2048);
+    fullResolutionImages = false;
+    setEffectResolutionLimit(2048);
     for (const [id, runtime] of [...imageRuntimes]) if (runtime.fullResolution) await hydrateImage(id);
     graphics.applySettings(sceneSettings);
     await render(lastTimelineTime, false, "realtime", previewFps);
@@ -3382,10 +4328,10 @@ function applySceneSettingsPatch(patch: NonNullable<Extract<EngineRequest, { typ
     background: { ...sceneSettings.background, ...patch.background },
     camera: { ...sceneSettings.camera, ...patch.camera },
     cameras: patch.cameras ?? sceneSettings.cameras,
-    cameraCuts: patch.cameraCuts === null ? undefined : patch.cameraCuts ?? sceneSettings.cameraCuts,
+    cameraCuts: patch.cameraCuts === null ? undefined : (patch.cameraCuts ?? sceneSettings.cameraCuts),
     renderer: { ...sceneSettings.renderer, ...patch.renderer },
     lights: patch.lights ?? sceneSettings.lights,
-    keyframes: patch.keyframes === null ? undefined : patch.keyframes ?? sceneSettings.keyframes,
+    keyframes: patch.keyframes === null ? undefined : (patch.keyframes ?? sceneSettings.keyframes),
   };
   graphics?.applySettings(sceneSettings);
   invalidatePreviewCache();
@@ -3399,41 +4345,103 @@ async function resetProjectResources(generation: number) {
   pendingAssetPublications.clear();
   await pluginRuntime.clear();
   closeVideoSampleCursors();
-  try { mediaBuffer.clear(); } catch (error) { console.error("Media disposal failed", error); }
+  try {
+    mediaBuffer.clear();
+  } catch (error) {
+    console.error("Media disposal failed", error);
+  }
   bufferedAssets.clear();
   for (const id of [...particleSurfaces.keys()]) removeParticleSurface(id);
   sceneCore?.dispose();
-  standaloneObjects.clear(); renderTimeline.clear(); renderTimelineArray = []; renderTimelineArrayDirty = true; timelineRevision = 0;
-  sceneClipSignatures.clear(); sceneClipStructuralSignatures.clear(); timelineRoots.clear(); reportedVideoClips.clear();
-  activePickRoots.length = 0; previewPickRoots.length = 0; activeHierarchyIds.clear();
-  mediaRuntimes.clear(); thumbnailMediaRuntimes.clear(); waveformMediaRuntimes.clear(); imageRuntimes.clear(); modelRuntimes.clear();
-  for (const ids of [reusableRenderFrameIndex.videoIds, reusableRenderFrameIndex.imageIds, reusableRenderFrameIndex.modelIds, reusableRenderFrameIndex.particleIds, reusableRenderFrameIndex.sceneObjectIds]) ids.clear();
-  if (graphics) { graphics.scene.background = null; graphics.scene.environment = null; graphics.invalidateTextures(); }
-  timelineThumbnailCache.clear(); timelineThumbnailCacheBytes = 0; timelineThumbnailAssetRevisions.clear(); audioWaveformCache.clear();
-  canceledThumbnailRequests.clear(); releaseLocalFonts();
-  invalidatePreviewCache(); resetPreviewDecoder();
+  standaloneObjects.clear();
+  renderTimeline.clear();
+  renderTimelineArray = [];
+  renderTimelineArrayDirty = true;
+  timelineRevision = 0;
+  sceneClipSignatures.clear();
+  sceneClipStructuralSignatures.clear();
+  timelineRoots.clear();
+  reportedVideoClips.clear();
+  activePickRoots.length = 0;
+  previewPickRoots.length = 0;
+  activeHierarchyIds.clear();
+  mediaRuntimes.clear();
+  thumbnailMediaRuntimes.clear();
+  waveformMediaRuntimes.clear();
+  imageRuntimes.clear();
+  modelRuntimes.clear();
+  for (const ids of [
+    reusableRenderFrameIndex.videoIds,
+    reusableRenderFrameIndex.imageIds,
+    reusableRenderFrameIndex.modelIds,
+    reusableRenderFrameIndex.particleIds,
+    reusableRenderFrameIndex.sceneObjectIds,
+  ])
+    ids.clear();
+  if (graphics) {
+    graphics.scene.background = null;
+    graphics.scene.environment = null;
+    graphics.invalidateTextures();
+  }
+  timelineThumbnailCache.clear();
+  timelineThumbnailCacheBytes = 0;
+  timelineThumbnailAssetRevisions.clear();
+  audioWaveformCache.clear();
+  canceledThumbnailRequests.clear();
+  releaseLocalFonts();
+  invalidatePreviewCache();
+  resetPreviewDecoder();
   await frameRetirement.drain();
   if (graphics) await submittedGpuWork(graphics.renderer);
-  encoder?.close(); encoder = null;
+  encoder?.close();
+  encoder = null;
   if (cachedPreviewSurface) {
-    cachedPreviewSurface.frame?.close(); cachedPreviewSurface.texture.dispose();
-    cachedPreviewSurface.mesh.geometry.dispose(); cachedPreviewSurface.mesh.material.dispose(); cachedPreviewSurface.mesh.removeFromParent();
+    cachedPreviewSurface.frame?.close();
+    cachedPreviewSurface.texture.dispose();
+    cachedPreviewSurface.mesh.geometry.dispose();
+    cachedPreviewSurface.mesh.material.dispose();
+    cachedPreviewSurface.mesh.removeFromParent();
     cachedPreviewSurface = null;
   }
-  closeVideoFrames(deferredPreviewFrames); deferredPreviewFrames = [];
-  textCaretState = undefined; textCaret.sync(); transformHandleClipId = undefined; previewFocusClipId = undefined;
-  memoryPreviewScale = 1; graphics?.setMemoryPressure(1);
-  previewPerformance.clear(); latestGpuMs = undefined; frameTimingLastSubmitMs = 0;
-  playbackActive = false; lastTimelineTime = 0; lastMediaBufferStatus = ""; lastCacheStatus = "";
-  reusableRenderFrameIndex.clips = []; reusableRenderFrameIndex.residentClips.length = 0; reusableRenderFrameIndex.activeClips.length = 0;
+  closeVideoFrames(deferredPreviewFrames);
+  deferredPreviewFrames = [];
+  textCaretState = undefined;
+  textCaret.sync();
+  transformHandleClipId = undefined;
+  previewFocusClipId = undefined;
+  memoryPreviewScale = 1;
+  graphics?.setMemoryPressure(1);
+  previewPerformance.clear();
+  latestGpuMs = undefined;
+  frameTimingLastSubmitMs = 0;
+  playbackActive = false;
+  lastTimelineTime = 0;
+  lastMediaBufferStatus = "";
+  lastCacheStatus = "";
+  reusableRenderFrameIndex.clips = [];
+  reusableRenderFrameIndex.residentClips.length = 0;
+  reusableRenderFrameIndex.activeClips.length = 0;
   projectGeneration = generation;
   if (ramPreviewEnabled) setupEncoder();
-  cacheStatus(true); sendMediaBufferState();
-  if (graphics) send({ type: "ready", backend: graphics.backend, mediaBunnyReady: true, cameraProjection: sceneSettings.camera.projection });
+  cacheStatus(true);
+  sendMediaBufferState();
+  if (graphics)
+    send({
+      type: "ready",
+      backend: graphics.backend,
+      mediaBunnyReady: true,
+      cameraProjection: sceneSettings.camera.projection,
+    });
 }
 
 async function handleMessage(message: EngineRequest) {
-  if (message.type !== "init" && message.type !== "project-reset" && message.generation !== undefined && message.generation !== requestedGeneration) return;
+  if (
+    message.type !== "init" &&
+    message.type !== "project-reset" &&
+    message.generation !== undefined &&
+    message.generation !== requestedGeneration
+  )
+    return;
   let renderCompletion: Omit<Extract<EngineResponse, { type: "render-complete" }>, "type" | "sequence"> | undefined;
   try {
     if (message.type === "export-cancel") canceledExports.add(message.requestId);
@@ -3444,7 +4452,12 @@ async function handleMessage(message: EngineRequest) {
     if (message.type === "attach-canvas") {
       await replaceCanvas(message.canvas, message.width, message.height, message.dpr);
       if (!graphics) throw new Error("Three.js scene is not initialized");
-      send({ type: "ready", backend: graphics.backend, mediaBunnyReady: true, cameraProjection: sceneSettings.camera.projection });
+      send({
+        type: "ready",
+        backend: graphics.backend,
+        mediaBunnyReady: true,
+        cameraProjection: sceneSettings.camera.projection,
+      });
       cacheStatus(true);
       await render(lastTimelineTime, true, playbackActive ? "playback" : "realtime", previewFps);
     }
@@ -3465,8 +4478,18 @@ async function handleMessage(message: EngineRequest) {
       previewFocusClipId = message.focusClipId;
       previewView = message.previewView;
       const startedAt = performance.now();
-      const queueMs = message.requestedAt === undefined ? 0 : Math.max(0, performance.timeOrigin + startedAt - message.requestedAt);
-      frameTiming = { frame: Math.floor(message.time * message.fps + 1e-6), queueMs, sceneMs: 0, decodeMs: 0, pluginMs: 0, submitMs: 0, totalMs: 0, cacheHit: false };
+      const queueMs =
+        message.requestedAt === undefined ? 0 : Math.max(0, performance.timeOrigin + startedAt - message.requestedAt);
+      frameTiming = {
+        frame: Math.floor(message.time * message.fps + 1e-6),
+        queueMs,
+        sceneMs: 0,
+        decodeMs: 0,
+        pluginMs: 0,
+        submitMs: 0,
+        totalMs: 0,
+        cacheHit: false,
+      };
       try {
         renderCompletion = await render(message.time, message.cache, message.mode, message.fps);
         frameTiming.totalMs = queueMs + performance.now() - startedAt;
@@ -3475,18 +4498,49 @@ async function handleMessage(message: EngineRequest) {
         const now = performance.now();
         if (graphics && now - lastRendererStatsAt >= 500) {
           lastRendererStatsAt = now;
-          renderCompletion = { ...renderCompletion, rendererStats: { ...graphics.rendererInfo, frameMs: frameTiming.submitMs, preview: { ...previewPerformance.snapshot(), skippedFrames: message.skippedFrames ?? 0, lastFrame: frameTiming.frame, scale: adaptivePreviewQuality.scale, ...(latestGpuMs === undefined ? {} : { gpuMs: latestGpuMs }) } } };
+          renderCompletion = {
+            ...renderCompletion,
+            rendererStats: {
+              ...graphics.rendererInfo,
+              frameMs: frameTiming.submitMs,
+              preview: {
+                ...previewPerformance.snapshot(),
+                skippedFrames: message.skippedFrames ?? 0,
+                lastFrame: frameTiming.frame,
+                scale: adaptivePreviewQuality.scale,
+                ...(latestGpuMs === undefined ? {} : { gpuMs: latestGpuMs }),
+              },
+            },
+          };
           sendMediaBufferState(mediaBuffer.reconcile());
         }
         // Optional backend timestamp queries resolve asynchronously; never fence
         // CPU frame timing on a GPU readback.
-        if (graphics && now - lastGpuTimingAt >= 500 && !gpuTimingPending && (graphics.renderer.backend as unknown as { trackTimestamp?: boolean }).trackTimestamp) {
-          gpuTimingPending = true; lastGpuTimingAt = now;
+        if (
+          graphics &&
+          now - lastGpuTimingAt >= 500 &&
+          !gpuTimingPending &&
+          (graphics.renderer.backend as unknown as { trackTimestamp?: boolean }).trackTimestamp
+        ) {
+          gpuTimingPending = true;
+          lastGpuTimingAt = now;
           const renderer = graphics.renderer;
           const generation = projectGeneration;
-          void renderer.resolveTimestampsAsync("render").then((ms) => { if (graphics?.renderer === renderer && generation === projectGeneration) latestGpuMs = ms; }).catch(() => { latestGpuMs = undefined; }).finally(() => { gpuTimingPending = false; });
+          void renderer
+            .resolveTimestampsAsync("render")
+            .then((ms) => {
+              if (graphics?.renderer === renderer && generation === projectGeneration) latestGpuMs = ms;
+            })
+            .catch(() => {
+              latestGpuMs = undefined;
+            })
+            .finally(() => {
+              gpuTimingPending = false;
+            });
         }
-      } finally { frameTiming = undefined; }
+      } finally {
+        frameTiming = undefined;
+      }
     }
     if (message.type === "timeline-sync") {
       applyTimelineSnapshot(message.snapshot);
@@ -3516,7 +4570,11 @@ async function handleMessage(message: EngineRequest) {
       requestedPreviewMaxBytes = Math.max(0, message.maxBytes);
       rebalanceMemory();
       if (!ramPreviewEnabled) {
-        try { encoder?.close(); } catch { /* Encoder may already be closed. */ }
+        try {
+          encoder?.close();
+        } catch {
+          /* Encoder may already be closed. */
+        }
         encoder = null;
         resetPreviewDecoder();
         invalidatePreviewCache();
@@ -3561,8 +4619,15 @@ async function handleMessage(message: EngineRequest) {
     }
     if (message.type === "camera-handles" && graphics) {
       cameraHandlesVisible = message.visible;
-      cameraHandles?.sync(graphics.camera, graphics.previewCamera, height, previewView === "inspector", cameraHandlesVisible);
-      if (!playbackActive && previewView === "inspector" && !messageQueue.some((queued) => queued.type === "render")) graphics.render("inspector");
+      cameraHandles?.sync(
+        graphics.camera,
+        graphics.previewCamera,
+        height,
+        previewView === "inspector",
+        cameraHandlesVisible,
+      );
+      if (!playbackActive && previewView === "inspector" && !messageQueue.some((queued) => queued.type === "render"))
+        graphics.render("inspector");
     }
     if (message.type === "camera-handle-drag" && graphics) {
       let transform;
@@ -3580,7 +4645,8 @@ async function handleMessage(message: EngineRequest) {
       syncTextCaret();
       if (!playbackActive && !messageQueue.some((queued) => queued.type === "render")) graphics?.render(previewView);
     }
-    if (message.type === "pick") send({ type: "pick-result", requestId: message.requestId, ...pickSceneObject(message.ndcX, message.ndcY) });
+    if (message.type === "pick")
+      send({ type: "pick-result", requestId: message.requestId, ...pickSceneObject(message.ndcX, message.ndcY) });
     if (message.type === "plugin-load") {
       const plugin = await pluginRuntime.load(message.plugin);
       send({ type: "plugin-state", requestId: message.requestId, plugin });
@@ -3591,17 +4657,31 @@ async function handleMessage(message: EngineRequest) {
       invalidatePreviewCache();
       if (cachedPreviewSurface) {
         if (cachedPreviewSurface.frame) deferPreviewFrameRelease([cachedPreviewSurface.frame]);
-        cachedPreviewSurface.texture.dispose(); cachedPreviewSurface.mesh.geometry.dispose(); cachedPreviewSurface.mesh.material.dispose(); cachedPreviewSurface.mesh.removeFromParent(); cachedPreviewSurface = null;
+        cachedPreviewSurface.texture.dispose();
+        cachedPreviewSurface.mesh.geometry.dispose();
+        cachedPreviewSurface.mesh.material.dispose();
+        cachedPreviewSurface.mesh.removeFromParent();
+        cachedPreviewSurface = null;
       }
       cacheStatus(true);
     }
   } catch (error) {
-    const canceledThumbnail = message.type === "media-thumbnail" && canceledThumbnailRequests.has(message.requestId) && error instanceof DOMException && error.name === "AbortError";
-    if (!canceledThumbnail) send({ type: "error", requestId: "requestId" in message ? message.requestId : undefined, message: error instanceof Error ? error.message : String(error || "Worker処理に失敗しました") });
+    const canceledThumbnail =
+      message.type === "media-thumbnail" &&
+      canceledThumbnailRequests.has(message.requestId) &&
+      error instanceof DOMException &&
+      error.name === "AbortError";
+    if (!canceledThumbnail)
+      send({
+        type: "error",
+        requestId: "requestId" in message ? message.requestId : undefined,
+        message: error instanceof Error ? error.message : String(error || "Worker処理に失敗しました"),
+      });
     if (message.type === "media-buffer-load" || message.type === "media-buffer-plan") sendMediaBufferState();
   } finally {
     if (message.type === "media-thumbnail") canceledThumbnailRequests.delete(message.requestId);
-    if (message.type === "render" && message.sequence !== 0) send({ type: "render-complete", sequence: message.sequence, ...renderCompletion });
+    if (message.type === "render" && message.sequence !== 0)
+      send({ type: "render-complete", sequence: message.sequence, ...renderCompletion });
   }
 }
 
@@ -3612,14 +4692,28 @@ function scheduleStoppedPreview() {
   worker.setTimeout(() => {
     stoppedPreviewScheduled = false;
     if (playbackActive || messageQueue.some((message) => message.type === "render")) return;
-    enqueueMessage({ type: "render", sequence: 0, time: lastTimelineTime, cache: false, mode: "realtime", fps: previewFps, previewView, focusClipId: previewFocusClipId, generation: projectGeneration });
+    enqueueMessage({
+      type: "render",
+      sequence: 0,
+      time: lastTimelineTime,
+      cache: false,
+      mode: "realtime",
+      fps: previewFps,
+      previewView,
+      focusClipId: previewFocusClipId,
+      generation: projectGeneration,
+    });
   }, 0);
 }
 const messageQueue: EngineRequest[] = [];
 let drainingMessages = false;
 let activeQueuedMessage: EngineRequest | undefined;
-const timelineThumbnailLane = new AsyncMessageLane<Extract<EngineRequest, { type: "media-thumbnail" }>>((message) => runBackground(message));
-const audioWaveformLane = new AsyncMessageLane<Extract<EngineRequest, { type: "media-thumbnail" }>>((message) => runBackground(message));
+const timelineThumbnailLane = new AsyncMessageLane<Extract<EngineRequest, { type: "media-thumbnail" }>>((message) =>
+  runBackground(message),
+);
+const audioWaveformLane = new AsyncMessageLane<Extract<EngineRequest, { type: "media-thumbnail" }>>((message) =>
+  runBackground(message),
+);
 
 async function drainMessages() {
   drainingMessages = true;
@@ -3629,7 +4723,10 @@ async function drainMessages() {
     activeQueuedMessage = undefined;
   }
   drainingMessages = false;
-  if (messageQueue.length) worker.setTimeout(() => { if (!drainingMessages) void drainMessages(); }, 0);
+  if (messageQueue.length)
+    worker.setTimeout(() => {
+      if (!drainingMessages) void drainMessages();
+    }, 0);
 }
 
 function runBackground(message: EngineRequest) {
@@ -3642,15 +4739,20 @@ function runBackground(message: EngineRequest) {
 function enqueueMessage(message: EngineRequest) {
   if (message.type === "project-reset") {
     requestedGeneration = message.generation ?? requestedGeneration + 1;
-    const cancel = (queued: Extract<EngineRequest, { type: "media-thumbnail" }>) => canceledThumbnailRequests.add(queued.requestId);
-    timelineThumbnailLane.cancelAll(cancel); audioWaveformLane.cancelAll(cancel);
+    const cancel = (queued: Extract<EngineRequest, { type: "media-thumbnail" }>) =>
+      canceledThumbnailRequests.add(queued.requestId);
+    timelineThumbnailLane.cancelAll(cancel);
+    audioWaveformLane.cancelAll(cancel);
     if (activeQueuedMessage?.type === "media-thumbnail") cancel(activeQueuedMessage);
     const initialization = messageQueue.filter((queued) => queued.type === "init" || queued.type === "attach-canvas");
     messageQueue.splice(0, messageQueue.length, ...initialization, message);
     if (!drainingMessages) void drainMessages();
     return;
   }
-  if (message.type === "export-write-ack") { exportWriteBridge?.ack(message.sequence, message.error); return; }
+  if (message.type === "export-write-ack") {
+    exportWriteBridge?.ack(message.sequence, message.error);
+    return;
+  }
   if (message.type === "export-cancel") {
     canceledExports.add(message.requestId);
     exportWriteBridge?.abort();
@@ -3661,9 +4763,12 @@ function enqueueMessage(message: EngineRequest) {
     if (index >= 0) messageQueue.splice(index, 1);
     const removedTimeline = timelineThumbnailLane.remove((queued) => queued.requestId === message.requestId);
     const removedAudio = audioWaveformLane.remove((queued) => queued.requestId === message.requestId);
-    const active = timelineThumbnailLane.hasActive((queued) => queued.requestId === message.requestId)
-      || audioWaveformLane.hasActive((queued) => queued.requestId === message.requestId)
-      || (activeQueuedMessage && "requestId" in activeQueuedMessage && activeQueuedMessage.requestId === message.requestId);
+    const active =
+      timelineThumbnailLane.hasActive((queued) => queued.requestId === message.requestId) ||
+      audioWaveformLane.hasActive((queued) => queued.requestId === message.requestId) ||
+      (activeQueuedMessage &&
+        "requestId" in activeQueuedMessage &&
+        activeQueuedMessage.requestId === message.requestId);
     if (active) canceledThumbnailRequests.add(message.requestId);
     else if (removedTimeline || removedAudio || index >= 0) canceledThumbnailRequests.delete(message.requestId);
     return;
@@ -3681,7 +4786,11 @@ function enqueueMessage(message: EngineRequest) {
     timelineThumbnailLane.enqueue(message);
     return;
   }
-  if (message.type === "media-thumbnail" && mediaRuntimes.get(message.assetId)?.audioSink && !mediaRuntimes.get(message.assetId)?.videoSink) {
+  if (
+    message.type === "media-thumbnail" &&
+    mediaRuntimes.get(message.assetId)?.audioSink &&
+    !mediaRuntimes.get(message.assetId)?.videoSink
+  ) {
     audioWaveformLane.enqueue(message);
     return;
   }
@@ -3693,22 +4802,38 @@ function enqueueMessage(message: EngineRequest) {
   }
   if (message.type === "render") {
     for (let index = messageQueue.length - 1; index >= 0; index--) {
-      if (messageQueue[index].type === "render" && (messageQueue[index] as Extract<EngineRequest, { type: "render" }>).sequence === 0) messageQueue.splice(index, 1);
+      if (
+        messageQueue[index].type === "render" &&
+        (messageQueue[index] as Extract<EngineRequest, { type: "render" }>).sequence === 0
+      )
+        messageQueue.splice(index, 1);
     }
     if (message.mode === "playback") {
-      const index = messageQueue.findIndex((queued) => queued.type !== "timeline-sync"
-        && queued.type !== "timeline-patch");
+      const index = messageQueue.findIndex(
+        (queued) => queued.type !== "timeline-sync" && queued.type !== "timeline-patch",
+      );
       messageQueue.splice(index < 0 ? messageQueue.length : index, 0, message);
     } else {
-      const firstBackgroundTask = messageQueue.findIndex((queued) => queued.type === "media-thumbnail"
-        || queued.type === "inspect-media" || queued.type === "inspect-image" || queued.type === "inspect-model");
+      const firstBackgroundTask = messageQueue.findIndex(
+        (queued) =>
+          queued.type === "media-thumbnail" ||
+          queued.type === "inspect-media" ||
+          queued.type === "inspect-image" ||
+          queued.type === "inspect-model",
+      );
       messageQueue.splice(firstBackgroundTask < 0 ? messageQueue.length : firstBackgroundTask, 0, message);
     }
   } else if (message.type === "media-buffer-plan") {
     for (let index = messageQueue.length - 1; index >= 0; index--) {
       if (messageQueue[index].type === "media-buffer-plan") messageQueue.splice(index, 1);
     }
-    const firstBackgroundTask = messageQueue.findIndex((queued) => queued.type === "media-thumbnail" || queued.type === "inspect-media" || queued.type === "inspect-image" || queued.type === "inspect-model");
+    const firstBackgroundTask = messageQueue.findIndex(
+      (queued) =>
+        queued.type === "media-thumbnail" ||
+        queued.type === "inspect-media" ||
+        queued.type === "inspect-image" ||
+        queued.type === "inspect-model",
+    );
     messageQueue.splice(firstBackgroundTask < 0 ? messageQueue.length : firstBackgroundTask, 0, message);
   } else if (message.type === "media-buffer-load") {
     const firstBackgroundTask = messageQueue.findIndex((queued) => queued.type === "media-thumbnail");
@@ -3720,8 +4845,21 @@ function enqueueMessage(message: EngineRequest) {
       if (messageQueue[index].type === message.type) messageQueue.splice(index, 1);
     }
     messageQueue.push(message);
-  } else if (message.type === "text-caret" || message.type === "pick" || message.type === "transform-handles" || message.type === "camera-handles" || message.type === "camera-handle-drag" || message.type === "inspector-camera") {
-    const firstBackgroundTask = messageQueue.findIndex((queued) => queued.type === "media-thumbnail" || queued.type === "inspect-media" || queued.type === "inspect-image" || queued.type === "inspect-model");
+  } else if (
+    message.type === "text-caret" ||
+    message.type === "pick" ||
+    message.type === "transform-handles" ||
+    message.type === "camera-handles" ||
+    message.type === "camera-handle-drag" ||
+    message.type === "inspector-camera"
+  ) {
+    const firstBackgroundTask = messageQueue.findIndex(
+      (queued) =>
+        queued.type === "media-thumbnail" ||
+        queued.type === "inspect-media" ||
+        queued.type === "inspect-image" ||
+        queued.type === "inspect-model",
+    );
     messageQueue.splice(firstBackgroundTask < 0 ? messageQueue.length : firstBackgroundTask, 0, message);
   } else {
     messageQueue.push(message);

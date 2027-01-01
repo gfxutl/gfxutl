@@ -12,7 +12,5 @@ export function orderedVisualClips(clips: readonly TimelineClip[]) {
 
 /** Filters are composed from the back of the 3D scene to the front. */
 export function orderedTimelineFilters(clips: readonly TimelineClip[]) {
-  return clips
-    .filter((clip) => clip.kind === "filter")
-    .sort((a, b) => (a.positionZ ?? 0) - (b.positionZ ?? 0));
+  return clips.filter((clip) => clip.kind === "filter").sort((a, b) => (a.positionZ ?? 0) - (b.positionZ ?? 0));
 }

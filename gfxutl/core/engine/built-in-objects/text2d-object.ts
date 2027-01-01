@@ -29,11 +29,20 @@ function contextFor(canvas: CanvasSurface) {
 function canvasFont(fontPixels: number, spec: GeometrySpec) {
   const family = (spec.fontId ? `GfxUtl Canvas ${spec.fontId}` : spec.fontFamily || "sans-serif").replace(/["\\]/g, "");
   const baseWeight = fontVariationWeight(spec.fontVariations);
-  const weight = spec.bold ? Math.max(700, baseWeight ?? 400) : baseWeight ?? "normal";
+  const weight = spec.bold ? Math.max(700, baseWeight ?? 400) : (baseWeight ?? "normal");
   return `${spec.italic ? "italic" : "normal"} ${weight} ${fontPixels}px "${family}", sans-serif`;
 }
 
-function drawLine(context: CanvasContext, line: string, left: number, y: number, letterSpacingPixels: number, outlinePixels: number, fontPixels: number, underline: boolean) {
+function drawLine(
+  context: CanvasContext,
+  line: string,
+  left: number,
+  y: number,
+  letterSpacingPixels: number,
+  outlinePixels: number,
+  fontPixels: number,
+  underline: boolean,
+) {
   context.save();
   context.textAlign = "left";
   if (Math.abs(letterSpacingPixels) < 0.001) {
@@ -49,7 +58,10 @@ function drawLine(context: CanvasContext, line: string, left: number, y: number,
     });
   }
   if (underline && line.length) {
-    const width = Math.max(0, context.measureText(line).width + Math.max(0, [...line].length - 1) * letterSpacingPixels);
+    const width = Math.max(
+      0,
+      context.measureText(line).width + Math.max(0, [...line].length - 1) * letterSpacingPixels,
+    );
     const top = y + fontPixels * 0.4;
     const thickness = Math.max(1, fontPixels / 16);
     if (outlinePixels > 0) context.strokeRect(left, top, width, thickness);
@@ -65,14 +77,22 @@ function drawLine(context: CanvasContext, line: string, left: number, y: number,
 function createCanvasTextGeometry(spec: GeometrySpec) {
   const text = spec.text ?? "Text";
   const size = Math.max(0.001, spec.size ?? 1.2);
-  const fontPixels = Math.max(16, Math.ceil(spec.rasterPixelsPerUnit === undefined ? FONT_PIXELS : size * spec.rasterPixelsPerUnit));
+  const fontPixels = Math.max(
+    16,
+    Math.ceil(spec.rasterPixelsPerUnit === undefined ? FONT_PIXELS : size * spec.rasterPixelsPerUnit),
+  );
   const idealLetterSpacingPixels = textLetterSpacingDistance(fontPixels, spec.letterSpacing);
   const idealOutlinePixels = text2DOutlinePixels(spec.outlineWidth);
   const idealPadding = Math.max(2, Math.ceil(idealOutlinePixels + fontPixels * (spec.italic ? 0.25 : 0.08)));
   const probe = createCanvas(1, 1);
   const probeContext = contextFor(probe);
   probeContext.font = canvasFont(fontPixels, spec);
-  const lines = textLineLayout(text, (line) => probeContext.measureText(line).width, idealLetterSpacingPixels, spec.textAlign);
+  const lines = textLineLayout(
+    text,
+    (line) => probeContext.measureText(line).width,
+    idealLetterSpacingPixels,
+    spec.textAlign,
+  );
   const contentWidth = Math.max(1, ...lines.map((line) => line.width));
   const idealLinePixels = fontPixels * LINE_HEIGHT;
   const idealWidth = contentWidth + idealPadding * 2;
@@ -100,7 +120,16 @@ function createCanvasTextGeometry(spec: GeometrySpec) {
   lines.forEach((line, index) => {
     const left = width / 2 + line.left * rasterScale;
     const y = padding + linePixels * (index + 0.5);
-    drawLine(context, line.text, left, y, letterSpacingPixels, outlinePixels, fontPixels * rasterScale, spec.underline ?? false);
+    drawLine(
+      context,
+      line.text,
+      left,
+      y,
+      letterSpacingPixels,
+      outlinePixels,
+      fontPixels * rasterScale,
+      spec.underline ?? false,
+    );
   });
 
   const texture = new THREE.CanvasTexture(canvas as HTMLCanvasElement);
@@ -110,10 +139,30 @@ function createCanvasTextGeometry(spec: GeometrySpec) {
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
 
-  const geometry = new THREE.PlaneGeometry(idealWidth / fontPixels * size, idealHeight / fontPixels * size, 32, 16);
+  const geometry = new THREE.PlaneGeometry((idealWidth / fontPixels) * size, (idealHeight / fontPixels) * size, 32, 16);
   Object.defineProperty(geometry, "type", { value: "GfxCanvasTextGeometry", configurable: true });
-  const caretPositions = textCaretLayout(text, size, LINE_HEIGHT, (value) => probeContext.measureText(value).width / fontPixels * size, textLetterSpacingDistance(size, spec.letterSpacing), spec.textAlign);
-  geometry.userData.gfxCanvasText = { text, width, height, lineCount: lines.length, rasterScale, fontPixels, letterSpacing: spec.letterSpacing ?? 0, rasterPixelsPerUnit: spec.rasterPixelsPerUnit, fontFamily: spec.fontFamily ?? "sans-serif", caretPositions, caretHeight: size * LINE_HEIGHT, caretColor: spec.color ?? 0x202020 };
+  const caretPositions = textCaretLayout(
+    text,
+    size,
+    LINE_HEIGHT,
+    (value) => (probeContext.measureText(value).width / fontPixels) * size,
+    textLetterSpacingDistance(size, spec.letterSpacing),
+    spec.textAlign,
+  );
+  geometry.userData.gfxCanvasText = {
+    text,
+    width,
+    height,
+    lineCount: lines.length,
+    rasterScale,
+    fontPixels,
+    letterSpacing: spec.letterSpacing ?? 0,
+    rasterPixelsPerUnit: spec.rasterPixelsPerUnit,
+    fontFamily: spec.fontFamily ?? "sans-serif",
+    caretPositions,
+    caretHeight: size * LINE_HEIGHT,
+    caretColor: spec.color ?? 0x202020,
+  };
   geometry.userData.gfxCanvasTextTexture = texture;
   geometry.addEventListener("dispose", () => texture.dispose());
   return geometry;
@@ -121,7 +170,9 @@ function createCanvasTextGeometry(spec: GeometrySpec) {
 
 export default class Text2DObject extends BuiltInObject {
   static readonly objectKind = "text2d" as const;
-  static createGeometry(spec: GeometrySpec) { return createCanvasTextGeometry(spec); }
+  static createGeometry(spec: GeometrySpec) {
+    return createCanvasTextGeometry(spec);
+  }
 
   constructor(geometry: THREE.BufferGeometry, material?: THREE.Material | THREE.Material[]) {
     super(geometry, material);

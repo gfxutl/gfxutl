@@ -15,20 +15,31 @@ interface ColorPickerFieldProps {
 }
 
 /** Keep Spectrum's full color state local; publish only the latest RGB value per frame. */
-export function ColorPickerField({ label, "aria-label": ariaLabel, className = "color-field", value, onChange, showValue = false }: ColorPickerFieldProps) {
+export function ColorPickerField({
+  label,
+  "aria-label": ariaLabel,
+  className = "color-field",
+  value,
+  onChange,
+  showValue = false,
+}: ColorPickerFieldProps) {
   const { locale } = useI18n();
   const labelId = useId();
   const [color, setColor] = useState(() => parseColor(value));
   const appliedValue = useRef(color.toString("hex").toLowerCase());
-  const updates = useMemo(() => createAnimationFrameBatch<{ value: string; apply: (value: string) => void }>(
-    (callback) => window.requestAnimationFrame(callback),
-    (handle) => window.cancelAnimationFrame(handle),
-    (next) => {
-      if (next.value === appliedValue.current) return;
-      appliedValue.current = next.value;
-      next.apply(next.value);
-    },
-  ), []);
+  const updates = useMemo(
+    () =>
+      createAnimationFrameBatch<{ value: string; apply: (value: string) => void }>(
+        (callback) => window.requestAnimationFrame(callback),
+        (handle) => window.cancelAnimationFrame(handle),
+        (next) => {
+          if (next.value === appliedValue.current) return;
+          appliedValue.current = next.value;
+          next.apply(next.value);
+        },
+      ),
+    [],
+  );
 
   useEffect(() => {
     const incoming = parseColor(value);
@@ -48,13 +59,27 @@ export function ColorPickerField({ label, "aria-label": ariaLabel, className = "
   };
   const flush = () => updates.flush();
 
-  return <div className={className} onPointerUpCapture={flush} onKeyUpCapture={flush} onBlurCapture={flush}>
-    <span id={labelId}>{label}</span>
-    <Provider theme={defaultTheme} colorScheme="dark" scale="medium" locale={locale} UNSAFE_className="color-picker-provider">
-      <ColorPicker aria-label={ariaLabel} aria-labelledby={ariaLabel ? undefined : labelId} size="S" value={color} onChange={changeColor}>
-        <ColorEditor hideAlphaChannel />
-      </ColorPicker>
-    </Provider>
-    {showValue && <code>{color.toString("hex").toLowerCase()}</code>}
-  </div>;
+  return (
+    <div className={className} onPointerUpCapture={flush} onKeyUpCapture={flush} onBlurCapture={flush}>
+      <span id={labelId}>{label}</span>
+      <Provider
+        theme={defaultTheme}
+        colorScheme="dark"
+        scale="medium"
+        locale={locale}
+        UNSAFE_className="color-picker-provider"
+      >
+        <ColorPicker
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabel ? undefined : labelId}
+          size="S"
+          value={color}
+          onChange={changeColor}
+        >
+          <ColorEditor hideAlphaChannel />
+        </ColorPicker>
+      </Provider>
+      {showValue && <code>{color.toString("hex").toLowerCase()}</code>}
+    </div>
+  );
 }

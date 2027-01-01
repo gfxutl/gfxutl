@@ -13,7 +13,11 @@ let fontDataGeneration = 0;
 const fontLoads = new Map<string, Promise<Blob>>();
 const fontData = new ByteLru<string, Blob>(32 * 1024 * 1024, 64);
 
-export function clearGoogleFontData() { fontDataGeneration++; fontData.clear(); fontLoads.clear(); }
+export function clearGoogleFontData() {
+  fontDataGeneration++;
+  fontData.clear();
+  fontLoads.clear();
+}
 
 export function loadGoogleFontCatalog() {
   if (catalogLoad) return catalogLoad;
@@ -39,33 +43,39 @@ export function loadGoogleFontData(catalogPath: string, family?: string) {
   const generation = fontDataGeneration;
   const pending = resolvePreferredFontPath(normalizedPath, family)
     .then(fetchGoogleFontBlob)
-    .then((blob) => { if (generation === fontDataGeneration) fontData.set(normalizedPath, blob, blob.size); return blob; })
+    .then((blob) => {
+      if (generation === fontDataGeneration) fontData.set(normalizedPath, blob, blob.size);
+      return blob;
+    })
     .catch((error) => {
       if (generation === fontDataGeneration) fontLoads.delete(normalizedPath);
       throw error;
-    }).finally(() => { if (generation === fontDataGeneration) fontLoads.delete(normalizedPath); });
+    })
+    .finally(() => {
+      if (generation === fontDataGeneration) fontLoads.delete(normalizedPath);
+    });
   fontLoads.set(normalizedPath, pending);
   return pending;
 }
 
 export function parseGoogleFontsCatalog(value: unknown): FontFaceInfo[] {
-  const families = value && typeof value === "object"
-    ? (value as GoogleFontsCatalogPayload).families
-    : undefined;
+  const families = value && typeof value === "object" ? (value as GoogleFontsCatalogPayload).families : undefined;
   if (!families || typeof families !== "object") throw new Error("Invalid Google Fonts catalog");
 
   return Object.entries(families)
     .flatMap(([family, metadata]) => {
       const path = normalizeGoogleFontsPath(metadata?.fp);
       if (!family.trim() || !path) return [];
-      return [{
-        postscriptName: `google-fonts:${family}`,
-        fullName: family,
-        family,
-        style: "Regular",
-        source: "google" as const,
-        googleFontsPath: path,
-      }];
+      return [
+        {
+          postscriptName: `google-fonts:${family}`,
+          fullName: family,
+          family,
+          style: "Regular",
+          source: "google" as const,
+          googleFontsPath: path,
+        },
+      ];
     })
     .sort((left, right) => left.family.localeCompare(right.family));
 }
@@ -78,11 +88,12 @@ export function parseGoogleFontsMetadata(metadata: string, fallbackPath: string)
       style: protobufString(match[1], "style") ?? "normal",
       weight: Number(protobufNumber(match[1], "weight") ?? 400),
     }))
-    .filter((face): face is { filename: string; style: string; weight: number } => (
-      typeof face.filename === "string"
-      && !face.filename.includes("/")
-      && face.filename.toLowerCase().endsWith(".ttf")
-    ));
+    .filter(
+      (face): face is { filename: string; style: string; weight: number } =>
+        typeof face.filename === "string" &&
+        !face.filename.includes("/") &&
+        face.filename.toLowerCase().endsWith(".ttf"),
+    );
   const preferred = faces.sort((left, right) => {
     const leftScore = (left.style === "normal" ? 0 : 10_000) + Math.abs(left.weight - 400);
     const rightScore = (right.style === "normal" ? 0 : 10_000) + Math.abs(right.weight - 400);
@@ -102,7 +113,11 @@ function normalizeGoogleFontsPath(value: unknown) {
   const path = value.replace(/^\.\//, "");
   const segments = path.split("/");
   if (segments.length < 3 || !["apache", "ofl", "ufl"].includes(segments[0].toLowerCase())) return undefined;
-  if (!/^[a-z0-9_-]+$/i.test(segments[1]) || segments.some((segment) => !segment || segment === "." || segment === ".." || /[?#]/.test(segment))) return undefined;
+  if (
+    !/^[a-z0-9_-]+$/i.test(segments[1]) ||
+    segments.some((segment) => !segment || segment === "." || segment === ".." || /[?#]/.test(segment))
+  )
+    return undefined;
   if (!/\.ttf$/i.test(segments.at(-1)!) && !(segments.length === 3 && segments[2] === "METADATA.pb")) return undefined;
   return path;
 }
@@ -114,7 +129,9 @@ async function resolvePreferredFontPath(fallbackPath: string, family?: string) {
     ? `${license}/${expectedFamily.toLowerCase().replace(/[^a-z0-9]/g, "")}/`
     : undefined;
   const catalogDirectory = `${license}/${catalogFamily}/`;
-  const directories = [...new Set([expectedDirectory, catalogDirectory].filter((directory): directory is string => Boolean(directory)))];
+  const directories = [
+    ...new Set([expectedDirectory, catalogDirectory].filter((directory): directory is string => Boolean(directory))),
+  ];
 
   for (const directory of directories) {
     try {
@@ -140,7 +157,7 @@ async function fetchGoogleFontBlob(path: string) {
 
 function protobufString(block: string, field: string) {
   const match = new RegExp(`(?:^|\\n)\\s*${field}\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`).exec(block);
-  return match?.[1].replace(/\\"/g, "\"").replace(/\\\\/g, "\\");
+  return match?.[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
 }
 
 function protobufNumber(block: string, field: string) {
@@ -148,5 +165,10 @@ function protobufNumber(block: string, field: string) {
 }
 
 function normalizeFamilyName(value: string | undefined) {
-  return value?.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "") ?? "";
+  return (
+    value
+      ?.normalize("NFKC")
+      .toLocaleLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "") ?? ""
+  );
 }

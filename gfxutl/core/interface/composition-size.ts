@@ -17,7 +17,10 @@ export function normalizeCompositionDimension(value: unknown, fallback: number) 
     : fallback;
 }
 
-export function normalizeBackgroundSize(background: BackgroundObject, fallback: { width?: unknown; height?: unknown } = DEFAULT_COMPOSITION_SIZE): BackgroundObject {
+export function normalizeBackgroundSize(
+  background: BackgroundObject,
+  fallback: { width?: unknown; height?: unknown } = DEFAULT_COMPOSITION_SIZE,
+): BackgroundObject {
   const fallbackWidth = normalizeCompositionDimension(fallback.width, DEFAULT_COMPOSITION_SIZE.width);
   const fallbackHeight = normalizeCompositionDimension(fallback.height, DEFAULT_COMPOSITION_SIZE.height);
   const camera = background.scene.camera as Partial<BackgroundObject["scene"]["camera"]>;

@@ -92,7 +92,12 @@ export function createGfxTextMaterialSettings(): GfxTextMaterialSettings {
 
 export function parseGfxTextDocument(source: string): GfxTextDocument {
   const value = JSON.parse(source) as Partial<GfxTextDocument> | null;
-  if (!value || value.application !== "GfxUtl" || value.type !== "3d-text" || value.version !== GFX_TEXT_DOCUMENT_VERSION) {
+  if (
+    !value ||
+    value.application !== "GfxUtl" ||
+    value.type !== "3d-text" ||
+    value.version !== GFX_TEXT_DOCUMENT_VERSION
+  ) {
     throw new Error("対応していない3D Textファイルです");
   }
   return {
@@ -103,7 +108,9 @@ export function parseGfxTextDocument(source: string): GfxTextDocument {
     text: typeof value.text === "string" ? value.text : "Text",
     fontId: typeof value.fontId === "string" && value.fontId ? value.fontId : undefined,
     fontFamily: text(value.fontFamily, "Helvetiker"),
-    fontVariations: Object.keys(normalizeFontVariations(value.fontVariations)).length ? normalizeFontVariations(value.fontVariations) : undefined,
+    fontVariations: Object.keys(normalizeFontVariations(value.fontVariations)).length
+      ? normalizeFontVariations(value.fontVariations)
+      : undefined,
     fontSize: number(value.fontSize, 0.01, 100, 1.2),
     textDepth: number(value.textDepth, 0, 100, 0.12),
     textColor: color(value.textColor, "#202020"),
@@ -138,7 +145,10 @@ function parseMaterial(value: unknown): GfxTextMaterialSettings {
   const defaults = createGfxTextMaterialSettings();
   const material = isRecord(value) ? value : {};
   return {
-    type: material.type === "physical" || material.type === "phong" || material.type === "basic" ? material.type : "standard",
+    type:
+      material.type === "physical" || material.type === "phong" || material.type === "basic"
+        ? material.type
+        : "standard",
     metalness: number(material.metalness, 0, 1, defaults.metalness),
     roughness: number(material.roughness, 0, 1, defaults.roughness),
     shininess: number(material.shininess, 0, 200, defaults.shininess),

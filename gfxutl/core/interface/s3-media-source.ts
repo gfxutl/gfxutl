@@ -53,7 +53,8 @@ export class S3MediaSource {
     this.pathStyle = settings.pathStyle;
     if (!this.region) throw new Error("リージョンを入力してください");
     if (!this.bucket) throw new Error("バケット名を入力してください");
-    if (!settings.accessKeyId.trim() || !settings.secretAccessKey) throw new Error("Access Key IDとSecret Access Keyを入力してください");
+    if (!settings.accessKeyId.trim() || !settings.secretAccessKey)
+      throw new Error("Access Key IDとSecret Access Keyを入力してください");
     this.client = new AwsClient({
       accessKeyId: settings.accessKeyId.trim(),
       secretAccessKey: settings.secretAccessKey,
@@ -102,16 +103,24 @@ export class S3MediaSource {
     if (this.disposed) return Promise.reject(new DOMException("Storage closed", "AbortError"));
     const cacheKey = `${key}\0${lastModified}`;
     const cached = this.cachedFiles.get(cacheKey);
-    if (cached) { this.cachedFiles.delete(cacheKey); this.cachedFiles.set(cacheKey, cached); return Promise.resolve(cached.file); }
+    if (cached) {
+      this.cachedFiles.delete(cacheKey);
+      this.cachedFiles.set(cacheKey, cached);
+      return Promise.resolve(cached.file);
+    }
     const pending = this.files.get(cacheKey);
     if (pending) return pending;
-    const request = this.download(key, lastModified, cacheKey).finally(() => { this.files.delete(cacheKey); if (this.disposed) this.trimCache(); });
+    const request = this.download(key, lastModified, cacheKey).finally(() => {
+      this.files.delete(cacheKey);
+      if (this.disposed) this.trimCache();
+    });
     this.files.set(cacheKey, request);
     return request;
   }
 
   dispose() {
-    this.disposed = true; this.abort.abort();
+    this.disposed = true;
+    this.abort.abort();
     this.trimCache();
   }
 
@@ -126,21 +135,29 @@ export class S3MediaSource {
   }
 
   private trimCache(protectedKey?: string) {
-    let diskBytes = 0, memoryBytes = 0;
-    for (const entry of this.cachedFiles.values()) { if (entry.name) diskBytes += entry.bytes; else memoryBytes += entry.bytes; }
+    let diskBytes = 0,
+      memoryBytes = 0;
+    for (const entry of this.cachedFiles.values()) {
+      if (entry.name) diskBytes += entry.bytes;
+      else memoryBytes += entry.bytes;
+    }
     for (const [key, entry] of this.cachedFiles) {
       if (entry.refs || key === protectedKey) continue;
       if (!this.disposed && (entry.name ? diskBytes <= 512 * 1024 * 1024 : memoryBytes <= 64 * 1024 * 1024)) continue;
       this.cachedFiles.delete(key);
-      if (entry.name) { diskBytes -= entry.bytes; void this.diskRoot?.removeEntry(entry.name).catch(() => undefined); }
-      else memoryBytes -= entry.bytes;
+      if (entry.name) {
+        diskBytes -= entry.bytes;
+        void this.diskRoot?.removeEntry(entry.name).catch(() => undefined);
+      } else memoryBytes -= entry.bytes;
     }
     if (this.disposed && !this.cachedFiles.size && !this.files.size) {
-      void this.diskRootLoad?.then(async () => {
-        if (!navigator.storage?.getDirectory) return;
-        const root = await navigator.storage.getDirectory();
-        await root.removeEntry(this.cacheDirectory, { recursive: true }).catch(() => undefined);
-      }).catch(() => undefined);
+      void this.diskRootLoad
+        ?.then(async () => {
+          if (!navigator.storage?.getDirectory) return;
+          const root = await navigator.storage.getDirectory();
+          await root.removeEntry(this.cacheDirectory, { recursive: true }).catch(() => undefined);
+        })
+        .catch(() => undefined);
     }
   }
 
@@ -161,8 +178,15 @@ export class S3MediaSource {
         if (!response.body) throw new Error("S3の応答本文がありません");
         await response.body.pipeTo(writable, { signal: this.abort.signal });
         const stored = await handle.getFile();
-        file = new File([stored], s3BaseName(key), { type: response.headers.get("content-type") || stored.type, lastModified: lastModified || Date.now() });
-      } catch (error) { await writable.abort().catch(() => undefined); await root.removeEntry(name).catch(() => undefined); throw error; }
+        file = new File([stored], s3BaseName(key), {
+          type: response.headers.get("content-type") || stored.type,
+          lastModified: lastModified || Date.now(),
+        });
+      } catch (error) {
+        await writable.abort().catch(() => undefined);
+        await root.removeEntry(name).catch(() => undefined);
+        throw error;
+      }
     } else {
       if (!response.body) throw new Error("S3の応答本文がありません");
       const reader = response.body.getReader();
@@ -173,23 +197,44 @@ export class S3MediaSource {
           const { done, value } = await reader.read();
           if (done) break;
           bytes += value.byteLength;
-          if (bytes > 64 * 1024 * 1024) throw new Error("大きいS3素材の読み込みにはブラウザーの保存用ストレージが必要です");
+          if (bytes > 64 * 1024 * 1024)
+            throw new Error("大きいS3素材の読み込みにはブラウザーの保存用ストレージが必要です");
           parts.push(new Uint8Array(value));
         }
-      } catch (error) { await reader.cancel().catch(() => undefined); throw error; }
-      finally { reader.releaseLock(); }
-      const pinnedBytes = [...this.cachedFiles.values()].filter((entry) => !entry.name && entry.refs).reduce((total, entry) => total + entry.bytes, 0);
-      if (pinnedBytes + bytes > 64 * 1024 * 1024) throw new Error("S3素材の保持量が64 MiBを超えるため、ブラウザーの保存用ストレージが必要です");
-      file = new File(parts, s3BaseName(key), { type: response.headers.get("content-type") || "application/octet-stream", lastModified: lastModified || Date.now() });
+      } catch (error) {
+        await reader.cancel().catch(() => undefined);
+        throw error;
+      } finally {
+        reader.releaseLock();
+      }
+      const pinnedBytes = [...this.cachedFiles.values()]
+        .filter((entry) => !entry.name && entry.refs)
+        .reduce((total, entry) => total + entry.bytes, 0);
+      if (pinnedBytes + bytes > 64 * 1024 * 1024)
+        throw new Error("S3素材の保持量が64 MiBを超えるため、ブラウザーの保存用ストレージが必要です");
+      file = new File(parts, s3BaseName(key), {
+        type: response.headers.get("content-type") || "application/octet-stream",
+        lastModified: lastModified || Date.now(),
+      });
     }
-    if (this.disposed) { if (name) await root?.removeEntry(name).catch(() => undefined); throw new DOMException("Storage closed", "AbortError"); }
+    if (this.disposed) {
+      if (name) await root?.removeEntry(name).catch(() => undefined);
+      throw new DOMException("Storage closed", "AbortError");
+    }
     const entry: CachedS3File = { file, name, refs: 0, bytes: file.size };
     this.cachedFiles.set(cacheKey, entry);
-    remoteFiles.set(file, { retain: () => {
-      entry.refs++;
-      let released = false;
-      return () => { if (released) return; released = true; entry.refs--; this.trimCache(); };
-    } });
+    remoteFiles.set(file, {
+      retain: () => {
+        entry.refs++;
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          entry.refs--;
+          this.trimCache();
+        };
+      },
+    });
     this.trimCache(cacheKey);
     return file;
   }

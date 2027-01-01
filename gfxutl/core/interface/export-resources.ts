@@ -10,9 +10,15 @@ const MATERIAL_ASSET_KEYS = [
   "aoMapAssetId",
 ] as const;
 
-export function collectExportAssetIds(clips: readonly RenderClip[], sceneSettings: SceneSettings, objects: Iterable<SceneObjectSpec> = []) {
+export function collectExportAssetIds(
+  clips: readonly RenderClip[],
+  sceneSettings: SceneSettings,
+  objects: Iterable<SceneObjectSpec> = [],
+) {
   const assetIds = new Set<string>();
-  const add = (assetId: string | undefined) => { if (assetId) assetIds.add(assetId); };
+  const add = (assetId: string | undefined) => {
+    if (assetId) assetIds.add(assetId);
+  };
   const addMaterial = (object: SceneObjectSpec | undefined) => {
     for (const key of MATERIAL_ASSET_KEYS) add(object?.material?.[key]);
     for (const mask of object?.material?.masks ?? []) add(mask.sourceAssetId);

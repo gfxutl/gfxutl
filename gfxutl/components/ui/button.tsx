@@ -12,7 +12,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     <FluentButton
       ref={ref}
       type={type}
-      appearance={variant === "default" || variant === "destructive" ? "primary" : variant === "ghost" ? "subtle" : "outline"}
+      appearance={
+        variant === "default" || variant === "destructive" ? "primary" : variant === "ghost" ? "subtle" : "outline"
+      }
       size="small"
       className={cn("ui-button", `ui-button--${variant}`, `ui-button--${size}`, className)}
       {...props}

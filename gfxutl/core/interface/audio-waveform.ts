@@ -25,7 +25,7 @@ export function accumulateAudioWaveformPeaks(
   for (let frameIndex = 0; frameIndex < numberOfFrames; frameIndex++) {
     const frameTimestamp = timestamp + frameIndex / sampleRate;
     if (frameTimestamp < 0 || frameTimestamp > duration) continue;
-    const peakIndex = Math.min(peaks.length - 1, Math.floor(frameTimestamp / duration * peaks.length));
+    const peakIndex = Math.min(peaks.length - 1, Math.floor((frameTimestamp / duration) * peaks.length));
     let framePeak = 0;
     const channelOffset = frameIndex * numberOfChannels;
     for (let channel = 0; channel < numberOfChannels; channel++) {
@@ -50,10 +50,10 @@ export function clipWaveformPeaks(
   if (sourceEnd <= sourceStart) return Array.from({ length: count }, () => 0);
 
   return Array.from({ length: count }, (_, outputIndex) => {
-    const intervalStart = sourceStart + (sourceEnd - sourceStart) * outputIndex / count;
-    const intervalEnd = sourceStart + (sourceEnd - sourceStart) * (outputIndex + 1) / count;
-    const firstPeak = clamp(Math.floor(intervalStart / assetDuration * peaks.length), 0, peaks.length - 1);
-    const finalPeak = clamp(Math.ceil(intervalEnd / assetDuration * peaks.length) - 1, firstPeak, peaks.length - 1);
+    const intervalStart = sourceStart + ((sourceEnd - sourceStart) * outputIndex) / count;
+    const intervalEnd = sourceStart + ((sourceEnd - sourceStart) * (outputIndex + 1)) / count;
+    const firstPeak = clamp(Math.floor((intervalStart / assetDuration) * peaks.length), 0, peaks.length - 1);
+    const finalPeak = clamp(Math.ceil((intervalEnd / assetDuration) * peaks.length) - 1, firstPeak, peaks.length - 1);
     let peak = 0;
     for (let sourceIndex = firstPeak; sourceIndex <= finalPeak; sourceIndex++) {
       peak = Math.max(peak, Number.isFinite(peaks[sourceIndex]) ? Math.abs(peaks[sourceIndex]) : 0);

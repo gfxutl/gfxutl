@@ -18,7 +18,10 @@ type PackageManifest = {
 };
 
 export async function readRendererPluginPackage(directory: FileSystemDirectoryHandle): Promise<RendererPluginPackage> {
-  const manifestFile = await directory.getFileHandle("package.json").then((handle) => handle.getFile()).catch(() => undefined);
+  const manifestFile = await directory
+    .getFileHandle("package.json")
+    .then((handle) => handle.getFile())
+    .catch(() => undefined);
   if (!manifestFile) throw new Error("選択したディレクトリのルートに package.json がありません");
   let manifest: PackageManifest;
   try {
@@ -51,17 +54,22 @@ export async function readRendererPluginPackage(directory: FileSystemDirectoryHa
 }
 
 export function resolveRendererPluginEntry(manifest: PackageManifest) {
-  const gfxutl = manifest.gfxutl && typeof manifest.gfxutl === "object" ? manifest.gfxutl as Record<string, unknown> : undefined;
+  const gfxutl =
+    manifest.gfxutl && typeof manifest.gfxutl === "object" ? (manifest.gfxutl as Record<string, unknown>) : undefined;
   const candidates = [
     typeof gfxutl?.renderer === "string" ? gfxutl.renderer : undefined,
-    resolveConditionalExport(manifest.exports && typeof manifest.exports === "object" && !Array.isArray(manifest.exports)
-      ? (manifest.exports as Record<string, unknown>)["."] ?? manifest.exports
-      : manifest.exports),
+    resolveConditionalExport(
+      manifest.exports && typeof manifest.exports === "object" && !Array.isArray(manifest.exports)
+        ? ((manifest.exports as Record<string, unknown>)["."] ?? manifest.exports)
+        : manifest.exports,
+    ),
     typeof manifest.browser === "string" ? manifest.browser : undefined,
     typeof manifest.module === "string" ? manifest.module : undefined,
     typeof manifest.main === "string" ? manifest.main : undefined,
   ];
-  const entry = candidates.find((candidate): candidate is string => typeof candidate === "string" && candidate.length > 0);
+  const entry = candidates.find(
+    (candidate): candidate is string => typeof candidate === "string" && candidate.length > 0,
+  );
   if (!entry) throw new Error("package.json に ESM エントリーポイント（exports/module/browser/main）がありません");
   return normalizePluginPath(entry);
 }
@@ -108,7 +116,11 @@ function resolveConditionalExport(value: unknown): string | undefined {
   return undefined;
 }
 
-async function walkPluginDirectory(directory: FileSystemDirectoryHandle, parentPath: string, visit: (path: string, file: File) => Promise<void>) {
+async function walkPluginDirectory(
+  directory: FileSystemDirectoryHandle,
+  parentPath: string,
+  visit: (path: string, file: File) => Promise<void>,
+) {
   for await (const entry of directory.values()) {
     if (entry.kind === "directory") {
       if (!IGNORED_DIRECTORIES.has(entry.name)) await walkPluginDirectory(entry, `${parentPath}${entry.name}/`, visit);

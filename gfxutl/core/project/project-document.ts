@@ -1,4 +1,11 @@
-import type { BackgroundObject, EditorSettings, FontFaceInfo, MediaAsset, TimelineClip, TimelineMarker } from "../interface/types";
+import type {
+  BackgroundObject,
+  EditorSettings,
+  FontFaceInfo,
+  MediaAsset,
+  TimelineClip,
+  TimelineMarker,
+} from "../interface/types";
 import type { RendererPluginInfo } from "../plugins/plugin-types";
 import type { ExportSettings } from "../protocol/engine-protocol";
 import { normalizeBackgroundSize } from "../interface/composition-size";
@@ -64,10 +71,20 @@ export function createProjectDocument(source: ProjectDocumentSource): ProjectDoc
 export function parseProjectDocument(text: string): ProjectDocument {
   const value = JSON.parse(text) as (Partial<ProjectDocument> & { version?: number }) | null;
   const version = value?.version as number | undefined;
-  if (!value || value.application !== "GfxUtl" || (version !== 2 && version !== 3 && version !== PROJECT_DOCUMENT_VERSION)) {
+  if (
+    !value ||
+    value.application !== "GfxUtl" ||
+    (version !== 2 && version !== 3 && version !== PROJECT_DOCUMENT_VERSION)
+  ) {
     throw new Error("対応していないGfxUtlプロジェクトです");
   }
-  if (!Array.isArray(value.assets) || !Array.isArray(value.clips) || !value.background || !value.settings || !value.exportSettings) {
+  if (
+    !Array.isArray(value.assets) ||
+    !Array.isArray(value.clips) ||
+    !value.background ||
+    !value.settings ||
+    !value.exportSettings
+  ) {
     throw new Error("プロジェクトデータが破損しています");
   }
   const fps = clampNumber(value.fps, 1, 240, 30);
@@ -80,7 +97,12 @@ export function parseProjectDocument(text: string): ProjectDocument {
     fps,
     duration,
     background: structuredClone(normalizeBackgroundSize(value.background, value.exportSettings)),
-    assets: value.assets.map((asset) => ({ ...asset, handle: undefined, initHandle: undefined, fileStatus: "missing" as const })),
+    assets: value.assets.map((asset) => ({
+      ...asset,
+      handle: undefined,
+      initHandle: undefined,
+      fileStatus: "missing" as const,
+    })),
     clips: value.clips.map(stripRemovedClipData),
     fonts: Array.isArray(value.fonts) ? structuredClone(value.fonts) : [],
     plugins: Array.isArray(value.plugins) ? structuredClone(value.plugins) : [],
@@ -98,7 +120,8 @@ function stripRemovedClipData(clip: TimelineClip) {
     propertyActions?: Array<{ id: string; kind: string }>;
   };
   delete legacy.postProcess;
-  if (legacy.propertyActions) legacy.propertyActions = legacy.propertyActions.filter((action) => action.kind !== "postProcess");
+  if (legacy.propertyActions)
+    legacy.propertyActions = legacy.propertyActions.filter((action) => action.kind !== "postProcess");
   return cleaned;
 }
 

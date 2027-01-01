@@ -15,7 +15,17 @@ interface PreviewTextEditorProps {
   onCancel: () => void;
 }
 
-export function PreviewTextEditor({ clip, bounds, initialOffset, onChange, onCaretChange, onPickCaret, subscribeCaretPosition, onCommit, onCancel }: PreviewTextEditorProps) {
+export function PreviewTextEditor({
+  clip,
+  bounds,
+  initialOffset,
+  onChange,
+  onCaretChange,
+  onPickCaret,
+  subscribeCaretPosition,
+  onCommit,
+  onCancel,
+}: PreviewTextEditorProps) {
   const { t } = useI18n();
   const hintId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -31,7 +41,8 @@ export function PreviewTextEditor({ clip, bounds, initialOffset, onChange, onCar
     const textarea = textareaRef.current;
     if (!textarea || finishedRef.current) return;
     const offset = textarea.selectionDirection === "backward" ? textarea.selectionStart : textarea.selectionEnd;
-    if (!composingRef.current && textarea.selectionStart !== textarea.selectionEnd) textarea.setSelectionRange(offset, offset);
+    if (!composingRef.current && textarea.selectionStart !== textarea.selectionEnd)
+      textarea.setSelectionRange(offset, offset);
     caretRef.current = { offset, visible: true };
     caretCallbackRef.current(offset, true);
   };
@@ -45,8 +56,15 @@ export function PreviewTextEditor({ clip, bounds, initialOffset, onChange, onCar
     const textarea = textareaRef.current;
     if (!textarea) return;
     const unsubscribe = subscribeCaretPosition((location) => {
-      if (finishedRef.current || location.clipId !== clip.id || location.offset !== caretRef.current.offset || !location.position) return;
-      if (Number.isFinite(location.position.x) && Number.isFinite(location.position.y)) setCaretPosition(location.position);
+      if (
+        finishedRef.current ||
+        location.clipId !== clip.id ||
+        location.offset !== caretRef.current.offset ||
+        !location.position
+      )
+        return;
+      if (Number.isFinite(location.position.x) && Number.isFinite(location.position.y))
+        setCaretPosition(location.position);
     });
     textarea.focus({ preventScroll: true });
     const offset = Math.max(0, Math.min(textarea.value.length, initialOffset ?? textarea.value.length));
@@ -76,8 +94,7 @@ export function PreviewTextEditor({ clip, bounds, initialOffset, onChange, onCar
     if (commit) {
       onChange(textareaRef.current?.value ?? text);
       onCommit();
-    }
-    else onCancel();
+    } else onCancel();
     if (restoreFocus) stage?.focus({ preventScroll: true });
   };
   const pickCaret = async (clientX: number, clientY: number) => {
@@ -85,7 +102,10 @@ export function PreviewTextEditor({ clip, bounds, initialOffset, onChange, onCar
     const offset = await onPickCaret(clientX, clientY);
     const textarea = textareaRef.current;
     if (!textarea || finishedRef.current || request !== caretPickRef.current) return;
-    if (offset === undefined) { finish(true, true); return; }
+    if (offset === undefined) {
+      finish(true, true);
+      return;
+    }
     const next = Math.max(0, Math.min(textarea.value.length, offset));
     textarea.setSelectionRange(next, next);
     textarea.focus({ preventScroll: true });
@@ -94,37 +114,69 @@ export function PreviewTextEditor({ clip, bounds, initialOffset, onChange, onCar
   const fallback = bounds ? { x: bounds.left + bounds.width, y: bounds.top + bounds.height } : { x: 0.5, y: 0.5 };
   const position = caretPosition ?? fallback;
   const style: CSSProperties = {
-    width: 1, height: 1,
+    width: 1,
+    height: 1,
     left: `${position.x * 100}%`,
     top: `${position.y * 100}%`,
   };
 
-  return <div className="preview-text-editor"
-    onPointerDown={(event) => {
-      event.stopPropagation();
-      if (event.button !== 0) return;
-      event.preventDefault();
-      if (!composingRef.current) void pickCaret(event.clientX, event.clientY);
-    }}
-    onClick={(event) => event.stopPropagation()}
-    onDoubleClick={(event) => event.stopPropagation()}
-    onMouseMove={(event) => event.stopPropagation()}
-    onWheel={(event) => event.stopPropagation()}
-    onContextMenu={(event) => event.stopPropagation()}
-    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) finish(true); }}
-    onKeyDown={(event) => {
-      event.stopPropagation();
-      if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") { event.preventDefault(); syncCaret(); }
-      else if (event.key === "Escape") { event.preventDefault(); finish(false, true); }
-      else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); finish(true, true); }
-    }}>
-    <textarea ref={textareaRef} className="preview-text-input" style={style}
-      aria-label={t("2D Textを編集")} aria-describedby={hintId} value={text} wrap="off" spellCheck={false}
-      onChange={(event) => changeText(event.target.value)}
-      onSelect={syncCaret} onKeyUp={syncCaret} onClick={syncCaret}
-      onCompositionStart={() => { caretPickRef.current++; composingRef.current = true; }}
-      onCompositionEnd={(event) => { composingRef.current = false; changeText(event.currentTarget.value); }} />
-    <span id={hintId} className="preview-text-hint">{t("Ctrl/⌘+Enterで確定・Escでキャンセル")}</span>
-  </div>;
+  return (
+    <div
+      className="preview-text-editor"
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        if (event.button !== 0) return;
+        event.preventDefault();
+        if (!composingRef.current) void pickCaret(event.clientX, event.clientY);
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onMouseMove={(event) => event.stopPropagation()}
+      onWheel={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) finish(true);
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+          event.preventDefault();
+          syncCaret();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          finish(false, true);
+        } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          finish(true, true);
+        }
+      }}
+    >
+      <textarea
+        ref={textareaRef}
+        className="preview-text-input"
+        style={style}
+        aria-label={t("2D Textを編集")}
+        aria-describedby={hintId}
+        value={text}
+        wrap="off"
+        spellCheck={false}
+        onChange={(event) => changeText(event.target.value)}
+        onSelect={syncCaret}
+        onKeyUp={syncCaret}
+        onClick={syncCaret}
+        onCompositionStart={() => {
+          caretPickRef.current++;
+          composingRef.current = true;
+        }}
+        onCompositionEnd={(event) => {
+          composingRef.current = false;
+          changeText(event.currentTarget.value);
+        }}
+      />
+      <span id={hintId} className="preview-text-hint">
+        {t("Ctrl/⌘+Enterで確定・Escでキャンセル")}
+      </span>
+    </div>
+  );
 }

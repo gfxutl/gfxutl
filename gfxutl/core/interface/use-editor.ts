@@ -3,8 +3,14 @@ import { editorController } from "../runtime";
 import type { EditorState } from "./types";
 
 export function useEditor(): { state: EditorState; controller: typeof editorController };
-export function useEditor<T>(selector: (state: EditorState) => T, isEqual?: (left: T, right: T) => boolean): { state: T; controller: typeof editorController };
-export function useEditor<T = EditorState>(selector?: (state: EditorState) => T, isEqual: (left: T, right: T) => boolean = Object.is) {
+export function useEditor<T>(
+  selector: (state: EditorState) => T,
+  isEqual?: (left: T, right: T) => boolean,
+): { state: T; controller: typeof editorController };
+export function useEditor<T = EditorState>(
+  selector?: (state: EditorState) => T,
+  isEqual: (left: T, right: T) => boolean = Object.is,
+) {
   const selectorRef = useRef(selector ?? ((state: EditorState) => state as T));
   const equalityRef = useRef(isEqual);
   const cacheRef = useRef<{ source: EditorState; value: T } | undefined>(undefined);

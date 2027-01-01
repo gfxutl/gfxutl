@@ -27,9 +27,16 @@ export interface PreviewResizeResult {
 /** Resolves preview-handle resizing in the object's unrotated local space. */
 export function resolvePreviewResize(input: PreviewResizeInput): PreviewResizeResult {
   const {
-    startWidth, startHeight, startScaleX, startScaleY,
-    localX, localY, directionX, directionY,
-    preserveAspect, fromCenter,
+    startWidth,
+    startHeight,
+    startScaleX,
+    startScaleY,
+    localX,
+    localY,
+    directionX,
+    directionY,
+    preserveAspect,
+    fromCenter,
   } = input;
   const resizeX = directionX !== 0;
   const resizeY = directionY !== 0;
@@ -47,28 +54,38 @@ export function resolvePreviewResize(input: PreviewResizeInput): PreviewResizeRe
     if (resizeX && resizeY) {
       // Project the pointer-requested rectangle onto the original aspect-ratio
       // line so corner drags remain smooth regardless of drag direction.
-      factor = (requestedWidth * startWidth + requestedHeight * startHeight)
-        / (startWidth * startWidth + startHeight * startHeight);
+      factor =
+        (requestedWidth * startWidth + requestedHeight * startHeight) /
+        (startWidth * startWidth + startHeight * startHeight);
     } else if (resizeX) factor = requestedWidth / startWidth;
     else factor = requestedHeight / startHeight;
-    const minimumFactor = Math.max(MIN_SCALE / startScaleX, MIN_SCALE / startScaleY, MIN_SIZE / startWidth, MIN_SIZE / startHeight);
+    const minimumFactor = Math.max(
+      MIN_SCALE / startScaleX,
+      MIN_SCALE / startScaleY,
+      MIN_SIZE / startWidth,
+      MIN_SIZE / startHeight,
+    );
     const maximumFactor = Math.min(MAX_SCALE / startScaleX, MAX_SCALE / startScaleY);
     factor = Math.max(minimumFactor, Math.min(maximumFactor, factor));
     scaleX = startScaleX * factor;
     scaleY = startScaleY * factor;
   } else {
-    scaleX = resizeX ? Math.max(MIN_SCALE, Math.min(MAX_SCALE, startScaleX * requestedWidth / startWidth)) : startScaleX;
-    scaleY = resizeY ? Math.max(MIN_SCALE, Math.min(MAX_SCALE, startScaleY * requestedHeight / startHeight)) : startScaleY;
+    scaleX = resizeX
+      ? Math.max(MIN_SCALE, Math.min(MAX_SCALE, (startScaleX * requestedWidth) / startWidth))
+      : startScaleX;
+    scaleY = resizeY
+      ? Math.max(MIN_SCALE, Math.min(MAX_SCALE, (startScaleY * requestedHeight) / startHeight))
+      : startScaleY;
   }
 
-  const width = startWidth * scaleX / startScaleX;
-  const height = startHeight * scaleY / startScaleY;
+  const width = (startWidth * scaleX) / startScaleX;
+  const height = (startHeight * scaleY) / startScaleY;
   return {
     scaleX,
     scaleY,
     width,
     height,
-    centerOffsetX: fromCenter || !resizeX ? 0 : directionX * (width - startWidth) / 2,
-    centerOffsetY: fromCenter || !resizeY ? 0 : directionY * (height - startHeight) / 2,
+    centerOffsetX: fromCenter || !resizeX ? 0 : (directionX * (width - startWidth)) / 2,
+    centerOffsetY: fromCenter || !resizeY ? 0 : (directionY * (height - startHeight)) / 2,
   };
 }

@@ -17,7 +17,13 @@ export function clampCropInsets(sourceWidth: number, sourceHeight: number, crop:
   return { left, right, top, bottom };
 }
 
-export function croppedPlaneGeometry(sourceWidth: number, sourceHeight: number, baseWidth: number, baseHeight: number, crop: CropInsets) {
+export function croppedPlaneGeometry(
+  sourceWidth: number,
+  sourceHeight: number,
+  baseWidth: number,
+  baseHeight: number,
+  crop: CropInsets,
+) {
   const width = Math.max(1, sourceWidth);
   const height = Math.max(1, sourceHeight);
   const normalized = clampCropInsets(width, height, crop);
@@ -27,8 +33,8 @@ export function croppedPlaneGeometry(sourceWidth: number, sourceHeight: number, 
     ...normalized,
     width: baseWidth * widthRatio,
     height: baseHeight * heightRatio,
-    offsetX: baseWidth * (normalized.left - normalized.right) / (2 * width),
-    offsetY: baseHeight * (normalized.bottom - normalized.top) / (2 * height),
+    offsetX: (baseWidth * (normalized.left - normalized.right)) / (2 * width),
+    offsetY: (baseHeight * (normalized.bottom - normalized.top)) / (2 * height),
     repeatX: widthRatio,
     repeatY: heightRatio,
   };
@@ -51,10 +57,14 @@ export function resolveCropDrag(input: {
   if (input.handle.includes("n")) next.top = start.top - input.localDeltaY * input.pixelsPerWorldY;
   if (input.handle.includes("s")) next.bottom = start.bottom + input.localDeltaY * input.pixelsPerWorldY;
 
-  if (input.handle.includes("w")) next.left = clampFinite(next.left, 0, Math.max(0, input.sourceWidth - start.right - 1));
-  if (input.handle.includes("e")) next.right = clampFinite(next.right, 0, Math.max(0, input.sourceWidth - start.left - 1));
-  if (input.handle.includes("n")) next.top = clampFinite(next.top, 0, Math.max(0, input.sourceHeight - start.bottom - 1));
-  if (input.handle.includes("s")) next.bottom = clampFinite(next.bottom, 0, Math.max(0, input.sourceHeight - start.top - 1));
+  if (input.handle.includes("w"))
+    next.left = clampFinite(next.left, 0, Math.max(0, input.sourceWidth - start.right - 1));
+  if (input.handle.includes("e"))
+    next.right = clampFinite(next.right, 0, Math.max(0, input.sourceWidth - start.left - 1));
+  if (input.handle.includes("n"))
+    next.top = clampFinite(next.top, 0, Math.max(0, input.sourceHeight - start.bottom - 1));
+  if (input.handle.includes("s"))
+    next.bottom = clampFinite(next.bottom, 0, Math.max(0, input.sourceHeight - start.top - 1));
   return next;
 }
 

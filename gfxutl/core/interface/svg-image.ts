@@ -17,17 +17,30 @@ export async function parseSvgImageFile(file: File): Promise<SvgAssetSpec | unde
       for (const shape of SVGLoader.createShapes(path)) {
         const geometry = new THREE.ShapeGeometry(shape);
         includeGeometryBounds(bounds, geometry);
-        geometries.push({ geometry, color: path.color.getHex(), opacity: svgOpacity(style?.opacity, style?.fillOpacity), renderOrder: renderOrder++ });
+        geometries.push({
+          geometry,
+          color: path.color.getHex(),
+          opacity: svgOpacity(style?.opacity, style?.fillOpacity),
+          renderOrder: renderOrder++,
+        });
       }
     }
 
     const stroke = String(style?.stroke ?? "");
     if (stroke && stroke !== "none") {
       for (const subPath of path.subPaths) {
-        const geometry = SVGLoader.pointsToStroke(subPath.getPoints(), style as unknown as Parameters<typeof SVGLoader.pointsToStroke>[1]);
+        const geometry = SVGLoader.pointsToStroke(
+          subPath.getPoints(),
+          style as unknown as Parameters<typeof SVGLoader.pointsToStroke>[1],
+        );
         if (!geometry) continue;
         includeGeometryBounds(bounds, geometry);
-        geometries.push({ geometry, color: new THREE.Color().setStyle(stroke).getHex(), opacity: svgOpacity(style?.opacity, style?.strokeOpacity), renderOrder: renderOrder++ });
+        geometries.push({
+          geometry,
+          color: new THREE.Color().setStyle(stroke).getHex(),
+          opacity: svgOpacity(style?.opacity, style?.strokeOpacity),
+          renderOrder: renderOrder++,
+        });
       }
     }
   }
@@ -75,7 +88,11 @@ function includeGeometryBounds(bounds: THREE.Box2, geometry: THREE.BufferGeometr
 }
 
 function svgViewport(root: Element, bounds: THREE.Box2) {
-  const viewBox = root.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+  const viewBox = root
+    .getAttribute("viewBox")
+    ?.trim()
+    .split(/[\s,]+/)
+    .map(Number);
   if (viewBox?.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0) {
     return { minX: viewBox[0], minY: viewBox[1], width: viewBox[2], height: viewBox[3] };
   }
