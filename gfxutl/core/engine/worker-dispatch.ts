@@ -371,6 +371,7 @@ export async function handleMessage(
     if (!canceledThumbnail)
       runtimeContext.send({
         type: "error",
+        engineUnavailable: message.type === "init" || message.type === "attach-canvas",
         requestId: "requestId" in message ? message.requestId : undefined,
         message: error instanceof Error ? error.message : String(error || "Worker処理に失敗しました"),
       });

@@ -1,5 +1,6 @@
 import { OwnedResources } from "./owned-resources";
 import * as THREE from "three/webgpu";
+import { WebGpuRenderer } from "../rendering/webgpu-renderer";
 import {
   builtinAOContext,
   emissive,
@@ -104,8 +105,7 @@ export class ThreeRendererCore {
     settings: SceneSettings,
     callbacks: RendererCallbacks = {},
   ) {
-    const options = rendererOptions(canvas, settings);
-    let renderer = new THREE.WebGPURenderer(options);
+    const renderer = new WebGpuRenderer(rendererOptions(canvas, settings));
     const scene = new THREE.Scene();
     const core = new ThreeRendererCore(renderer, scene, settings, callbacks);
     core.attachDiagnostics(callbacks);
@@ -113,20 +113,10 @@ export class ThreeRendererCore {
     core.resize(width, height, dpr);
     try {
       await renderer.init();
-    } catch (webGPUError) {
+    } catch (error) {
       core.disposing = true;
-      await renderer.dispose();
-      core.disposing = false;
-      renderer = new THREE.WebGPURenderer({ ...options, forceWebGL: true });
-      core.renderer = renderer;
-      core.attachDiagnostics(callbacks);
-      core.applyRendererSettings(settings);
-      core.resize(width, height, dpr);
-      try {
-        await renderer.init();
-      } catch {
-        throw webGPUError;
-      }
+      await renderer.dispose().catch(() => undefined);
+      throw error;
     }
     enableExternalVideoTextures(renderer);
     // Shader warm-up must not delay the worker's ready handshake. The first
@@ -150,9 +140,8 @@ export class ThreeRendererCore {
         : this.activeCamera;
   }
 
-  get backend(): "webgpu" | "webgl2" {
-    const backend = this.renderer.backend as THREE.WebGPURenderer["backend"] & { isWebGPUBackend?: boolean };
-    return backend.isWebGPUBackend === true ? "webgpu" : "webgl2";
+  get backend(): "webgpu" {
+    return "webgpu";
   }
 
   get rendererInfo() {

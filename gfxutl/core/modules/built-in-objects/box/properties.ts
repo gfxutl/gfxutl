@@ -1,0 +1,58 @@
+import { defineObjectProperties } from "../shared/object-properties";
+
+export default defineObjectProperties("box", "BoxGeometry", {
+  argument0: {
+    type: "number",
+    label: "幅",
+    default: 2,
+    path: ["geometry", "args", 0],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument1: {
+    type: "number",
+    label: "高さ",
+    default: 2,
+    path: ["geometry", "args", 1],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument2: {
+    type: "number",
+    label: "奥行き",
+    default: 0.5,
+    path: ["geometry", "args", 2],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument3: {
+    type: "number",
+    label: "幅分割",
+    default: 1,
+    path: ["geometry", "args", 3],
+    integer: true,
+    min: 1,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument4: {
+    type: "number",
+    label: "高さ分割",
+    default: 1,
+    path: ["geometry", "args", 4],
+    integer: true,
+    min: 1,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument5: {
+    type: "number",
+    label: "奥行き分割",
+    default: 1,
+    path: ["geometry", "args", 5],
+    integer: true,
+    min: 1,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+});

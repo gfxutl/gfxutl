@@ -91,10 +91,9 @@ export interface ParticleSurface {
   root: THREE.Points;
   material: THREE.PointsNodeMaterial;
   signature: string;
-  gpu: boolean;
-  positions: THREE.BufferAttribute | THREE.StorageBufferAttribute;
-  timeNode?: any;
-  computeNode?: any;
+  positions: THREE.StorageBufferAttribute;
+  timeNode: any;
+  computeNode: any;
 }
 
 export interface ImageSurface {

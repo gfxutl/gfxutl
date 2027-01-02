@@ -113,6 +113,7 @@ import type { applyClipMaskNodes } from "./clip-mask-nodes";
 import type { resolveVisualOpacity, updateVisualOpacityControl } from "./visual-opacity";
 import type { SequentialSampleCursor } from "./sequential-sample-cursor";
 import type { enableExternalVideoTextures } from "./external-video-textures";
+import type * as WebGpuThree from "../rendering/three-library";
 import type { PresentedPreviewFrame } from "./presented-preview-frame";
 import type { previewTextBounds } from "./preview-text-bounds";
 import type { ThreeTextCaret } from "./three-text-caret";
@@ -453,7 +454,7 @@ export interface WorkerContext {
   parkTimelineRoot: (root: THREE.Object3D) => void;
   canParentObject: (object: THREE.Object3D, parent: THREE.Object3D) => boolean;
   removeParticleSurface: (id: string) => void;
-  ensureParticleSurface: (clip: RenderClip, renderer: THREE.WebGPURenderer) => ParticleSurface;
+  ensureParticleSurface: (clip: RenderClip) => ParticleSurface;
   updateParticleSurfaces: (time: number, frame: RenderFrameIndex, renderer?: THREE.WebGPURenderer | undefined) => void;
   updateTimelineSceneObjects: (frame: RenderFrameIndex) => Promise<boolean>;
   sceneObjectStructuralSignature: (object: SceneObjectSpec) => string;
@@ -706,7 +707,7 @@ export interface WorkerContext {
   evaluateSceneSettingsAtTime: typeof evaluateSceneSettingsAtTime;
   playbackSpeed: typeof playbackSpeed;
   clipSourceTime: typeof clipSourceTime;
-  THREE: typeof THREE;
+  THREE: typeof WebGpuThree;
   abs: typeof abs;
   cos: typeof cos;
   distance: typeof distance;

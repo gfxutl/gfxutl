@@ -1,4 +1,8 @@
-import * as THREE from "three/webgpu";
+import { numericPropertyParameters, modulePropertyValues } from "../modules/module-properties";
+import * as TSL from "three/tsl";
+import type { ModuleRegistry } from "./module-registry";
+import { moduleParameterValues } from "../modules/module-validation";
+import * as THREE from "../rendering/three-library";
 import {
   float,
   normalLocal,
@@ -15,7 +19,7 @@ import {
 import type { ClipEffect, GeometrySpec, SceneMaterialSpec, SceneObjectSpec } from "../protocol/engine-protocol";
 import { OwnedResources } from "./owned-resources";
 import { createGeometry } from "./three-geometry-factory";
-import { loadBuiltInObjectClass } from "./built-in-objects/object-loader";
+import { loadBuiltInObjectModule } from "../modules/built-in-objects/loader";
 import { createFilterRegionNodeCache } from "./filter-region-nodes";
 import { isNeutralClipEffect } from "./effect-optimization";
 import { applyClipEffectNodes, clipEffectChangesAlpha } from "./clip-effect-nodes";
@@ -33,6 +37,7 @@ class MaterialEffects {
 
 interface SceneRecord {
   root: THREE.Object3D;
+  resources: OwnedResources;
   fill: THREE.Mesh | THREE.LineSegments | THREE.Points | THREE.Sprite;
   outline?: THREE.Mesh;
   pickProxy?: THREE.Mesh;
@@ -57,6 +62,7 @@ export class ThreeSceneCore {
   constructor(
     readonly scene: THREE.Scene,
     private resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
+    private modules?: ModuleRegistry,
   ) {}
 
   get size() {
@@ -70,7 +76,7 @@ export class ThreeSceneCore {
   async upsert(spec: SceneObjectSpec) {
     const canvasText = spec.geometry.kind === "text2d" ? spec.geometry : undefined;
     const { color: _color, outlineColor: _outlineColor, ...textShape } = spec.geometry;
-    const geometryKey = JSON.stringify(canvasText ? textShape : spec.geometry);
+    const geometryKey = JSON.stringify([canvasText ? textShape : spec.geometry, this.modules?.revision]);
     const outlineWidth = Math.max(0, spec.material?.outlineWidth ?? 0);
     const shapeSignature = `${geometryKey}:${outlineWidth}:${spec.instances?.length ?? 0}`;
     const primitive =
@@ -81,7 +87,14 @@ export class ThreeSceneCore {
 
     if (!record || record.shapeSignature !== shapeSignature || record.materialKind !== materialKind) {
       if (record) this.remove(spec.id);
-      const ObjectClass = await loadBuiltInObjectClass(spec.geometry.kind);
+      const definition =
+        spec.geometry.kind === "module"
+          ? this.modules?.object(spec.geometry.module!)?.definition
+          : await loadBuiltInObjectModule(spec.geometry.kind);
+      if (!definition) {
+        this.objects.delete(spec.id);
+        return new THREE.Group();
+      }
       const geometry = await this.acquireGeometry(geometryKey, spec);
       const material = isLine
         ? createLineMaterial(spec.material)
@@ -90,7 +103,7 @@ export class ThreeSceneCore {
           : primitive === "sprite"
             ? createSpriteMaterial(spec.material, this.resolveTexture)
             : createMeshMaterial(spec.material, this.resolveTexture);
-      const fill = isLine
+      let fill = isLine
         ? new THREE.LineSegments(geometry, material as THREE.LineBasicMaterial)
         : primitive === "points"
           ? new THREE.Points(geometry, material as THREE.PointsMaterial)
@@ -98,8 +111,52 @@ export class ThreeSceneCore {
             ? new THREE.Sprite(material as THREE.SpriteMaterial)
             : spec.instances?.length
               ? new THREE.InstancedMesh(geometry, material, spec.instances.length)
-              : new ObjectClass(geometry, material);
+              : new THREE.Mesh(geometry, material);
+      const resources = new OwnedResources();
       let root: THREE.Object3D = fill;
+      try {
+        if (definition.createObject && primitive === "mesh" && !spec.instances?.length) {
+          const moduleSpec =
+            spec.geometry.kind === "module"
+              ? {
+                  ...spec,
+                  geometry: {
+                    ...spec.geometry,
+                    params: moduleParameterValues(numericPropertyParameters(definition), spec.geometry.params),
+                    values: modulePropertyValues(definition, spec.geometry.values),
+                  },
+                }
+              : spec;
+          root = definition.createObject({
+            object: fill,
+            geometry,
+            material,
+            spec: moduleSpec,
+            api: { three: THREE, tsl: TSL },
+            own: (resource) => resources.own(resource),
+          });
+          if (!(root instanceof THREE.Object3D)) throw new Error("createObject() must return a Three.js Object3D");
+          if (
+            root instanceof THREE.Mesh ||
+            root instanceof THREE.Points ||
+            root instanceof THREE.LineSegments ||
+            root instanceof THREE.Sprite
+          ) {
+            fill = root;
+          }
+          let usesMaterial = false;
+          root.traverse((child) => {
+            const materials = (child as THREE.Mesh).material;
+            if ((Array.isArray(materials) ? materials : [materials]).includes(material)) usesMaterial = true;
+          });
+          if (!usesMaterial) resources.own(material);
+        }
+      } catch (error) {
+        resources.dispose();
+        material.dispose();
+        this.releaseGeometry(geometryKey);
+        throw error;
+      }
       let outline: THREE.Mesh | undefined;
       let pickProxy: THREE.Mesh | undefined;
       if (outlineWidth > 0 && fill instanceof THREE.Mesh) {
@@ -115,11 +172,12 @@ export class ThreeSceneCore {
         const group = new THREE.Group();
         if (outline) group.add(outline);
         if (pickProxy) group.add(pickProxy);
-        group.add(fill);
+        group.add(root);
         root = group;
       }
       record = {
         root,
+        resources,
         fill,
         outline,
         pickProxy,
@@ -137,11 +195,12 @@ export class ThreeSceneCore {
     // THREE-OPT: retain materials and touch GPU-facing uniforms only when their spec changed.
     const materialSignature = JSON.stringify([
       optimizedMaterialSignature(spec.material),
+      this.modules?.revision,
       canvasText?.color,
       canvasText?.outlineColor,
     ]);
     if (record.materialSignature !== materialSignature) {
-      updateMaterial(record.fill.material, spec.material, this.resolveTexture, canvasText);
+      updateMaterial(record.fill.material, spec.material, this.resolveTexture, canvasText, this.modules);
       if (record.outline) updateOutlineMaterial(record.outline.material, spec.material);
       record.materialSignature = materialSignature;
     }
@@ -189,7 +248,7 @@ export class ThreeSceneCore {
       cached.refs++;
       return cached.geometry;
     }
-    const geometry = await createGeometry(spec.geometry);
+    const geometry = await createGeometry(spec.geometry, this.modules);
     this.geometries.set(key, { geometry, refs: 1 });
     return geometry;
   }
@@ -215,6 +274,7 @@ export class ThreeSceneCore {
       childMaterials.filter(Boolean).forEach((material) => materials.add(material));
     });
     materials.forEach((material) => material.dispose());
+    record.resources.dispose();
     record.pickProxy?.geometry.dispose();
     this.releaseGeometry(record.geometryKey);
     this.objects.delete(id);
@@ -474,6 +534,7 @@ function updateMaterial(
   spec: SceneMaterialSpec = {},
   resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
   canvasText?: GeometrySpec,
+  modules?: ModuleRegistry,
 ) {
   for (const item of Array.isArray(material) ? material : [material]) {
     const mutable = item as THREE.Material & {
@@ -523,7 +584,7 @@ function updateMaterial(
     mutable.blending = materialBlending(spec.blending);
     mutable.alphaTest = spec.alphaTest ?? 0;
     applyMaterialTextures(mutable, spec, resolveTexture);
-    applyMaterialEffects(mutable, spec, resolveTexture, canvasText);
+    applyMaterialEffects(mutable, spec, resolveTexture, canvasText, modules);
   }
 }
 
@@ -560,6 +621,7 @@ function applyMaterialEffects(
   spec: SceneMaterialSpec,
   resolveTexture?: (assetId: string, usage: "color" | "data" | "normal") => THREE.Texture | undefined,
   canvasText?: GeometrySpec,
+  modules?: ModuleRegistry,
 ) {
   const nodeMaterial = material as THREE.Material & {
     colorNode?: unknown;
@@ -567,7 +629,9 @@ function applyMaterialEffects(
     map?: THREE.Texture | null;
   };
   if (!("colorNode" in nodeMaterial)) return;
-  const enabledEffects = (spec.effects ?? []).filter(isShaderEffect);
+  const enabledEffects = (spec.effects ?? []).filter(
+    (effect) => isShaderEffect(effect) && (effect.kind !== "module" || modules?.effect(effect.module)),
+  );
   const activeMasks = (spec.masks ?? []).filter((mask) => mask.enabled);
   const colorMask = Boolean(
     canvasText &&
@@ -581,6 +645,7 @@ function applyMaterialEffects(
   state.effectColors.update(enabledEffects, activeMasks);
   const signature = JSON.stringify([
     shaderEffectStructure(enabledEffects),
+    modules?.revision,
     maskStructure(activeMasks),
     nodeMaterial.map?.uuid,
     colorMask,
@@ -621,6 +686,7 @@ function applyMaterialEffects(
   const texel = sourceSize ? vec2(float(1).div(sourceSize.x), float(1).div(sourceSize.y)) : vec2(1 / 1024);
   let rgba: any = applyClipEffectNodes({
     resources: state.resources,
+    modules,
     sample,
     effects,
     filterMasks,

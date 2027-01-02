@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GfxUtl module package.json",
+  "description": "Use as package.json $schema. The gfxutl property declares the runtime contract; executable contributions are defined by the entry's default export.",
+  "type": "object",
+  "required": ["gfxutl"],
+  "properties": {
+    "gfxutl": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": { "const": 1, "description": "Module API version. Defaults to 1 for legacy renderer packages." },
+        "entry": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "ESM entry, resolved before gfxutl.renderer and standard package entry fields."
+        },
+        "renderer": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "deprecated": true,
+          "description": "Legacy alias for entry."
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["renderer", "object", "effect"] },
+          "description": "If supplied, must exactly match the default export's renderer hooks, nonempty objects, and nonempty effects. Omit for inferred capabilities."
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}

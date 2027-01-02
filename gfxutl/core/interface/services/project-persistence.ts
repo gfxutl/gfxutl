@@ -134,7 +134,7 @@ export class ProjectPersistence {
           error: t(
             plugin.source
               ? "再読込でGitHubから復元できます"
-              : "再利用するにはプラグインのディレクトリを選択してください",
+              : "再利用するにはモジュールのディレクトリを選択してください",
           ),
         })),
         projectDirty: false,

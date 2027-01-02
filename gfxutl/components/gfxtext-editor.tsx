@@ -5,7 +5,8 @@ import { FontPicker } from "./font-picker";
 import { ColorPickerField } from "./ui/color-picker-field";
 
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
+import { WebGpuRenderer } from "../core/rendering/webgpu-renderer";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TextGeometry } from "three/addons/geometries/TextGeometry.js";
 import { FontLoader, type Font, type FontData } from "three/addons/loaders/FontLoader.js";
@@ -348,7 +349,7 @@ interface PreviewSceneState {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   group: THREE.Group;
-  renderer: THREE.WebGLRenderer;
+  renderer: WebGpuRenderer;
   render: () => void;
   resize: () => void;
 }
@@ -472,9 +473,9 @@ function GfxTextThreePreview({
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
-    let renderer: THREE.WebGLRenderer;
+    let renderer: WebGpuRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer = new WebGpuRenderer({ canvas, antialias: true, alpha: false });
     } catch {
       setRendererError(true);
       return;
@@ -482,7 +483,12 @@ function GfxTextThreePreview({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    let initialized = false;
+    let disposed = false;
+    renderer.onDeviceLost = () => {
+      if (!disposed) setRendererError(true);
+    };
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x15191c);
@@ -504,7 +510,9 @@ function GfxTextThreePreview({
     rim.position.set(-4, 1, -3);
     scene.add(rim);
 
-    const render = () => renderer.render(scene, camera);
+    const render = () => {
+      if (initialized && !disposed) renderer.render(scene, camera);
+    };
     const resize = () => {
       const width = container.clientWidth;
       const height = container.clientHeight;
@@ -519,12 +527,28 @@ function GfxTextThreePreview({
     const observer = new ResizeObserver(resize);
     observer.observe(container);
     resize();
+    void renderer
+      .init()
+      .then(async () => {
+        if (disposed) {
+          await renderer.dispose();
+          return;
+        }
+        initialized = true;
+        setRendererError(false);
+        resize();
+      })
+      .catch(async () => {
+        if (!disposed) setRendererError(true);
+        await renderer.dispose().catch(() => undefined);
+      });
 
     return () => {
+      disposed = true;
       observer.disconnect();
       controls.removeEventListener("change", render);
       controls.dispose();
-      renderer.dispose();
+      if (initialized) void renderer.dispose().catch(() => undefined);
       sceneRef.current = undefined;
     };
   }, []);
@@ -693,9 +717,10 @@ function GfxTextThreePreview({
         </div>
       )}
       {fontStatus === "error" && <div className="gfxtext-preview-error">{t("フォントを変換できませんでした")}</div>}
-      {(rendererError || geometryError) && (
-        <div className="gfxtext-preview-error">{t("3Dプレビューを表示できません")}</div>
+      {rendererError && (
+        <div className="gfxtext-preview-error">{t("WebGPUを初期化できません。WebGPU対応環境が必要です")}</div>
       )}
+      {geometryError && <div className="gfxtext-preview-error">{t("3Dプレビューを表示できません")}</div>}
     </div>
   );
 }

@@ -1,19 +1,19 @@
+import { BUILT_IN_OBJECT_PROPERTIES } from "../../core/modules/built-in-objects";
+import { contributionProperties } from "../../core/modules/module-properties";
+import { ModulePropertyFields } from "./module-property-fields";
+import { useEditor } from "../../core/interface";
 import { ClipPropertyActionStack } from "./clip-property-actions";
 
 import { ModelAnimationRigEditor } from "./model-animation-rig";
-import { ShapePathEditor, NumberField, TextureField } from "./fields";
+import { NumberField } from "./fields";
 import { GEOMETRY_OPTIONS, isVisualClip } from "./options";
 
-import { Checkbox, Input, Select, Textarea } from "../ui/fields";
+import { Input, Select } from "../ui/fields";
 import { Eye16Regular as Eye, EyeOff16Regular as EyeOff } from "@fluentui/react-icons";
 import { Button } from "../ui/button";
-import { Slider } from "../ui/slider";
 import { ColorPickerField } from "../ui/color-picker-field";
-import { FontPicker } from "../font-picker";
 import { Text2DFormatting } from "../text2d-formatting";
 
-import { MAX_TEXT_LETTER_SPACING, MIN_TEXT_LETTER_SPACING, clampTextLetterSpacing } from "../../core/interface";
-import type { MaterialKind } from "../../core/interface";
 import { defaultThreeGeometry, type ThreeGeometryKind } from "../../core/protocol/three-geometry-catalog";
 
 import { useI18n } from "../../core/i18n";
@@ -45,6 +45,17 @@ export function SelectedClipProperties({
   controller: EditorController;
 }) {
   const { t } = useI18n();
+  const { state: modules } = useEditor((state) => state.plugins);
+  const moduleObject =
+    selected.geometry?.kind === "module"
+      ? modules
+          .find((item) => item.id === selected.geometry?.module?.moduleId)
+          ?.objects?.find((item) => item.id === selected.geometry?.module?.exportId)
+      : undefined;
+  const builtinKind =
+    selected.kind === "title" ? (selected.textMode === "2d" ? "text2d" : "text") : (selected.geometry?.kind ?? "box");
+  const definition = builtinKind === "module" ? moduleObject : BUILT_IN_OBJECT_PROPERTIES[builtinKind];
+  const properties = definition ? contributionProperties(definition, "object") : {};
   return (
     <>
       <div className="property-base-heading">
@@ -112,95 +123,26 @@ export function SelectedClipProperties({
             <small>{selected.textMode === "2d" ? "CANVAS 2D" : "THREE.TEXT"}</small>
           </div>
           <div className="section-body">
-            <label className="text-editor-field">
-              <span>{t("内容")}</span>
-              <Textarea
-                aria-label={t("テキスト内容")}
-                value={selected.text ?? selected.name}
-                onChange={(event) =>
-                  controller.updateClip(selected.id, {
-                    text: event.target.value,
-                    name:
-                      event.target.value.split("\n")[0].slice(0, 36) ||
-                      (selected.textMode === "2d" ? "2D Text" : "3D Text"),
-                  })
-                }
-              />
-            </label>
-            <FontPicker
-              fonts={state.fonts}
-              value={selected.fontId}
-              variations={selected.fontVariations}
-              onOpen={controller.loadFonts}
-              loadPreview={controller.loadFontPreview}
-              loadVariationAxes={controller.loadFontVariationAxes}
-              onChange={(fontId) => void controller.setTextFont(selected.id, fontId)}
-              onVariationsChange={(variations) => void controller.setTextFontVariations(selected.id, variations)}
+            <ModulePropertyFields
+              properties={Object.fromEntries(
+                Object.entries(properties).filter(([, property]) => property.control !== "button"),
+              )}
+              data={selected}
+              onChange={(key, value) => controller.updateObjectProperty(selected.id, key, value)}
+              font={{
+                fonts: state.fonts,
+                value: selected.fontId,
+                variations: selected.fontVariations,
+                onOpen: controller.loadFonts,
+                loadPreview: controller.loadFontPreview,
+                loadVariationAxes: controller.loadFontVariationAxes,
+                onChange: (fontId) => void controller.setTextFont(selected.id, fontId),
+                onVariationsChange: (variations) => void controller.setTextFontVariations(selected.id, variations),
+              }}
             />
-            <label className="range-field">
-              <span>{t("文字間隔")}</span>
-              <Slider
-                aria-label={t("文字間隔")}
-                value={clampTextLetterSpacing(selected.letterSpacing ?? 0)}
-                min={MIN_TEXT_LETTER_SPACING}
-                max={MAX_TEXT_LETTER_SPACING}
-                step={1}
-                onChange={(event) =>
-                  controller.updateClip(selected.id, {
-                    letterSpacing: clampTextLetterSpacing(Number(event.target.value)),
-                  })
-                }
-              />
-              <output>{clampTextLetterSpacing(selected.letterSpacing ?? 0)}%</output>
-            </label>
             {selected.textMode === "2d" && (
               <Text2DFormatting clip={selected} onChange={(patch) => controller.updateClip(selected.id, patch)} />
             )}
-            <div className="field-grid">
-              <NumberField
-                label="サイズ"
-                value={selected.fontSize ?? 1.2}
-                onChange={(value) => controller.updateClip(selected.id, { fontSize: Math.max(0.01, value) })}
-              />
-              {selected.textMode !== "2d" && (
-                <NumberField
-                  label="奥行き"
-                  value={selected.textDepth ?? 0.12}
-                  onChange={(value) => controller.updateClip(selected.id, { textDepth: Math.max(0, value) })}
-                />
-              )}
-            </div>
-            <ColorPickerField
-              key={selected.id}
-              className="color-field"
-              label={t("色")}
-              aria-label={t("テキスト色")}
-              value={`#${(selected.textColor ?? 0x202020).toString(16).padStart(6, "0")}`}
-              onChange={(value) =>
-                controller.updateClip(selected.id, { textColor: Number.parseInt(value.slice(1), 16) })
-              }
-            />
-            <div className="text-decoration-title">{t("枠線")}</div>
-            <div className="field-grid">
-              <NumberField
-                label="太さ"
-                value={selected.textOutlineWidth ?? (selected.textMode === "2d" ? 0 : 0.02)}
-                suffix={selected.textMode === "2d" ? "px" : ""}
-                minimum={0}
-                step={selected.textMode === "2d" ? 0.5 : undefined}
-                onChange={(value) => controller.updateClip(selected.id, { textOutlineWidth: Math.max(0, value) })}
-              />
-              <ColorPickerField
-                key={selected.id}
-                className="compact-color-field"
-                label={t("色")}
-                aria-label={t("枠線色")}
-                value={`#${(selected.textOutlineColor ?? 0xffffff).toString(16).padStart(6, "0")}`}
-                onChange={(value) =>
-                  controller.updateClip(selected.id, { textOutlineColor: Number.parseInt(value.slice(1), 16) })
-                }
-              />
-            </div>
           </div>
         </div>
       )}
@@ -296,7 +238,7 @@ export function SelectedClipProperties({
                 })
               }
             />
-            <small>WebGPU: StorageBuffer compute / WebGL2: CPU fallback</small>
+            <small>WebGPU: StorageBuffer compute</small>
           </div>
         </div>
       )}
@@ -321,6 +263,9 @@ export function SelectedClipProperties({
                   })
                 }
               >
+                {selected.geometry?.kind === "module" && (
+                  <option value="module">{moduleObject?.name ?? selected.name}</option>
+                )}
                 {GEOMETRY_OPTIONS.map(({ kind, className }) => (
                   <option value={kind} key={kind}>
                     {className}
@@ -328,339 +273,12 @@ export function SelectedClipProperties({
                 ))}
               </Select>
             </label>
-            {selected.geometry?.kind === "shape" && (
-              <ShapePathEditor
-                points={selected.geometry.points2D ?? []}
-                onChange={(points2D) =>
-                  controller.updateClip(selected.id, { geometry: { ...selected.geometry!, points2D } })
-                }
-              />
-            )}
-            <label className="select-field">
-              <span>{t("描画方式")}</span>
-              <Select
-                value={selected.primitive ?? "mesh"}
-                onChange={(event) =>
-                  controller.updateClip(selected.id, {
-                    primitive: event.target.value as NonNullable<typeof selected.primitive>,
-                  })
-                }
-              >
-                <option value="mesh">Mesh</option>
-                <option value="points">Points</option>
-                <option value="line">LineSegments</option>
-                <option value="sprite">Sprite</option>
-              </Select>
-            </label>
-            <label className="select-field">
-              <span>{t("材質")}</span>
-              <Select
-                aria-label={t("マテリアル種類")}
-                value={selected.material?.kind ?? "standard"}
-                onChange={(event) =>
-                  controller.updateClip(selected.id, {
-                    material: { ...selected.material, kind: event.target.value as MaterialKind },
-                  })
-                }
-              >
-                {["basic", "lambert", "phong", "standard", "physical", "toon", "normal"].map((kind) => (
-                  <option value={kind} key={kind}>
-                    {kind}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <ColorPickerField
-              key={selected.id}
-              className="color-field"
-              label={t("色")}
-              aria-label={t("オブジェクト色")}
-              value={`#${(selected.material?.color ?? selected.textColor ?? 0x3d73a0).toString(16).padStart(6, "0")}`}
-              onChange={(value) =>
-                controller.updateClip(selected.id, {
-                  material: { ...selected.material, color: Number.parseInt(value.slice(1), 16) },
-                })
-              }
-            />
-            <div className="field-grid">
-              <ColorPickerField
-                key={selected.id}
-                className="compact-color-field"
-                label={t("発光")}
-                value={`#${(selected.material?.emissive ?? 0).toString(16).padStart(6, "0")}`}
-                onChange={(value) =>
-                  controller.updateClip(selected.id, {
-                    material: { ...selected.material, emissive: Number.parseInt(value.slice(1), 16) },
-                  })
-                }
-              />
-              <NumberField
-                label="発光強度"
-                value={selected.material?.emissiveIntensity ?? 1}
-                onChange={(emissiveIntensity) =>
-                  controller.updateClip(selected.id, { material: { ...selected.material, emissiveIntensity } })
-                }
-              />
-            </div>
-            <div className="text-decoration-title">{t("PBRテクスチャ")}</div>
-            <TextureField
-              label="Base Color"
+            <ModulePropertyFields
+              properties={properties}
+              data={selected}
               assets={state.assets}
-              value={selected.material?.mapAssetId}
-              onChange={(mapAssetId) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, mapAssetId } })
-              }
+              onChange={(key, value) => controller.updateObjectProperty(selected.id, key, value)}
             />
-            <TextureField
-              label="Normal"
-              assets={state.assets}
-              value={selected.material?.normalMapAssetId}
-              onChange={(normalMapAssetId) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, normalMapAssetId } })
-              }
-            />
-            <TextureField
-              label="Roughness"
-              assets={state.assets}
-              value={selected.material?.roughnessMapAssetId}
-              onChange={(roughnessMapAssetId) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, roughnessMapAssetId } })
-              }
-            />
-            <TextureField
-              label="Metalness"
-              assets={state.assets}
-              value={selected.material?.metalnessMapAssetId}
-              onChange={(metalnessMapAssetId) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, metalnessMapAssetId } })
-              }
-            />
-            <TextureField
-              label="Emissive"
-              assets={state.assets}
-              value={selected.material?.emissiveMapAssetId}
-              onChange={(emissiveMapAssetId) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, emissiveMapAssetId } })
-              }
-            />
-            <TextureField
-              label="Alpha"
-              assets={state.assets}
-              value={selected.material?.alphaMapAssetId}
-              onChange={(alphaMapAssetId) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, alphaMapAssetId } })
-              }
-            />
-            <TextureField
-              label="AO"
-              assets={state.assets}
-              value={selected.material?.aoMapAssetId}
-              onChange={(aoMapAssetId) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, aoMapAssetId } })
-              }
-            />
-            <div className="field-grid">
-              <NumberField
-                label="粗さ"
-                value={selected.material?.roughness ?? 0.55}
-                onChange={(roughness) =>
-                  controller.updateClip(selected.id, { material: { ...selected.material, roughness } })
-                }
-              />
-              <NumberField
-                label="金属度"
-                value={selected.material?.metalness ?? 0.08}
-                onChange={(metalness) =>
-                  controller.updateClip(selected.id, { material: { ...selected.material, metalness } })
-                }
-              />
-            </div>
-            {selected.primitive === "points" && (
-              <div className="field-grid">
-                <NumberField
-                  label="点サイズ"
-                  value={selected.material?.pointSize ?? 0.08}
-                  onChange={(pointSize) =>
-                    controller.updateClip(selected.id, { material: { ...selected.material, pointSize } })
-                  }
-                />
-                <label className="checkbox-field">
-                  <Checkbox
-                    checked={selected.material?.sizeAttenuation ?? true}
-                    onChange={(event) =>
-                      controller.updateClip(selected.id, {
-                        material: { ...selected.material, sizeAttenuation: event.target.checked },
-                      })
-                    }
-                  />{" "}
-                  {t("距離減衰")}
-                </label>
-              </div>
-            )}
-            {selected.material?.kind === "phong" && (
-              <NumberField
-                label="光沢"
-                value={selected.material.shininess ?? 30}
-                onChange={(shininess) =>
-                  controller.updateClip(selected.id, { material: { ...selected.material, shininess } })
-                }
-              />
-            )}
-            {selected.material?.kind === "physical" && (
-              <>
-                <div className="field-grid">
-                  <NumberField
-                    label="クリアコート"
-                    value={selected.material.clearcoat ?? 0}
-                    onChange={(clearcoat) =>
-                      controller.updateClip(selected.id, { material: { ...selected.material, clearcoat } })
-                    }
-                  />
-                  <NumberField
-                    label="透過"
-                    value={selected.material.transmission ?? 0}
-                    onChange={(transmission) =>
-                      controller.updateClip(selected.id, { material: { ...selected.material, transmission } })
-                    }
-                  />
-                </div>
-                <div className="field-grid">
-                  <NumberField
-                    label="IOR"
-                    value={selected.material.ior ?? 1.5}
-                    onChange={(ior) => controller.updateClip(selected.id, { material: { ...selected.material, ior } })}
-                  />
-                  <NumberField
-                    label="厚み"
-                    value={selected.material.thickness ?? 0}
-                    onChange={(thickness) =>
-                      controller.updateClip(selected.id, { material: { ...selected.material, thickness } })
-                    }
-                  />
-                </div>
-              </>
-            )}
-            <label className="checkbox-field">
-              <Checkbox
-                checked={selected.castShadow ?? true}
-                onChange={(event) => controller.updateClip(selected.id, { castShadow: event.target.checked })}
-              />{" "}
-              {t("影を落とす")}
-            </label>
-            <label className="checkbox-field">
-              <Checkbox
-                checked={selected.receiveShadow ?? true}
-                onChange={(event) => controller.updateClip(selected.id, { receiveShadow: event.target.checked })}
-              />{" "}
-              {t("影を受ける")}
-            </label>
-            <label className="select-field">
-              <span>{t("面")}</span>
-              <Select
-                value={selected.material?.side ?? "front"}
-                onChange={(event) =>
-                  controller.updateClip(selected.id, {
-                    material: { ...selected.material, side: event.target.value as "front" | "back" | "double" },
-                  })
-                }
-              >
-                <option value="front">Front</option>
-                <option value="back">Back</option>
-                <option value="double">Double</option>
-              </Select>
-            </label>
-            <label className="select-field">
-              <span>{t("ブレンド")}</span>
-              <Select
-                value={selected.material?.blending ?? "normal"}
-                onChange={(event) =>
-                  controller.updateClip(selected.id, {
-                    material: {
-                      ...selected.material,
-                      blending: event.target.value as NonNullable<typeof selected.material>["blending"],
-                    },
-                  })
-                }
-              >
-                <option value="normal">Normal</option>
-                <option value="add">Add</option>
-                <option value="multiply">Multiply</option>
-                <option value="subtract">Subtract</option>
-                <option value="none">None</option>
-              </Select>
-            </label>
-            <div className="field-grid">
-              <label className="checkbox-field">
-                <Checkbox
-                  checked={selected.material?.wireframe ?? false}
-                  onChange={(event) =>
-                    controller.updateClip(selected.id, {
-                      material: { ...selected.material, wireframe: event.target.checked },
-                    })
-                  }
-                />{" "}
-                Wireframe
-              </label>
-              <label className="checkbox-field">
-                <Checkbox
-                  checked={selected.material?.flatShading ?? false}
-                  onChange={(event) =>
-                    controller.updateClip(selected.id, {
-                      material: { ...selected.material, flatShading: event.target.checked },
-                    })
-                  }
-                />{" "}
-                Flat
-              </label>
-            </div>
-            <div className="field-grid">
-              <label className="checkbox-field">
-                <Checkbox
-                  checked={selected.material?.depthTest ?? true}
-                  onChange={(event) =>
-                    controller.updateClip(selected.id, {
-                      material: { ...selected.material, depthTest: event.target.checked },
-                    })
-                  }
-                />{" "}
-                Depth test
-              </label>
-              <label className="checkbox-field">
-                <Checkbox
-                  checked={selected.material?.depthWrite ?? true}
-                  onChange={(event) =>
-                    controller.updateClip(selected.id, {
-                      material: { ...selected.material, depthWrite: event.target.checked },
-                    })
-                  }
-                />{" "}
-                Depth write
-              </label>
-            </div>
-            <NumberField
-              label="Alpha test"
-              value={selected.material?.alphaTest ?? 0}
-              onChange={(alphaTest) =>
-                controller.updateClip(selected.id, { material: { ...selected.material, alphaTest } })
-              }
-            />
-            <div className="text-decoration-title">{t("インスタンス")}</div>
-            <div className="field-grid">
-              <NumberField
-                label="個数"
-                value={selected.instanceCount ?? 1}
-                onChange={(instanceCount) =>
-                  controller.updateClip(selected.id, {
-                    instanceCount: Math.max(1, Math.min(1_000, Math.floor(instanceCount))),
-                  })
-                }
-              />
-              <NumberField
-                label="間隔"
-                value={selected.instanceSpacing ?? 2.5}
-                onChange={(instanceSpacing) => controller.updateClip(selected.id, { instanceSpacing })}
-              />
-            </div>
           </div>
         </div>
       )}

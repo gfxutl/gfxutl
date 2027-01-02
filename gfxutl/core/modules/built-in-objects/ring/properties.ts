@@ -1,0 +1,56 @@
+import { defineObjectProperties } from "../shared/object-properties";
+
+export default defineObjectProperties("ring", "RingGeometry", {
+  argument0: {
+    type: "number",
+    label: "内径",
+    default: 0.6,
+    path: ["geometry", "args", 0],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument1: {
+    type: "number",
+    label: "外径",
+    default: 1.25,
+    path: ["geometry", "args", 1],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument2: {
+    type: "number",
+    label: "径分割",
+    default: 32,
+    path: ["geometry", "args", 2],
+    integer: true,
+    min: 1,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument3: {
+    type: "number",
+    label: "角度分割",
+    default: 1,
+    path: ["geometry", "args", 3],
+    integer: true,
+    min: 1,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument4: {
+    type: "number",
+    label: "開始角度",
+    default: 0,
+    path: ["geometry", "args", 4],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument5: {
+    type: "number",
+    label: "角度範囲",
+    default: 6.283185307179586,
+    path: ["geometry", "args", 5],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+});

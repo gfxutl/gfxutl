@@ -46,6 +46,7 @@ export async function bundleRendererPlugin(
       entry: source.entry,
       moduleCount: remote?.moduleCount ?? source.files.length,
       code: chunk.code,
+      manifest: source.manifest,
       source: source.source,
     };
   } finally {
@@ -65,7 +66,7 @@ function virtualPackagePlugin(source: RendererPluginPackage): RolldownPlugin {
       if (specifier.startsWith("\0")) return null;
       const resolved = resolveImport(specifier, importer?.replace(/^\//, ""), files, fileList);
       if (!resolved)
-        throw new Error(`プラグイン内で解決できないimportです: ${specifier}${importer ? ` (${importer})` : ""}`);
+        throw new Error(`モジュール内で解決できないimportです: ${specifier}${importer ? ` (${importer})` : ""}`);
       return `/${resolved}`;
     },
     load(id) {
@@ -118,3 +119,5 @@ function dirname(path: string) {
 function joinPath(base: string, path: string) {
   return normalizePluginPath(`${base}/${path}`);
 }
+
+export { bundleRendererPlugin as bundleModule };

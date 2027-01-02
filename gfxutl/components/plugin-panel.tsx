@@ -26,7 +26,7 @@ function formatBytes(bytes?: number) {
   return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KiB`;
 }
 
-export function PluginPanel() {
+export function ModulePanel() {
   const { state, controller } = useEditor(
     (value) => ({ fileSystemAccess: value.fileSystemAccess, plugins: value.plugins }),
     shallowEqual,
@@ -56,7 +56,7 @@ export function PluginPanel() {
     <div className="plugin-panel" onContextMenu={(event) => event.stopPropagation()}>
       <header className="plugin-panel-heading">
         <PlugConnected16Regular />
-        <h2>{t("レンダラープラグイン")}</h2>
+        <h2>{t("モジュール")}</h2>
       </header>
       <section className="plugin-panel-intro" aria-labelledby={`${id}-add`}>
         <div className="plugin-section-heading">
@@ -64,10 +64,10 @@ export function PluginPanel() {
           <h3 id={`${id}-add`}>{t("GitHubから追加")}</h3>
           <span className="plugin-provider">jsDelivr</span>
         </div>
-        <p>{t("公開GitHubリポジトリからjsDelivr経由でプラグインを読み込めます。")}</p>
+        <p>{t("公開GitHubリポジトリからjsDelivr経由でモジュールを読み込めます。")}</p>
         <form
           className="plugin-github-form"
-          aria-label={t("GitHubからプラグインを追加")}
+          aria-label={t("GitHubからモジュールを追加")}
           aria-busy={loading}
           aria-describedby={error ? `${id}-error` : undefined}
           onSubmit={async (event) => {
@@ -79,10 +79,10 @@ export function PluginPanel() {
               setLoading(true);
               const loaded = await controller.loadGitHubRendererPlugin(repository, ref, path);
               const plugin = controller.getSnapshot().plugins.find((item) => item.id === githubPluginId(requested));
-              if (loaded) setNotice(t("プラグインを追加しました"));
+              if (loaded) setNotice(t("モジュールを追加しました"));
               else if (plugin?.error) setError(t(plugin.error));
             } catch (cause) {
-              setError(cause instanceof Error ? t(cause.message) : t("プラグインを読み込めませんでした"));
+              setError(cause instanceof Error ? t(cause.message) : t("モジュールを読み込めませんでした"));
             } finally {
               setLoading(false);
             }
@@ -130,7 +130,7 @@ export function PluginPanel() {
                 <p id={`${id}-ref-help`}>{t("リビジョン省略時は最新リリース、なければ既定ブランチを使用します。")}</p>
               </div>
               <div className="plugin-field">
-                <label htmlFor={`${id}-path`}>{t("プラグインのディレクトリ")}</label>
+                <label htmlFor={`${id}-path`}>{t("モジュールのディレクトリ")}</label>
                 <Input
                   id={`${id}-path`}
                   placeholder={t("リポジトリのルート")}
@@ -186,7 +186,7 @@ export function PluginPanel() {
           <p id={`${id}-local-help`}>
             {t(
               state.fileSystemAccess
-                ? "端末上のプラグインも追加できます。"
+                ? "端末上のモジュールも追加できます。"
                 : "この環境ではローカルディレクトリの選択に対応していません。",
             )}
           </p>
@@ -195,15 +195,15 @@ export function PluginPanel() {
       <section className="plugin-installed" aria-labelledby={`${id}-installed`}>
         <div className="plugin-section-heading">
           <h3 id={`${id}-installed`}>{t("追加済み")}</h3>
-          <span className="plugin-count" aria-label={t("{count} 個のプラグイン", { count: state.plugins.length })}>
+          <span className="plugin-count" aria-label={t("{count} 個のモジュール", { count: state.plugins.length })}>
             {state.plugins.length}
           </span>
         </div>
         {!state.plugins.length && (
           <div className="plugin-empty">
             <PlugConnected16Regular />
-            <strong>{t("プラグインはまだありません")}</strong>
-            <p>{t("GitHubリポジトリを指定するか、プラグインのディレクトリを選択してください")}</p>
+            <strong>{t("モジュールはまだありません")}</strong>
+            <p>{t("GitHubリポジトリを指定するか、モジュールのディレクトリを選択してください")}</p>
           </div>
         )}
         <div className="plugin-list">
@@ -229,6 +229,12 @@ export function PluginPanel() {
                     {plugin.version && <small title={plugin.version}>{plugin.version}</small>}
                   </div>
                 </div>
+                {plugin.status === "active" &&
+                  (plugin.objects ?? []).map((object) => (
+                    <Button key={object.id} onClick={() => controller.addModuleObject(plugin.id, object.id)}>
+                      {object.name} {t("を追加")}
+                    </Button>
+                  ))}
                 <div className="plugin-card-origin">
                   <span className="plugin-origin-kind">{plugin.source ? "GitHub" : t("ローカルディレクトリ")}</span>
                   <span className={`plugin-status ${plugin.status}`} role="status">
@@ -258,7 +264,7 @@ export function PluginPanel() {
                     {t(
                       plugin.status === "loading"
                         ? "ソースと依存パッケージを取得しています…"
-                        : "プラグインを準備しています…",
+                        : "モジュールを準備しています…",
                     )}
                   </p>
                 ) : (
@@ -302,3 +308,5 @@ export function PluginPanel() {
     </div>
   );
 }
+
+export { ModulePanel as PluginPanel };

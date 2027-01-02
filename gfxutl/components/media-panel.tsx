@@ -475,7 +475,7 @@ export function MediaPanel() {
           {t("収録")}
           {recordingBusy && <span className="recording-tab-dot" aria-label={t("収録中")} />}
         </Tab>
-        <Tab value="plugins">{t("プラグイン")}</Tab>
+        <Tab value="plugins">{t("モジュール")}</Tab>
         <Tab value="export">{t("書き出し")}</Tab>
         <Tab value="settings">{t("設定")}</Tab>
       </TabList>

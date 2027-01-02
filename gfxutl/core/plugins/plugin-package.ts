@@ -1,3 +1,4 @@
+import { readModuleManifest } from "../modules/module-validation";
 import type { RendererPluginFile, RendererPluginPackage } from "./plugin-types";
 
 const SOURCE_EXTENSIONS = new Set(["js", "mjs", "cjs", "jsx", "ts", "tsx", "json"]);
@@ -35,11 +36,11 @@ export async function readRendererPluginPackage(directory: FileSystemDirectoryHa
   await walkPluginDirectory(directory, "", async (path, file) => {
     const extension = path.split(".").pop()?.toLocaleLowerCase() ?? "";
     if (!SOURCE_EXTENSIONS.has(extension)) return;
-    if (file.size > MAX_FILE_BYTES) throw new Error(`${path} がプラグインのファイル上限（4 MiB）を超えています`);
+    if (file.size > MAX_FILE_BYTES) throw new Error(`${path} がモジュールのファイル上限（4 MiB）を超えています`);
     totalBytes += file.size;
-    if (totalBytes > MAX_PACKAGE_BYTES) throw new Error("プラグインが読込上限（64 MiB）を超えています");
+    if (totalBytes > MAX_PACKAGE_BYTES) throw new Error("モジュールが読込上限（64 MiB）を超えています");
     files.push({ path, source: await file.text() });
-    if (files.length > MAX_FILES) throw new Error("プラグインのモジュール数が上限（4096）を超えています");
+    if (files.length > MAX_FILES) throw new Error("モジュールのモジュール数が上限（4096）を超えています");
   });
   const resolvedEntry = resolveVirtualModule(entry, files);
   if (!resolvedEntry) throw new Error(`エントリーポイント ${entry} が見つかりません`);
@@ -50,13 +51,14 @@ export async function readRendererPluginPackage(directory: FileSystemDirectoryHa
     ...(typeof manifest.version === "string" ? { version: manifest.version } : {}),
     entry: resolvedEntry,
     files,
+    manifest: readModuleManifest(manifest.gfxutl),
   };
 }
 
 export function resolveRendererPluginEntry(manifest: PackageManifest) {
-  const gfxutl =
-    manifest.gfxutl && typeof manifest.gfxutl === "object" ? (manifest.gfxutl as Record<string, unknown>) : undefined;
+  const gfxutl = readModuleManifest(manifest.gfxutl);
   const candidates = [
+    gfxutl?.entry,
     typeof gfxutl?.renderer === "string" ? gfxutl.renderer : undefined,
     resolveConditionalExport(
       manifest.exports && typeof manifest.exports === "object" && !Array.isArray(manifest.exports)
@@ -129,3 +131,5 @@ async function walkPluginDirectory(
     }
   }
 }
+
+export { readRendererPluginPackage as readModulePackage, resolveRendererPluginEntry as resolveModuleEntry };

@@ -38,7 +38,8 @@ export function shaderEffectStructure(effects: readonly ClipEffect[]) {
     filterRegion: effect.filterRegion ? true : undefined,
     params: Object.fromEntries(
       Object.entries(effect.params).filter(
-        ([key]) => !colorParameter.test(key) && !scalarParameters[effect.kind]?.includes(key),
+        ([key]) =>
+          (effect.kind === "module" || !colorParameter.test(key)) && !scalarParameters[effect.kind]?.includes(key),
       ),
     ),
   }));

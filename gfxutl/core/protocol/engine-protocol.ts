@@ -144,7 +144,7 @@ export type EngineResponse = EngineResponsePayload & { generation?: number };
 type EngineResponsePayload =
   | {
       type: "ready";
-      backend: "webgpu" | "webgl2";
+      backend: "webgpu";
       mediaBunnyReady: boolean;
       cameraProjection: "orthographic" | "perspective";
     }
@@ -210,4 +210,4 @@ type EngineResponsePayload =
       rendererStats?: RendererStats;
       videoFramesReady?: number;
     }
-  | { type: "error"; message: string; requestId?: string };
+  | { type: "error"; message: string; requestId?: string; engineUnavailable?: boolean };

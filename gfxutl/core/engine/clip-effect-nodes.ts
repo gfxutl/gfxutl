@@ -1,3 +1,6 @@
+import { numericPropertyParameters, modulePropertyValues } from "../modules/module-properties";
+import type { ModuleRegistry } from "./module-registry";
+import { moduleParameterValues } from "../modules/module-validation";
 import * as THREE from "three/webgpu";
 import {
   abs,
@@ -74,10 +77,11 @@ const OFFSCREEN_EFFECTS = new Set<ClipEffect["kind"]>([
 ]);
 
 export function clipEffectChangesAlpha(effect: ClipEffect) {
-  return ALPHA_EFFECTS.has(effect.kind);
+  return effect.kind === "module" || ALPHA_EFFECTS.has(effect.kind);
 }
 
 export interface ClipEffectNodeOptions {
+  modules?: ModuleRegistry;
   resources?: OwnedResources;
   sample: TextureSampler;
   effects: readonly ClipEffect[];
@@ -138,6 +142,7 @@ function lumaEdge(sample: TextureSampler, coordinates: Node, texel: Node, radius
  */
 export function applyClipEffectNodes({
   resources,
+  modules,
   sample,
   effects,
   filterMasks,
@@ -150,6 +155,9 @@ export function applyClipEffectNodes({
 }: ClipEffectNodeOptions) {
   let rgba: Node = input ?? sample(coordinates);
   for (const effect of effects) {
+    if (effect.enabled === false) continue;
+    const moduleEffect = effect.kind === "module" ? modules?.effect(effect.module) : undefined;
+    if (effect.kind === "module" && !moduleEffect) continue;
     if (effect.kind === "transform" || effect.kind === "meshDeform") continue;
     const previous = rgba;
     const p = effect.params;
@@ -158,13 +166,37 @@ export function applyClipEffectNodes({
     const rgb = (prefix = "", fallback: [number, number, number] = [100, 100, 100]) =>
       resolveColor ? resolveColor(effect, prefix, fallback) : rgbParam(p, prefix, fallback);
     let next = rgba;
-    const offscreen: any = OFFSCREEN_EFFECTS.has(effect.kind) ? createEffectTarget(rgba) : null;
+    const offscreen: any =
+      moduleEffect?.definition.offscreen || OFFSCREEN_EFFECTS.has(effect.kind) ? createEffectTarget(rgba) : null;
     if (offscreen) resources?.own(offscreen);
     const effectSample: TextureSampler = offscreen
       ? (sampleCoordinates) => offscreen.sample(sampleCoordinates)
       : sample;
 
-    if (effect.kind === "pixelate") {
+    if (moduleEffect) {
+      const params = moduleParameterValues(numericPropertyParameters(moduleEffect.definition), effect.params);
+      const values = effect.kind === "module" ? modulePropertyValues(moduleEffect.definition, effect.values) : {};
+      next = moduleEffect.definition.apply({
+        input: rgba,
+        coordinates,
+        texel,
+        sample: effectSample,
+        params,
+        values,
+        scalar: (key, fallback) =>
+          typeof values[key] === "number"
+            ? float(values[key])
+            : resolveScalar
+              ? resolveScalar(effect, key, params[key] ?? fallback)
+              : float(params[key] ?? fallback),
+        api: moduleEffect.api,
+        own: (resource) => {
+          if (!resources) throw new Error("Effect resources require an owner");
+          return resources.own(resource);
+        },
+      });
+      if (!next?.isNode) throw new Error("Module effect apply() must return a TSL node");
+    } else if (effect.kind === "pixelate") {
       const cells = Math.max(1, p.size ?? 8);
       next = effectSample(coordinates.mul(cells).floor().add(0.5).div(cells));
     } else if (effect.kind === "brightness")

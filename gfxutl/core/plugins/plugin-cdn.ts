@@ -1,3 +1,4 @@
+import { readModuleManifest } from "../modules/module-validation";
 import { normalizePluginPath, resolveRendererPluginEntry } from "./plugin-package";
 import type { GitHubPluginSource, RendererPluginPackage } from "./plugin-types";
 
@@ -54,7 +55,7 @@ export function resolveGitHubPluginSource(input: string, ref = "", path = ""): G
   if (!/^[\p{L}\p{N}_./+-]+$/u.test(version) || version.includes(".."))
     throw new Error("ブランチ・タグ・コミットの指定が正しくありません");
   const directory = normalizePluginPath((path.trim() || inferredPath).replace(/(^|\/)package\.json$/, ""));
-  if (/[?#\u0000]/.test(directory)) throw new Error("プラグインのディレクトリ指定が正しくありません");
+  if (/[?#\u0000]/.test(directory)) throw new Error("モジュールのディレクトリ指定が正しくありません");
   return { kind: "github", repository, ref: version, path: directory };
 }
 
@@ -128,7 +129,7 @@ export class JsDelivrPluginResolver {
   async readPackage(): Promise<RendererPluginPackage> {
     const root = await this.rootContext();
     const entryUrl = await this.resolveFile(resolveRendererPluginEntry(root.manifest), root);
-    if (!entryUrl) throw new Error("GitHub上にプラグインのエントリーポイントが見つかりません");
+    if (!entryUrl) throw new Error("GitHub上にモジュールのエントリーポイントが見つかりません");
     const entry = decodeURIComponent(entryUrl.slice(root.base.length));
     return {
       id: githubPluginId(this.source),
@@ -138,6 +139,7 @@ export class JsDelivrPluginResolver {
           : this.source.repository,
       version: typeof root.manifest.version === "string" ? root.manifest.version : undefined,
       entry,
+      manifest: readModuleManifest(root.manifest.gfxutl),
       source: this.source,
       files: [
         { path: "package.json", source: (await this.text(`${root.base}package.json`))! },
@@ -148,7 +150,7 @@ export class JsDelivrPluginResolver {
 
   async resolve(specifier: string, importer?: string): Promise<string> {
     const context = importer ? this.contexts.get(importer) : await this.rootContext();
-    if (!context) throw new Error(`プラグインのimport元を解決できません: ${importer}`);
+    if (!context) throw new Error(`モジュールのimport元を解決できません: ${importer}`);
     let target = context;
     let path: string;
     if (!importer || specifier.startsWith(".") || specifier.startsWith("/")) {
@@ -175,14 +177,14 @@ export class JsDelivrPluginResolver {
       path = packageEntry(target.manifest, parts.join("/"));
     }
     const resolved = await this.resolveFile(path, target);
-    if (!resolved) throw new Error(`プラグイン内で解決できないimportです: ${specifier}`);
+    if (!resolved) throw new Error(`モジュール内で解決できないimportです: ${specifier}`);
     return resolved;
   }
 
   async load(url: string) {
     if (!this.contexts.has(url)) return null;
     const contents = await this.text(url);
-    if (contents === undefined) throw new Error(`プラグインのファイルを取得できません: ${url}`);
+    if (contents === undefined) throw new Error(`モジュールのファイルを取得できません: ${url}`);
     return url.endsWith(".json")
       ? { code: `export default ${JSON.stringify(JSON.parse(contents))};`, moduleType: "js" as const }
       : contents;
@@ -271,7 +273,7 @@ export class JsDelivrPluginResolver {
           bytes += chunk.value.byteLength;
           if (bytes > MAX_FILE_BYTES) {
             await reader.cancel();
-            throw new Error("プラグインのファイル上限（4 MiB）を超えています");
+            throw new Error("モジュールのファイル上限（4 MiB）を超えています");
           }
           contents += decoder.decode(chunk.value, { stream: true });
         }
@@ -283,10 +285,10 @@ export class JsDelivrPluginResolver {
       contents = await response.text();
       bytes = new TextEncoder().encode(contents).byteLength;
     }
-    if (bytes > MAX_FILE_BYTES) throw new Error("プラグインのファイル上限（4 MiB）を超えています");
+    if (bytes > MAX_FILE_BYTES) throw new Error("モジュールのファイル上限（4 MiB）を超えています");
     this.totalBytes += bytes;
-    if (this.totalBytes > MAX_PACKAGE_BYTES) throw new Error("プラグインが読込上限（64 MiB）を超えています");
-    if (++this.fileCount > MAX_FILES) throw new Error("プラグインのモジュール数が上限（4096）を超えています");
+    if (this.totalBytes > MAX_PACKAGE_BYTES) throw new Error("モジュールが読込上限（64 MiB）を超えています");
+    if (++this.fileCount > MAX_FILES) throw new Error("モジュールのモジュール数が上限（4096）を超えています");
     return contents;
   }
 }
@@ -294,3 +296,5 @@ export class JsDelivrPluginResolver {
 export async function readGitHubRendererPluginPackage(source: GitHubPluginSource, options: FetchOptions = {}) {
   return new JsDelivrPluginResolver(source, options).readPackage();
 }
+
+export { JsDelivrPluginResolver as JsDelivrModuleResolver, readGitHubRendererPluginPackage as readGitHubModulePackage };

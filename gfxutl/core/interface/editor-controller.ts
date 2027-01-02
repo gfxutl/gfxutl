@@ -1,3 +1,15 @@
+import { BUILT_IN_OBJECT_PROPERTIES } from "../modules/built-in-objects";
+import {
+  applyModulePropertyDefaults,
+  contributionProperties,
+  numericPropertyParameters,
+  modulePropertyValues,
+  updateModuleProperty,
+  type ModulePropertyValue,
+} from "../modules/module-properties";
+import { objectProperties, effectProperties } from "../modules/module-catalog";
+import type { ModuleReference } from "../modules/module-types";
+import { moduleParameterValues } from "../modules/module-validation";
 import { applySceneClipEffects } from "../domain/scene-clip-effects";
 import { evaluateCameraAtTime, transformCamera, cameraKeyframeValues } from "../domain/camera-transforms";
 import { ProjectPersistence } from "./services/project-persistence";
@@ -135,6 +147,11 @@ export class EditorController {
   private plugins: EditorPluginService;
   loadGitHubRendererPlugin = (...args: Parameters<EditorPluginService["loadGitHubRendererPlugin"]>) =>
     this.plugins.loadGitHubRendererPlugin(...args);
+  loadModule = () => this.plugins.loadRendererPlugin();
+  loadGitHubModule = (repository: string, ref = "", path = "") =>
+    this.plugins.loadGitHubRendererPlugin(repository, ref, path);
+  reloadModule = (id: string) => this.plugins.reloadRendererPlugin(id);
+  removeModule = (id: string) => this.plugins.removeRendererPlugin(id);
   loadRendererPlugin = (...args: Parameters<EditorPluginService["loadRendererPlugin"]>) =>
     this.plugins.loadRendererPlugin(...args);
   reloadRendererPlugin = (...args: Parameters<EditorPluginService["reloadRendererPlugin"]>) =>
@@ -605,7 +622,7 @@ export class EditorController {
           error: t(
             plugin.source
               ? "再読込でGitHubから復元できます"
-              : "再利用するにはプラグインのディレクトリを選択してください",
+              : "再利用するにはモジュールのディレクトリを選択してください",
           ),
         })),
         selectedClipId: null,
@@ -1000,6 +1017,7 @@ export class EditorController {
       if (!this.state.plugins.some((plugin) => plugin.id === message.plugin.id)) return;
       this.update({ plugins: upsertPlugin(this.state.plugins, message.plugin) });
     } else if (message.type === "error") {
+      if (message.engineUnavailable) this.update({ engine: "unsupported" });
       this.toast(message.message);
     }
   }
@@ -2633,15 +2651,10 @@ export class EditorController {
       rotationX: 0,
       rotationY: 0,
       opacity: 100,
-      fontSize: 1.2,
-      letterSpacing: 0,
-      textDepth: is2D ? undefined : 0.12,
-      textColor: 0x202020,
-      textOutlineColor: 0xffffff,
-      textOutlineWidth: is2D ? 0 : 0.02,
-      fontFamily: is2D ? "sans-serif" : "Helvetiker",
     };
-    this.insertObjectClip(clip);
+    this.insertObjectClip(
+      applyModulePropertyDefaults(clip, BUILT_IN_OBJECT_PROPERTIES[is2D ? "text2d" : "text"].properties),
+    );
   };
 
   /** Backwards-compatible API: the original Text object is now explicitly 3D Text. */
@@ -2757,15 +2770,32 @@ export class EditorController {
   addGeometryObject = (
     kind: GeometryKind,
     placement?: Partial<Pick<ContextMenuState, "time" | "timelineY" | "positionX" | "positionY">>,
+    module?: ModuleReference,
   ) => {
     if (kind === "text") return this.addTextObject(placement);
+    const contribution = module
+      ? this.state.plugins
+          .find((item) => item.id === module.moduleId && item.status === "active")
+          ?.objects?.find((item) => item.id === module.exportId)
+      : undefined;
+    if (kind === "module" && !contribution) return;
     const id = crypto.randomUUID();
     const start = this.snapTime(placement?.time ?? this.state.currentTime);
     const stagger = this.objectStagger(start, placement?.positionX ?? 0, placement?.positionY ?? 0);
     const geometry = isThreeGeometryKind(kind)
       ? defaultThreeGeometry(`${id}:geometry`, kind)
-      : { id: `${id}:geometry`, kind };
-    const name = isThreeGeometryKind(kind) ? threeGeometryClassName(kind) : kind;
+      : {
+          id: `${id}:geometry`,
+          kind,
+          ...(module
+            ? {
+                module,
+                params: moduleParameterValues(numericPropertyParameters(contribution!)),
+                values: modulePropertyValues(contribution!),
+              }
+            : {}),
+        };
+    const name = contribution?.name ?? (isThreeGeometryKind(kind) ? threeGeometryClassName(kind) : kind);
     const clip: TimelineClip = {
       id,
       name,
@@ -2786,18 +2816,11 @@ export class EditorController {
       rotationY: 0,
       opacity: 100,
       textColor: 0x3d73a0,
-      material: {
-        kind: kind === "shape" ? "basic" : "standard",
-        color: 0x3d73a0,
-        roughness: 0.55,
-        metalness: 0.08,
-        side: "double",
-      },
-      castShadow: kind !== "shape",
-      receiveShadow: kind !== "shape",
       geometry,
     };
-    this.insertObjectClip(clip);
+    const properties =
+      kind === "module" ? contributionProperties(contribution!, "object") : BUILT_IN_OBJECT_PROPERTIES[kind].properties;
+    this.insertObjectClip(applyModulePropertyDefaults(clip, properties));
   };
 
   private objectStagger(time: number, x: number, y: number) {
@@ -3003,7 +3026,55 @@ export class EditorController {
     if (clip) this.updateClip(clipId, { masks: (clip.masks ?? []).filter((mask) => mask.id !== maskId) });
   };
 
-  addEffect = (clipId: string, kind: ClipEffectKind) => {
+  updateObjectProperty = (clipId: string, key: string, value: ModulePropertyValue) => {
+    const clip = this.state.clips.find((clip) => clip.id === clipId);
+    if (!clip) return;
+    const properties = objectProperties(clip, this.state.plugins);
+    const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
+    if (!property) throw new Error(`Unknown module property: ${key}`);
+    const next = updateModuleProperty(applyModulePropertyDefaults(clip, properties), property, value);
+    this.updateClip(
+      clipId,
+      Object.fromEntries(Object.entries(next).filter(([field, value]) => value !== clip[field as keyof TimelineClip])),
+    );
+  };
+
+  updateEffectProperty = (clipId: string, effectId: string, key: string, value: ModulePropertyValue) => {
+    const clip = this.state.clips.find((clip) => clip.id === clipId);
+    const effect = clip?.effects?.find((effect) => effect.id === effectId);
+    if (!clip || !effect || clip.locked) return;
+    const properties = effectProperties(effect, this.state.plugins);
+    const property = Object.hasOwn(properties, key) ? properties[key] : undefined;
+    if (!property) throw new Error(`Unknown module property: ${key}`);
+    const next = updateModuleProperty(effect, property, value);
+    this.updateClip(clipId, { effects: clip.effects!.map((item) => (item.id === effectId ? next : item)) });
+  };
+
+  addModuleObject = (moduleId: string, exportId: string) =>
+    this.addGeometryObject("module", undefined, { moduleId, exportId });
+
+  addModuleEffect = (clipId: string, moduleId: string, exportId: string) => {
+    const contribution = this.state.plugins
+      .find((item) => item.id === moduleId && item.status === "active")
+      ?.effects?.find((item) => item.id === exportId);
+    if (!contribution) return;
+    const effect: ClipEffect = {
+      id: crypto.randomUUID(),
+      kind: "module",
+      name: contribution.name,
+      enabled: true,
+      module: { moduleId, exportId },
+      params: moduleParameterValues(numericPropertyParameters(contribution)),
+      values: modulePropertyValues(contribution),
+    };
+    this.commitEdit({
+      clips: this.state.clips.map((clip) =>
+        clip.id === clipId ? { ...clip, effects: [...(clip.effects ?? []), effect] } : clip,
+      ),
+    });
+  };
+
+  addEffect = (clipId: string, kind: Exclude<ClipEffectKind, "module">) => {
     const effect = createCatalogEffect(kind, t);
     this.commitEdit({
       clips: this.state.clips.map((clip) =>
@@ -3027,7 +3098,21 @@ export class EditorController {
                   ? ({
                       ...effect,
                       ...patch,
-                      params: patch.params ? normalizeEffectParameters(effect.kind, patch.params) : effect.params,
+                      params: patch.params
+                        ? effect.kind === "module"
+                          ? moduleParameterValues(
+                              numericPropertyParameters(
+                                this.state.plugins
+                                  .find((item) => item.id === effect.module.moduleId)
+                                  ?.effects?.find((item) => item.id === effect.module.exportId) ?? {
+                                  id: effect.module.exportId,
+                                  name: effect.name,
+                                },
+                              ),
+                              patch.params,
+                            )
+                          : normalizeEffectParameters(effect.kind, patch.params)
+                        : effect.params,
                     } as ClipEffect)
                   : effect,
               ),

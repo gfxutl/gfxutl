@@ -1,3 +1,5 @@
+import type { ModulePropertyValues } from "../modules/module-properties";
+import type { ModuleReference } from "../modules/module-types";
 import type { EffectKind, CatalogEffect } from "./effect-catalog";
 
 import type { FontVariationSettings } from "../fonts/font-variation";
@@ -17,6 +19,7 @@ export interface ExportSettings {
 }
 
 export type GeometryKind =
+  | "module"
   | "box"
   | "capsule"
   | "circle"
@@ -52,6 +55,9 @@ export type TextAlignment = "left" | "center" | "right";
 export interface GeometrySpec {
   id: string;
   kind: GeometryKind;
+  module?: ModuleReference;
+  params?: Record<string, number>;
+  values?: ModulePropertyValues;
   args?: number[];
   points2D?: Array<[number, number]>;
   holes?: Array<Array<[number, number]>>;
@@ -156,7 +162,7 @@ export interface SceneObjectSpec {
   primitive?: "mesh" | "points" | "line" | "sprite";
 }
 
-export type ClipEffectKind = EffectKind;
+export type ClipEffectKind = EffectKind | "module";
 
 export interface FilterRegion {
   centerX: number;
@@ -168,7 +174,17 @@ export interface FilterRegion {
   aspect: number;
 }
 
-export type ClipEffect<K extends ClipEffectKind = ClipEffectKind> = CatalogEffect<K> & {
+export type ClipEffect<K extends ClipEffectKind = ClipEffectKind> = (K extends EffectKind
+  ? CatalogEffect<K>
+  : {
+      id: string;
+      kind: "module";
+      name: string;
+      enabled: boolean;
+      module: ModuleReference;
+      params: Record<string, number>;
+      values?: ModulePropertyValues;
+    }) & {
   /** Worker-evaluated screen-space bounds when this effect comes from a filter object. */
   filterRegion?: FilterRegion;
 };

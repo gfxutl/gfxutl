@@ -1,9 +1,17 @@
-import * as THREE from "three/webgpu";
+import {
+  applyModulePropertyDefaults,
+  numericPropertyParameters,
+  modulePropertyValues,
+} from "../modules/module-properties";
+import * as TSL from "three/tsl";
+import type { ModuleRegistry } from "./module-registry";
+import { moduleParameterValues } from "../modules/module-validation";
+import * as THREE from "../rendering/three-library";
 import type { GeometrySpec } from "../protocol/engine-protocol";
 import type { FontVariationSettings } from "../fonts/font-variation";
 import { fontVariationCss, fontVariationWeight } from "../fonts/font-variation";
 import { registerGfxTextFont, registerGfxTextFontVariation, releaseGfxTextFonts } from "./gfx-text-geometry";
-import { loadBuiltInObjectClass } from "./built-in-objects/object-loader";
+import { loadBuiltInObjectModule } from "../modules/built-in-objects/loader";
 
 export { GFX_TEXT_ATTRIBUTES, GfxTextGeometry, getGfxTextFontCacheInfo } from "./gfx-text-geometry";
 
@@ -60,7 +68,20 @@ export function releaseLocalFonts(fontIds?: string[]) {
 }
 
 /** Dynamically imports the matching object ESM and creates its geometry. */
-export async function createGeometry(spec: GeometrySpec): Promise<THREE.BufferGeometry> {
-  const ObjectClass = await loadBuiltInObjectClass(spec.kind);
-  return await ObjectClass.createGeometry(spec, createGeometry);
+export async function createGeometry(spec: GeometrySpec, registry?: ModuleRegistry): Promise<THREE.BufferGeometry> {
+  const definition =
+    spec.kind === "module" ? registry?.object(spec.module!)?.definition : await loadBuiltInObjectModule(spec.kind);
+  if (!definition) throw new Error(`Object module is unavailable: ${spec.module?.moduleId}`);
+  const normalized =
+    spec.kind === "module"
+      ? {
+          ...spec,
+          params: moduleParameterValues(numericPropertyParameters(definition), spec.params),
+          values: modulePropertyValues(definition, spec.values),
+        }
+      : applyModulePropertyDefaults({ kind: "object", geometry: spec }, definition.properties ?? {}).geometry;
+  return await definition.createGeometry(normalized, (source) => createGeometry(source, registry), {
+    three: THREE,
+    tsl: TSL,
+  });
 }

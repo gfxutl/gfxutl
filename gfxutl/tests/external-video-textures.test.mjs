@@ -10,10 +10,11 @@ import { NodeSampledTexture } from "three/src/renderers/common/nodes/NodeSampled
 
 const loader = await createModuleLoader();
 after(() => loader.close());
+const { WebGpuRenderer } = await loader.import("/core/rendering/webgpu-renderer.ts");
 const { enableExternalVideoTextures } = await loader.import("/core/engine/external-video-textures.ts");
 
 function setup() {
-  const renderer = new THREE.WebGPURenderer({ canvas: { width: 16, height: 9, style: {} } });
+  const renderer = new WebGpuRenderer({ canvas: { width: 16, height: 9, style: {} } });
   // Exercise Three's real texture/binding managers and WGSL generator. Only the
   // GPU device is a stub; no browser, GPU, canvas context or codec is started.
   renderer.hasFeature = () => false;
@@ -184,8 +185,5 @@ test("ordinary textures keep their shader and backend upload paths; installation
   backend.textureUtils.createTexture = (...args) => calls.push(args);
   backend.createTexture(texture, { width: 16, height: 9 });
   assert.equal(calls[0][0], texture);
-  const webgl = { isWebGPUBackend: false };
-  enableExternalVideoTextures({ backend: webgl });
-  assert.deepEqual(webgl, { isWebGPUBackend: false });
   texture.dispose();
 });

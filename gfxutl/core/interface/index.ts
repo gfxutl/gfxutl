@@ -33,3 +33,5 @@ export {
   textLetterSpacingDistance,
 } from "../domain/text-spacing";
 export { shouldHandleEditorHistoryShortcut } from "./editor-history-shortcut";
+
+export type * from "../modules/module-types";

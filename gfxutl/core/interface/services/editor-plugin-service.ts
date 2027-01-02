@@ -4,8 +4,7 @@ import { EngineClient } from "../engine-client";
 
 import { removePluginDirectory, savePluginDirectory } from "../../persistence/handle-project-store";
 
-import { readRendererPluginPackage } from "../../plugins/plugin-package";
-import { bundleRendererPlugin } from "../../plugins/plugin-bundler";
+import { readModulePackage as readRendererPluginPackage, bundleModule as bundleRendererPlugin } from "../../modules";
 import { githubPluginId, readGitHubRendererPluginPackage, resolveGitHubPluginSource } from "../../plugins/plugin-cdn";
 import type { RendererPluginPackage } from "../../plugins/plugin-types";
 import { translateCurrent as t } from "../../i18n/locale";
@@ -83,7 +82,7 @@ export class EditorPluginService {
       return loaded.status === "active";
     } catch (error) {
       if (operation?.signal.aborted || (error as DOMException).name === "AbortError") return false;
-      const message = error instanceof Error ? error.message : t("プラグインを読み込めませんでした");
+      const message = error instanceof Error ? error.message : t("モジュールを読み込めませんでした");
       const current = this.host.getState().plugins.find((plugin) => plugin.id === id);
       if (current) {
         this.host.update({
@@ -117,7 +116,7 @@ export class EditorPluginService {
       if (generation !== this.generation) return;
       const loaded = await this.activateRendererPluginPackage(plugin);
       if (loaded.status === "active") this.host.notify(t("{name} を読み込みました", { name: loaded.name }));
-      else this.host.notify(`${loaded.name}: ${loaded.error ?? t("プラグインを読み込めませんでした")}`);
+      else this.host.notify(`${loaded.name}: ${loaded.error ?? t("モジュールを読み込めませんでした")}`);
     } catch (error) {
       if (generation !== this.generation || (error as DOMException).name === "AbortError") return;
       if (pendingPlugin)
@@ -129,11 +128,11 @@ export class EditorPluginService {
             entry: pendingPlugin.entry,
             status: "error",
             moduleCount: pendingPlugin.files.length,
-            error: error instanceof Error ? error.message : t("プラグインを読み込めませんでした"),
+            error: error instanceof Error ? error.message : t("モジュールを読み込めませんでした"),
           }),
         });
       if ((error as DOMException).name !== "AbortError")
-        this.host.notify(error instanceof Error ? error.message : t("プラグインを読み込めませんでした"));
+        this.host.notify(error instanceof Error ? error.message : t("モジュールを読み込めませんでした"));
     }
   };
 
@@ -143,7 +142,7 @@ export class EditorPluginService {
     if (source) return this.loadGitHubRendererPlugin(source.repository, source.ref, source.path);
     const directory = this.pluginDirectories.get(pluginId);
     if (!directory) {
-      this.host.notify(t("このプラグインのディレクトリをもう一度選択してください"));
+      this.host.notify(t("このモジュールのディレクトリをもう一度選択してください"));
       return;
     }
     try {
@@ -159,10 +158,10 @@ export class EditorPluginService {
           plugins: upsertPlugin(this.host.getState().plugins, {
             ...current,
             status: "error",
-            error: error instanceof Error ? error.message : t("プラグインを再読み込みできませんでした"),
+            error: error instanceof Error ? error.message : t("モジュールを再読み込みできませんでした"),
           }),
         });
-      this.host.notify(error instanceof Error ? error.message : t("プラグインを再読み込みできませんでした"));
+      this.host.notify(error instanceof Error ? error.message : t("モジュールを再読み込みできませんでした"));
     }
   };
 

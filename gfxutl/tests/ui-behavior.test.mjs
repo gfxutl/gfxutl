@@ -978,7 +978,7 @@ test("2D text formatting controls update rendering, preserve project data and su
 });
 
 test("Canvas 2D text styles and line alignment use the same positions as insertion carets", async () => {
-  const { default: Text2DObject } = await server.ssrLoadModule("/core/engine/built-in-objects/text2d-object.ts");
+  const { Text2DObject } = await server.ssrLoadModule("/core/modules/built-in-objects/text2d/index.ts");
   const original = Object.getOwnPropertyDescriptor(globalThis, "OffscreenCanvas");
   const canvases = [];
   class RecordingCanvas {
@@ -2477,5 +2477,178 @@ test("editor runtime construction has no startup I/O and disposal is idempotent"
     assert.equal(workers, 0);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("module panel and effect stack create, edit and preserve module contributions", async () => {
+  const { controller } = await previewController();
+  const { EditorProvider } = await server.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const { ModulePanel } = await server.ssrLoadModule("/components/plugin-panel.tsx");
+  const { EffectStack } = await server.ssrLoadModule("/components/inspector/effect-stack.tsx");
+  controller.updateRuntime({
+    plugins: [
+      {
+        id: "example",
+        name: "Example",
+        entry: "index.js",
+        status: "active",
+        moduleCount: 1,
+        objects: [{ id: "panel", name: "Panel", parameters: { width: { default: 2, label: "Width", min: 1 } } }],
+        effects: [
+          {
+            id: "gain",
+            name: "Gain",
+            parameters: { amount: { default: 100, label: "Gain amount", min: 0, max: 200 } },
+          },
+        ],
+      },
+    ],
+  });
+  const renderEditor = (children) => render(React.createElement(EditorProvider, { controller }, children));
+  try {
+    await renderEditor(React.createElement(ModulePanel));
+    assert.equal(window.document.querySelector(".plugin-panel-heading h2").textContent, "モジュール");
+    const addObject = [...window.document.querySelectorAll(".plugin-card button")].find((button) =>
+      button.textContent.includes("Panel"),
+    );
+    await React.act(async () => addObject.click());
+    const object = controller.getSnapshot().clips.find((clip) => clip.geometry?.kind === "module");
+    assert.deepEqual(object.geometry.module, { moduleId: "example", exportId: "panel" });
+    assert.deepEqual(object.geometry.params, { width: 2 });
+    const renderStack = () =>
+      renderEditor(
+        React.createElement(EffectStack, {
+          clipId: object.id,
+          effects: controller.getSnapshot().clips.find((clip) => clip.id === object.id).effects ?? [],
+        }),
+      );
+    await renderStack();
+    const select = window.document.querySelector(".effect-add-row select");
+    const option = [...select.options].find((option) => option.textContent === "Gain");
+    assert.ok(option);
+    await React.act(async () => {
+      select.value = option.value;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    await React.act(async () =>
+      window.document.querySelector('.effect-add-row button[aria-label="効果を追加"]').click(),
+    );
+    await renderStack();
+    const effect = controller.getSnapshot().clips.find((clip) => clip.id === object.id).effects[0];
+    assert.equal(effect.kind, "module");
+    assert.deepEqual(effect.module, { moduleId: "example", exportId: "gain" });
+    const amount = window.document.querySelector(".effect-params .number-field input");
+    assert.equal(amount.min, "0");
+    assert.equal(amount.max, "200");
+    await inputValue(amount, "50");
+    assert.equal(controller.getSnapshot().clips.find((clip) => clip.id === object.id).effects[0].params.amount, 50);
+    assert.throws(() => controller.updateEffect(object.id, effect.id, { params: { typo: 1 } }));
+    const { createProjectDocument, decodeProjectDocument } = await server.ssrLoadModule(
+      "/core/project/project-document.ts",
+    );
+    const restored = decodeProjectDocument(createProjectDocument({ ...controller.getSnapshot(), name: "Modules" }));
+    assert.deepEqual(restored.clips.find((clip) => clip.id === object.id).effects[0].params, { amount: 50 });
+    await React.act(async () => controller.removeModule("example"));
+    assert.deepEqual(
+      controller.getSnapshot().clips.find((clip) => clip.id === object.id).geometry.module,
+      object.geometry.module,
+    );
+  } finally {
+    await render(null);
+    controller.dispose();
+  }
+});
+
+test("module-owned property schemas drive typed object editors and built-in geometry edits", async () => {
+  const { controller } = await previewController();
+  const { EditorProvider } = await server.ssrLoadModule("/core/interface/editor-provider.tsx");
+  const { SelectedClipProperties } = await server.ssrLoadModule("/components/inspector/selected-clip-properties.tsx");
+  controller.updateRuntime({
+    plugins: [
+      {
+        id: "typed",
+        name: "Typed",
+        entry: "index.js",
+        status: "active",
+        moduleCount: 1,
+        objects: [
+          {
+            id: "panel",
+            name: "Typed panel",
+            properties: {
+              width: { type: "number", label: "Module width", default: 2, min: 1, max: 10 },
+              caption: { type: "string", label: "Module caption", default: "Initial" },
+              active: { type: "boolean", label: "Module active", default: true },
+              mode: {
+                type: "select",
+                label: "Module mode",
+                default: "solid",
+                options: [
+                  { value: "solid", label: "Solid" },
+                  { value: "wire", label: "Wire" },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  try {
+    controller.addModuleObject("typed", "panel");
+    const id = controller.getSnapshot().selectedClipId;
+    const object = () => controller.getSnapshot().clips.find((clip) => clip.id === id);
+    assert.deepEqual(object().geometry.values, { width: 2, caption: "Initial", active: true, mode: "solid" });
+    const renderProperties = (id) =>
+      render(
+        React.createElement(
+          EditorProvider,
+          { controller },
+          React.createElement(SelectedClipProperties, {
+            controller,
+            state: controller.getSnapshot(),
+            selected: controller.getSnapshot().clips.find((clip) => clip.id === id),
+          }),
+        ),
+      );
+    await renderProperties(id);
+    const width = [...window.document.querySelectorAll(".module-property-fields .number-field")]
+      .find((label) => label.textContent.includes("Module width"))
+      .querySelector("input");
+    await inputValue(width, "4");
+    await inputValue(window.document.querySelector('input[aria-label="Module caption"]'), "Edited caption");
+    const active = [...window.document.querySelectorAll(".module-property-fields .checkbox-field")]
+      .find((label) => label.textContent.includes("Module active"))
+      .querySelector("input");
+    await React.act(async () => active.click());
+    const mode = window.document.querySelector('select[aria-label="Module mode"]');
+    await React.act(async () => {
+      mode.value = "wire";
+      mode.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    assert.deepEqual(object().geometry.values, { width: 4, caption: "Edited caption", active: false, mode: "wire" });
+    assert.throws(() => controller.updateObjectProperty(id, "width", 0));
+    assert.throws(() => controller.updateObjectProperty(id, "unknown", 1));
+    const { createProjectDocument, decodeProjectDocument } = await server.ssrLoadModule(
+      "/core/project/project-document.ts",
+    );
+    const document = decodeProjectDocument(
+      createProjectDocument({ ...controller.getSnapshot(), name: "Typed properties" }),
+    );
+    assert.deepEqual(document.clips.find((clip) => clip.id === id).geometry.values, object().geometry.values);
+    controller.addGeometryObject("box");
+    const boxId = controller.getSnapshot().selectedClipId;
+    await renderProperties(boxId);
+    const boxWidth = [...window.document.querySelectorAll(".module-property-fields .number-field")]
+      .find((label) => label.querySelector("span")?.textContent === "幅")
+      .querySelector("input");
+    await inputValue(boxWidth, "3.5");
+    assert.deepEqual(
+      controller.getSnapshot().clips.find((clip) => clip.id === boxId).geometry.args,
+      [3.5, 2, 0.5, 1, 1, 1],
+    );
+  } finally {
+    await render(null);
+    controller.dispose();
   }
 });

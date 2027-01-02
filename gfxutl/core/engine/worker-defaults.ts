@@ -1,7 +1,7 @@
 import { processExportAudio, advanceExportAudioCursor } from "./export-audio-dsp";
 import { evaluateClipsAtTime, evaluateClipAtTime, evaluateSceneSettingsAtTime } from "./timeline-evaluation";
 import { playbackSpeed, clipSourceTime } from "../domain/clip-source-time";
-import * as THREE from "three/webgpu";
+import * as THREE from "../rendering/three-library";
 import {
   abs,
   cos,

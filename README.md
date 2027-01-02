@@ -32,13 +32,13 @@ npm run preview
 
 Prettierは開発依存にバージョンを固定して導入しています（[公式の導入手順](https://prettier.io/docs/install)）。リポジトリルートの `.prettierrc.json` と `.prettierignore` を使用し、ソース・テスト・ドキュメント・設定ファイルを整形します。依存パッケージ、ビルド成果物、生成アイコン、npmのロックファイルは対象外です。コミット直前には `npm run format` と `npm run format:check` を実行し、差分を確認して整形済みファイルをステージしてください。リポジトリルートから実行する場合は、それぞれ `npm --prefix gfxutl run format`、`npm --prefix gfxutl run format:check` を使います。
 
-File System Access API、Local Font Access API、WebGPU、WebCodecs、OffscreenCanvasを利用するため、Chromium系ブラウザのlocalhostまたはHTTPS環境を推奨します。利用できない機能は、可能な範囲でファイル入力、組み込みフォント、WebGL 2へフォールバックします。
+File System Access API、Local Font Access API、WebGPU、WebCodecs、OffscreenCanvasを利用するため、Chromium系ブラウザのlocalhostまたはHTTPS環境を推奨します。GPU描画にはWebGPU対応環境が必要です。ファイルアクセスとフォントアクセスが利用できない場合は、可能な範囲でファイル入力と組み込みフォントへフォールバックします。
 
 本番ビルドはmanifest、192／512 pxアイコン、Service Workerを含むインストール可能なPWAです。対応するデスクトップChromiumではWindow Controls Overlayを要求し、ネイティブ操作欄の実測高をペインタブ高へ同期します。Windows／Linux／ChromeOSでは右端、macOSでは左端の操作領域を避け、macOSのメディアタブは右揃えになります。通常のタブ表示やOverlay非対応環境では32 pxのペインタブ高を使用します。
 
 UIはFluent UI React v9（`@fluentui/react-components`）を使用します。エディターは`webDarkTheme`、Aboutページは`webLightTheme`を`FluentProvider`から提供します。共通の入力・ボタン・スライダーは`components/ui/`に集約し、タブ、メニュー、ダイアログ、フォント選択、再生ツールバーもFluentの部品を使用します。タイムラインのクリップ操作とプレビュー描画は専用UIを維持しています。
 
-モバイルの縦画面では、上部にプレビュー、下部に「タイムライン」「メディア」「プロパティ」を切り替える複合ペインを表示します。切り替えタブは画面最下部に常時表示します。幅1024 px以下の縦画面、および幅680 px以下の画面で自動的に切り替わります。「メディア」内から収録・プラグイン・書き出し・設定、「プロパティ」内からインスペクター・メタデータへ移動でき、ペイン切り替え中も収録と各ペインの状態を維持します。再生・フレーム送り・Undo／Redo・タイムラインズームは複合ペイン上部の共通ツールバーから操作できます。タイムラインの空白部分は指でスクロールでき、ルーラーでシーク、クリップ上で移動・トリムできます。画面高は動的ビューポートに追従し、ノッチとホームインジケーターの余白を確保します。
+モバイルの縦画面では、上部にプレビュー、下部に「タイムライン」「メディア」「プロパティ」を切り替える複合ペインを表示します。切り替えタブは画面最下部に常時表示します。幅1024 px以下の縦画面、および幅680 px以下の画面で自動的に切り替わります。「メディア」内から収録・モジュール・書き出し・設定、「プロパティ」内からインスペクター・メタデータへ移動でき、ペイン切り替え中も収録と各ペインの状態を維持します。再生・フレーム送り・Undo／Redo・タイムラインズームは複合ペイン上部の共通ツールバーから操作できます。タイムラインの空白部分は指でスクロールでき、ルーラーでシーク、クリップ上で移動・トリムできます。画面高は動的ビューポートに追従し、ノッチとホームインジケーターの余白を確保します。
 
 ## 主な機能
 
@@ -54,7 +54,7 @@ UIはFluent UI React v9（`@fluentui/react-components`）を使用します。�
 
 ### プレビューとレンダリング
 
-- Three.js `WebGPURenderer` を使用し、WebGPU非対応環境ではWebGL 2へフォールバック
+- Three.js `Renderer` と `WebGPUBackend` を使用。プレビューと動画・静止画書き出しにはWebGPUが必須
 - 動画と静止画をNode Materialで描画し、クロップ、拡張マスク、色調、キーイング、ぼかし、発光、輪郭、変形などをGPU上で合成
 - TSLのオフスクリーンRenderTargetを作用間の境界に用い、近傍サンプリング作用を正しいスタック順で合成
 - RenderPipelineによるBloom、GTAO、被写界深度、Motion Blur、FXAAをプレビュー・静止画・動画書き出しへ共通適用
@@ -109,7 +109,7 @@ UIはFluent UI React v9（`@fluentui/react-components`）を使用します。�
 - CMAF書き出しではメディアセグメント（`.m4s`）と初期化セグメント（`-init.mp4`）を生成
 - 静止画書き出しにもタイムライン上の作用とシーン設定を反映
 
-MediaBunnyがWorker内で動画・音声をデコードし、動画フレームは `VideoSample.toVideoFrame()` から `THREE.VideoFrameTexture.setFrame()` へ渡されます。WebGPUではバックエンドアダプターが `importExternalTexture()` でフレームを直接取り込み、Three.jsのシェーダーが `texture_external` として参照します。この経路では `copyExternalImageToTexture()` による動画フレームのコピーを行いません。通常プレビュー、RAMプレビュー、動画・静止画書き出しに適用し、不要な `VideoFrame` はGPU描画の完了後に明示的にcloseします。WebGL 2へのフォールバック時は従来のテクスチャ転送を使用します。
+MediaBunnyがWorker内で動画・音声をデコードし、動画フレームは `VideoSample.toVideoFrame()` から `THREE.VideoFrameTexture.setFrame()` へ渡されます。WebGPUではバックエンドアダプターが `importExternalTexture()` でフレームを直接取り込み、Three.jsのシェーダーが `texture_external` として参照します。この経路では `copyExternalImageToTexture()` による動画フレームのコピーを行いません。通常プレビュー、RAMプレビュー、動画・静止画書き出しに適用し、不要な `VideoFrame` はGPU描画の完了後に明示的にcloseします。
 
 音声プレビューはWeb Audioの保持型ノードグラフを使い、EQ、DynamicsCompressor、畳み込みリバーブ、フィードバックディレイをクリップごとに構成します。同じ設定はWorker側の書き出しDSPにも渡されるため、波形エディタのゲイン、フェード、EQ、コンプレッション、空間系エフェクトが最終ファイルにも反映されます。
 
@@ -126,11 +126,11 @@ MediaBunnyがWorker内で動画・音声をデコードし、動画フレーム�
 - 編集・素材更新時は内容の改訂番号でRAMプレビューキャッシュを無効化し、古い非同期エンコード結果の混入を防止
 - フレームごとにクリップ索引を一度だけ構築し、Three.jsルートをMap参照。モデルの再走査、未変更のマテリアル・クロップ行列・インスタンス行列・ワールド行列更新を回避
 
-RAMプレビューは既定で有効、要求容量の初期値は128 MiBです。設定画面から32～2048 MiBの範囲で指定できますが、Workerの共通予算384 MiBからメディアの展開資源、中間描画バッファ、サムネイルと64 MiBの予備領域を引いた残量まで実効容量を制限します。表示するキャッシュ上限は実効容量です。停止中と処理時間に余裕がある再生中に、描画済みフレームをH.264キャッシュへ格納します。キャッシュ再生は専用シーンで完成画像だけを表示し、元シーンやポスト処理を再実行しません。デコード済みキャッシュの先読みは最大3件・32 MiB、エンコード待ちは最大2件です。毎フレーム処理を持つプラグインでは、その処理を維持するためリアルタイム描画を使用します。
+RAMプレビューは既定で有効、要求容量の初期値は128 MiBです。設定画面から32～2048 MiBの範囲で指定できますが、Workerの共通予算384 MiBからメディアの展開資源、中間描画バッファ、サムネイルと64 MiBの予備領域を引いた残量まで実効容量を制限します。表示するキャッシュ上限は実効容量です。停止中と処理時間に余裕がある再生中に、描画済みフレームをH.264キャッシュへ格納します。キャッシュ再生は専用シーンで完成画像だけを表示し、元シーンやポスト処理を再実行しません。デコード済みキャッシュの先読みは最大3件・32 MiB、エンコード待ちは最大2件です。毎フレーム処理を持つモジュールでは、その処理を維持するためリアルタイム描画を使用します。
 
 再生用の動画カーソルは現在サンプルと最大2件の先読みを保持し、可変フレームレートの表示期間を使って不要な先読み完了待ちを避けます。未来クリップの先読みと素材の準備は現在フレームの待ち合わせから分離し、準備した素材は描画境界で反映します。動画フレームはGPU完了フェンスの後に解放します。
 
-設定の「描画」にある「再生中の解像度を自動調整」は既定で無効です。有効時は処理時間に応じて再生解像度を段階的に調整し、停止時は実ピクセル解像度へ復帰します。書き出しサイズは変更しません。ステータスバーはCPU経路全体の直近120件のp95を表示し、ツールチップで待機・シーン更新・デコード・プラグイン・描画送信時間、省略数、キャッシュ命中率、解像度倍率を確認できます。GPU時間は対応するバックエンドでのみ非同期取得し、CPU時間と区別します。
+設定の「描画」にある「再生中の解像度を自動調整」は既定で無効です。有効時は処理時間に応じて再生解像度を段階的に調整し、停止時は実ピクセル解像度へ復帰します。書き出しサイズは変更しません。ステータスバーはCPU経路全体の直近120件のp95を表示し、ツールチップで待機・シーン更新・デコード・モジュール・描画送信時間、省略数、キャッシュ命中率、解像度倍率を確認できます。GPU時間は対応するバックエンドでのみ非同期取得し、CPU時間と区別します。
 
 設定タブの「描画」からオクルージョンカリングを有効にできます（既定は無効）。実際の描画カメラから完全に隠れたメッシュだけを保守的に判定し、描画を省略します。通常のカメラ、個別オブジェクトのプレビュー、インスペクタビューのマスターカメラ、書き出しに適用されます。インスペクタではワイヤーフレームで示されるシーンカメラではなく、操作中の視点を使います。透明・マスク付きの面などを遮蔽物にせず、影や選択判定は維持します。設定はプロジェクトに保存されます。
 
@@ -140,38 +140,84 @@ UIスレッドはグラフが要求した `File` をWorkerへ渡します。動�
 
 作用のRTTとポスト処理のPass／エフェクトノードは所有者が明示的に解放します。プレビューの画像と作用の中間バッファは最大辺2048 pxまでを基本とし、画像は表示領域に応じてさらに縮小します。静止画・動画の書き出しは原寸画像と出力解像度の中間バッファを使います。一般画像の不要なWebP再圧縮は行いません。
 
-サムネイルはWorkerで32 MiB、UIで16 MiB、波形はWorkerで8 MiBまで保持します。Undo／Redoは変更対象の項目だけを履歴に残し、不変のクリップなどを共有します。履歴は最大100件、推定32 MiBまでです。フォントプレビューは通常・可変フォントとも最大64件かつ元データ16 MiBまで、Google Fontsの取得データは32 MiB、文字編集用の変換フォントは16 MiBまでで、タイムラインで未使用になった登録フォントを解放します。プロジェクト切り替え時は履歴・素材・プラグイン・フォント資源を破棄し、世代番号で古い非同期処理の結果を排除します。
+サムネイルはWorkerで32 MiB、UIで16 MiB、波形はWorkerで8 MiBまで保持します。Undo／Redoは変更対象の項目だけを履歴に残し、不変のクリップなどを共有します。履歴は最大100件、推定32 MiBまでです。フォントプレビューは通常・可変フォントとも最大64件かつ元データ16 MiBまで、Google Fontsの取得データは32 MiB、文字編集用の変換フォントは16 MiBまでで、タイムラインで未使用になった登録フォントを解放します。プロジェクト切り替え時は履歴・素材・モジュール・フォント資源を破棄し、世代番号で古い非同期処理の結果を排除します。
 
 動画書き出しは別Workerで現在の区間に必要な素材だけを展開し、最大1 MiB単位の書き込み確認によるバックプレッシャーを使って保存先へ逐次書き込みます。MP4／MOVはメディア全量をRAMに保持しない設定で生成します。ファイル保存ダイアログが使えない環境ではOPFSの一時ファイルを経由してダウンロードし、完了後に削除します。どちらの保存APIも利用できない場合のメモリ出力は64 MiBが上限です。
 
 S3素材もOPFSが利用できる場合は応答をディスクへ逐次保存します。ディスクキャッシュは512 MiB、OPFSが使えない場合のメモリ保持は64 MiBを目安とし、編集中の素材を保護して未使用データをLRUで退避します。メモリのみの環境では保護中の素材を含めて64 MiBを超える読み込みを中止します。ディレクトリを閉じても、プロジェクトが参照中の素材は参照がなくなるまで保持します。
 
-## レンダラープラグイン
+## モジュール
 
-メディアペインの「プラグイン」タブでは、公開GitHubリポジトリからjsDelivr経由でプラグインを追加できます。`owner/repository` またはGitHub URLを入力し、必要に応じてブランチ・タグ・コミットと、`package.json` のあるサブディレクトリを指定してください。リビジョン省略時は最新リリース、リリースがなければ既定ブランチを使います。タグやコミットを指定すると読み込む版を固定できます。
+従来のモジュールを「モジュール」と呼びます。モジュールは描画フック、オブジェクト全体、効果スタック内の個々の効果を定義できます。1パッケージで複数のオブジェクト・効果を提供することもできます。メディアペインの「モジュール」タブから、公開GitHubリポジトリをjsDelivr経由で追加するか、ローカルディレクトリを選択してください。GitHubは `owner/repository` またはURL、任意のブランチ・タグ・コミットとサブディレクトリを指定できます。
 
-パッケージは既存のレンダラープラグイン形式に対応し、`package.json` の `gfxutl.renderer`、`exports`、`browser`、`module`、`main` からエントリーポイントを決定します。相対import、JavaScript／TypeScript／JSON、および宣言されたnpm依存パッケージを必要に応じて取得し、実行前に1つのバンドルにまとめます。描画Workerからの外部通信制限は維持します。
+`package.json` の `gfxutl` プロパティは次の形式です。[JSON Schema](gfxutl/public/schemas/gfxutl-module.schema.json)はパッケージ全体を検証し、配信時は `/schemas/gfxutl-module.schema.json` から参照できます。
 
 ```json
 {
-  "name": "my-gfxutl-plugin",
+  "name": "my-gfxutl-module",
   "version": "1.0.0",
   "type": "module",
-  "gfxutl": { "renderer": "./index.js" }
+  "gfxutl": {
+    "apiVersion": 1,
+    "entry": "./index.js",
+    "capabilities": ["object", "effect"]
+  }
 }
 ```
 
+`apiVersion` は対応バージョンの `1`、`entry` は既定exportを持つESMへの相対パスです。省略時の入口は `gfxutl.renderer`、`exports`、`browser`、`module`、`main` の順です。`capabilities` は任意で、指定時は実装の提供機能と一致する必要があります。`renderer` は `activate`・`onFrame`・`dispose`、`object` は空でない `objects`、`effect` は空でない `effects` を表します。相対import、JavaScript／TypeScript／JSON、宣言されたnpm依存を実行前にバンドルします。
+
+既定exportは [ModuleDefinition](gfxutl/core/modules/module-types.ts) に従います。型とパッケージ読込APIは `core/modules/index.ts` から公開しています。
+
 ```js
 export default {
-  activate(api) {
-    api.log("Plugin loaded");
-  },
+  apiVersion: 1,
+  objects: [
+    {
+      id: "panel",
+      name: "パネル",
+      properties: {
+        width: { type: "number", default: 2, label: "幅", min: 0.1, step: 0.1 },
+        caption: { type: "string", default: "Panel", label: "名前" },
+      },
+      createGeometry(spec, resolveGeometry, { three }) {
+        return new three.BoxGeometry(spec.values.width, 1, 0.1);
+      },
+      createObject({ object, api }) {
+        const root = new api.three.Group();
+        root.add(object);
+        return root;
+      },
+    },
+  ],
+  effects: [
+    {
+      id: "gain",
+      name: "ゲイン",
+      properties: { amount: { type: "number", default: 100, label: "強さ", min: 0, max: 200, control: "slider" } },
+      apply({ input, scalar, api }) {
+        return api.tsl.vec4(input.rgb.mul(scalar("amount", 100).div(100)), input.a);
+      },
+    },
+  ],
 };
 ```
 
-`api.addObject()` で追加したオブジェクトはプラグイン終了時に取り除き、ほかのシーンオブジェクトで共有されていないジオメトリ・マテリアル・テクスチャを解放します。独自のRenderTargetやTSLノードなどは `api.own(resource)` で登録すると終了時に解放されます。
+`objects` の各要素はジオメトリを生成する `createGeometry` を持ち、任意の `createObject` でThree.jsのオブジェクトや階層そのものを生成できます。`createGeometry` の第2引数で別のジオメトリを再帰的に解決できます。`createObject` へは標準の描画オブジェクト、共有ジオメトリ、マテリアル、シーン定義、Three.js／TSLと、オブジェクト固有の `own(resource)` が渡されます。既定では標準の描画オブジェクトを使います。標準オブジェクトを階層に含めると、マテリアルと効果の編集がその面に適用されます。ポイント・線・スプライト・インスタンス指定時は標準のプリミティブを使います。
 
-追加したGitHubプラグインは読み込み元をプロジェクトへ保存し、「再読込」で同じ指定から取得できます。ローカルディレクトリからの追加も引き続き利用できます。読み込み上限は1ファイル4 MiB、合計64 MiB、4096ファイルです。
+`effects` の各要素は同期的な `apply` でTSLノードを返します。`input` は直前までの合成結果です。近傍をサンプリングする効果は `offscreen: true` とし、`sample(coordinates)` で直前までの結果を読みます。`coordinates`、`texel`、補完済みの `params`、アニメーション対応の `scalar`、モジュールAPI、効果グラフ固有の `own` が利用できます。アルファの有無は安全側で扱い、透明度を変更する効果は `changesAlpha: true` として宣言できます。無効化、並べ替え、フィルター領域、プレビューと書き出しで共通の処理を使います。
+
+`properties` はモジュールが所有するプロパティ定義です。各項目に `type`・`label`・`default` を指定し、任意の `group`・`min`・`max`・`step`・`suffix`・`control`・`options`・`visibleWhen` を宣言できます。数値、スライダー、スイッチ、文字列、選択肢、色、JSON、2Dパス、フォント、画像アセットに対応します。ホストはこの定義を解釈して入力欄を生成し、初期値の補完、型・範囲の検証、不変更新を行います。オブジェクト固有の表示項目や初期値をホストの種類別分岐へ追加する必要はありません。
+
+通常の値はオブジェクトの `spec.values`、効果の `apply({ values })` に渡され、プロジェクトへ保存されます。数値は効果の `scalar(key, fallback)` からも参照できます。既存のデータ構造を編集する項目は `path` で保存先を指定できます。ビルトインでは形状引数・材質・テキストをこの方法で宣言し、RGBパラメーターの色入力は `channels` で3成分へ対応付けます。オブジェクトID・種類・タイムライン位置などの置換は許可しません。従来の `parameters` と数値の `params` も互換形式として受け入れます。
+
+モジュールタブの各オブジェクトの追加ボタン、または効果スタックの「モジュール」グループから追加します。参照はパッケージIDと要素IDで保存し、未読込中は描画を省略して編集データを保持します。同じモジュールの再読込後に描画を再開します。
+
+任意の `activate(api)`、`onFrame(frame, api)`、`dispose()` も使用できます。`activate` は終了関数または `onFrame`・`dispose` を返せます。`api` は `three`、`tsl`、描画コンテキスト、`addObject`・`removeObject`・`requestRender`・`log`・モジュール全体の `own` を提供します。`api.addObject` のオブジェクトと共有されていない描画資源、`api.own` の資源は終了時に解放します。オブジェクトや効果の生成中に作る追加資源は、引数の `own` に登録してください。独自階層の追加ジオメトリ・テクスチャなども登録対象です。マテリアルと共有ジオメトリはシーン側で管理します。
+
+`gfxutl/core/modules/built-in-objects/{object name}/` に、各ビルトインの `index.ts`（既定exportと実装）と `properties.ts`（プロパティ定義）を配置します。共通処理は `shared/`、プロパティ一覧はルートの `index.ts`、遅延読込は `loader.ts` に置きます。25種類すべてのビルトインオブジェクトも同じ `apiVersion: 1`・`objects` の既定exportです。各ESMの個別チャンクと遅延読込、共有ジオメトリのキャッシュを維持します。
+
+既存の `gfxutl.renderer`、バージョン宣言のない描画フックオブジェクトとactivate関数、プロジェクト内の `plugins` およびWorkerの通信名は互換性のため受け入れます。新しいオブジェクト・効果定義は `apiVersion: 1` を必須とします。GitHubの読込元はプロジェクトに保存し「再読込」で復元できます。ローカルディレクトリも再選択できます。読み込み上限は1ファイル4 MiB、合計64 MiB、4096ファイルです。
 
 ## プロジェクト保存
 
@@ -187,7 +233,7 @@ export default {
 - `gfxutl/components/ui/`: Fluent／Spectrumを包む共通コントロール
 - `gfxutl/core/domain/`: 編集・描画モデル、時間変換、キーフレーム補間、作用カタログ、共通の初期値
 - `gfxutl/core/interface/`: 編集コマンド、購読、履歴、仮想タイムライン、MessageChannelクライアント
-- `gfxutl/core/interface/services/`: フォント、音声プレビュー、プラグイン、プロジェクト永続化の各サービス
+- `gfxutl/core/interface/services/`: フォント、音声プレビュー、モジュール、プロジェクト永続化の各サービス
 - `gfxutl/core/protocol/`: UIとWorker間の通信メッセージ
 - `gfxutl/core/runtime.ts`: 明示的な生成・起動・破棄を提供する合成ルート。Reactへは`EditorProvider`で注入
 - `gfxutl/core/engine/media.worker.ts`: Workerの入口

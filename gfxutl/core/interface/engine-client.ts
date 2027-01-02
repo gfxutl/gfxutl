@@ -768,7 +768,7 @@ export class EngineClient {
         else if (message.type === "export-canceled" && message.requestId === requestId)
           fail(new DOMException("Export canceled", "AbortError"));
         else if (message.type === "plugin-state" && message.plugin.status === "error")
-          fail(new Error(message.plugin.error || `${message.plugin.name}: プラグインを読み込めませんでした`));
+          fail(new Error(message.plugin.error || `${message.plugin.name}: モジュールを読み込めませんでした`));
         else if (message.type === "error") fail(new Error(message.message));
       };
       port.start();

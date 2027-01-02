@@ -960,8 +960,7 @@ fieldset.recording-group {
   border-radius: 50%;
   background: #fff;
 }
-.engine-light.webgpu,
-.engine-light.webgl2 {
+.engine-light.webgpu {
   background: #6fa18d;
   box-shadow: 0 0 5px #5e947e88;
 }

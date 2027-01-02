@@ -1,3 +1,4 @@
+import { validatePropertyValue } from "../modules/module-properties";
 import { isEffectKind, normalizeEffectParameters } from "../domain/effect-catalog";
 import type { ProjectDocument } from "./project-document";
 import { defaultSceneSettings, defaultSettings } from "../domain/editor-defaults";
@@ -69,11 +70,31 @@ export function validateProject(
     if (clip.speed !== undefined) clip.speed = playbackSpeed(number(clip.speed, "clip.speed")) * 100;
     for (const effect of clip.effects === undefined ? [] : array(clip.effects, "clip.effects")) {
       const item = record(effect, "effect");
+      if (item.kind === "module") {
+        const reference = record(item.module, "effect.module");
+        string(reference.moduleId, "effect.module.moduleId");
+        string(reference.exportId, "effect.module.exportId");
+        for (const value of Object.values(record(item.params, "effect.params"))) number(value, "effect.params");
+        if (item.values !== undefined) validatePropertyValue(record(item.values, "effect.values"));
+        continue;
+      }
       if (!isEffectKind(item.kind)) invalid("effect.kind");
       try {
         item.params = normalizeEffectParameters(item.kind, record(item.params, "effect.params"));
       } catch {
         invalid("effect.params");
+      }
+    }
+    if (clip.geometry !== undefined) {
+      const geometry = record(clip.geometry, "clip.geometry");
+      if (geometry.kind === "module") {
+        const reference = record(geometry.module, "geometry.module");
+        string(reference.moduleId, "geometry.module.moduleId");
+        string(reference.exportId, "geometry.module.exportId");
+        if (geometry.values !== undefined) validatePropertyValue(record(geometry.values, "geometry.values"));
+        if (geometry.params !== undefined)
+          for (const value of Object.values(record(geometry.params, "geometry.params")))
+            number(value, "geometry.params");
       }
     }
     for (const keyframe of clip.keyframes === undefined ? [] : array(clip.keyframes, "clip.keyframes")) {

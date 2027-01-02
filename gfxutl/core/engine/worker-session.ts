@@ -288,10 +288,15 @@ export function createWorkerSession(worker: DedicatedWorkerGlobalScope) {
   function send(message: EngineResponse, transfer: Transferable[] = []): void {
     return operations.send(context, message, transfer);
   }
+  let observedModuleRevision = 0;
   const pluginRuntime = new RendererPluginRuntime({
     context: () =>
       graphics ? { renderer: graphics.renderer, scene: graphics.scene, camera: graphics.camera } : undefined,
     requestRender: () => {
+      if (observedModuleRevision !== pluginRuntime.registry.revision) {
+        observedModuleRevision = pluginRuntime.registry.revision;
+        sceneClipStructuralSignatures.clear();
+      }
       invalidatePreviewCache();
       if (!playbackActive) scheduleStoppedPreview();
     },
@@ -504,8 +509,8 @@ export function createWorkerSession(worker: DedicatedWorkerGlobalScope) {
   function removeParticleSurface(id: string): void {
     return operations.removeParticleSurface(context, id);
   }
-  function ensureParticleSurface(clip: RenderClip, renderer: THREE.WebGPURenderer): ParticleSurface {
-    return operations.ensureParticleSurface(context, clip, renderer);
+  function ensureParticleSurface(clip: RenderClip): ParticleSurface {
+    return operations.ensureParticleSurface(context, clip);
   }
   function updateParticleSurfaces(time: number, frame: RenderFrameIndex, renderer = graphics?.renderer): void {
     return operations.updateParticleSurfaces(context, time, frame, renderer);

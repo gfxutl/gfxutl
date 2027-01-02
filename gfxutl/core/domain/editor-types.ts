@@ -280,7 +280,7 @@ export interface EditorState {
   plugins: RendererPluginInfo[];
   cache: CacheState;
   mediaBuffer: MediaBufferStatus;
-  engine: "initializing" | "webgpu" | "webgl2" | "unsupported";
+  engine: "initializing" | "webgpu" | "unsupported";
   cameraProjection: "orthographic" | "perspective";
   mediaBunnyReady: boolean;
   fileSystemAccess: boolean;

@@ -143,7 +143,8 @@ export function createVisualMaterial(
     | "resolveImageTexture"
     | "applyClipMaskNodes"
     | "applyColorGrading"
-  >,
+  > &
+    Partial<Pick<WorkerContext, "pluginRuntime">>,
   texture: THREE.Texture,
   clip: RenderClip,
 ) {
@@ -192,6 +193,7 @@ export function createVisualMaterial(
       const sourceSize: any = runtimeContext.textureSize(runtimeContext.textureNode(texture));
       outputColor = runtimeContext.applyClipEffectNodes({
         resources,
+        modules: runtimeContext.pluginRuntime?.registry,
         sample: sampleTexture,
         effects: activeEffects,
         filterMasks,
@@ -802,13 +804,10 @@ export function ensureParticleSurface(
     | "timelineRoots"
   >,
   clip: RenderClip,
-  renderer: THREE.WebGPURenderer,
 ) {
   const spec = clip.particleSystem!;
   const count = Math.max(1, Math.min(100_000, Math.floor(spec.count)));
-  const gpu =
-    (renderer.backend as THREE.WebGPURenderer["backend"] & { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
-  const signature = JSON.stringify([count, spec.size, spec.spread, spec.speed, gpu]);
+  const signature = JSON.stringify([count, spec.size, spec.spread, spec.speed]);
   let surface = runtimeContext.particleSurfaces.get(clip.id);
   if (surface?.signature === signature) {
     surface.material.color.setHex(spec.color);
@@ -824,37 +823,29 @@ export function ensureParticleSurface(
     depthTest: true,
     depthWrite: clip.opacity >= 100,
   });
-  let positions: THREE.BufferAttribute | THREE.StorageBufferAttribute;
-  let timeNode: any;
-  let computeNode: any;
-  if (gpu) {
-    positions = new runtimeContext.THREE.StorageBufferAttribute(new Float32Array(count * 4), 4);
-    const positionStorage = runtimeContext.storage(positions, "vec4", count);
-    timeNode = runtimeContext.uniform(0);
-    computeNode = runtimeContext
-      .Fn(() => {
-        const index = runtimeContext.float(runtimeContext.instanceIndex);
-        const phase = index.mul(12.9898);
-        const motion = timeNode.mul(spec.speed);
-        const radius = runtimeContext.sin(index.mul(0.73).add(motion)).mul(0.5).add(0.5).mul(spec.spread);
-        positionStorage
-          .element(runtimeContext.instanceIndex)
-          .assign(
-            runtimeContext.vec4(
-              runtimeContext.cos(phase.add(motion)).mul(radius),
-              runtimeContext.sin(index.mul(0.37).add(motion.mul(1.7))).mul(spec.spread),
-              runtimeContext.sin(phase.add(motion)).mul(radius),
-              1,
-            ),
-          );
-      })()
-      .compute(count);
-    material.positionNode = positionStorage.element(runtimeContext.vertexIndex).xyz;
-    geometry.setAttribute("position", new runtimeContext.THREE.BufferAttribute(new Float32Array(count * 3), 3));
-  } else {
-    positions = new runtimeContext.THREE.BufferAttribute(new Float32Array(count * 3), 3);
-    geometry.setAttribute("position", positions);
-  }
+  const positions = new runtimeContext.THREE.StorageBufferAttribute(new Float32Array(count * 4), 4);
+  const positionStorage = runtimeContext.storage(positions, "vec4", count);
+  const timeNode = runtimeContext.uniform(0);
+  const computeNode = runtimeContext
+    .Fn(() => {
+      const index = runtimeContext.float(runtimeContext.instanceIndex);
+      const phase = index.mul(12.9898);
+      const motion = timeNode.mul(spec.speed);
+      const radius = runtimeContext.sin(index.mul(0.73).add(motion)).mul(0.5).add(0.5).mul(spec.spread);
+      positionStorage
+        .element(runtimeContext.instanceIndex)
+        .assign(
+          runtimeContext.vec4(
+            runtimeContext.cos(phase.add(motion)).mul(radius),
+            runtimeContext.sin(index.mul(0.37).add(motion.mul(1.7))).mul(spec.spread),
+            runtimeContext.sin(phase.add(motion)).mul(radius),
+            1,
+          ),
+        );
+    })()
+    .compute(count);
+  material.positionNode = positionStorage.element(runtimeContext.vertexIndex).xyz;
+  geometry.setAttribute("position", new runtimeContext.THREE.BufferAttribute(new Float32Array(count * 3), 3));
   geometry.boundingSphere = new runtimeContext.THREE.Sphere(
     new runtimeContext.THREE.Vector3(),
     Math.max(0.001, spec.spread) * Math.sqrt(3),
@@ -863,7 +854,7 @@ export function ensureParticleSurface(
   root.name = `timeline:${clip.id}`;
   runtimeContext.graphics?.scene.add(root);
   runtimeContext.timelineRoots.set(clip.id, root);
-  surface = { root, material, signature, gpu, positions, timeNode, computeNode };
+  surface = { root, material, signature, positions, timeNode, computeNode };
   runtimeContext.particleSurfaces.set(clip.id, surface);
   return surface;
 }
@@ -888,32 +879,16 @@ export function updateParticleSurfaces(
   if (!renderer) return;
   for (const id of runtimeContext.particleSurfaces.keys())
     if (!frame.particleIds.has(id)) runtimeContext.removeParticleSurface(id);
-  for (const clip of frame.residentClips) if (clip.particleSystem) runtimeContext.ensureParticleSurface(clip, renderer);
+  for (const clip of frame.residentClips) if (clip.particleSystem) runtimeContext.ensureParticleSurface(clip);
   for (const surface of runtimeContext.particleSurfaces.values()) runtimeContext.parkTimelineRoot(surface.root);
   let active = 0;
   for (const clip of frame.activeClips) {
     const spec = clip.particleSystem;
     if (!spec) continue;
-    const surface = runtimeContext.ensureParticleSurface(clip, renderer);
+    const surface = runtimeContext.ensureParticleSurface(clip);
     const localTime = runtimeContext.clipSourceTime(clip, time);
-    if (surface.gpu) {
-      surface.timeNode.value = localTime;
-      renderer.compute(surface.computeNode);
-    } else {
-      const positions = surface.positions as THREE.BufferAttribute;
-      for (let index = 0; index < positions.count; index++) {
-        const phase = index * 12.9898;
-        const motion = localTime * spec.speed;
-        const radius = (Math.sin(index * 0.73 + motion) * 0.5 + 0.5) * spec.spread;
-        positions.setXYZ(
-          index,
-          Math.cos(phase + motion) * radius,
-          Math.sin(index * 0.37 + motion * 1.7) * spec.spread,
-          Math.sin(phase + motion) * radius,
-        );
-      }
-      positions.needsUpdate = true;
-    }
+    surface.timeNode.value = localTime;
+    renderer.compute(surface.computeNode);
     surface.root.visible = clip.visible;
     surface.root.layers.set(runtimeContext.THREE.MathUtils.clamp(clip.layer, 0, 31));
     runtimeContext.applyVisualTransform(surface.root, surface.material, clip);

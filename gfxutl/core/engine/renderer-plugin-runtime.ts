@@ -1,5 +1,9 @@
+import * as TSL from "three/tsl";
+import type { ModuleApi, ModuleDefinition, ModuleActivation } from "../modules/module-types";
+import { validateModuleDefinition, moduleContributionInfo } from "../modules/module-validation";
+import { ModuleRegistry } from "./module-registry";
 import { OwnedResources } from "./owned-resources";
-import * as THREE from "three/webgpu";
+import * as THREE from "../rendering/three-library";
 import type { RendererPluginBundle, RendererPluginFrame, RendererPluginInfo } from "../plugins/plugin-types";
 
 type RendererContext = {
@@ -8,24 +12,8 @@ type RendererContext = {
   camera: THREE.Camera;
 };
 
-type RendererPluginApi = {
-  readonly version: 1;
-  readonly three: typeof THREE;
-  readonly renderer: THREE.WebGPURenderer | undefined;
-  readonly scene: THREE.Scene | undefined;
-  readonly camera: THREE.Camera | undefined;
-  own<T extends { dispose(): void }>(resource: T): T;
-  addObject(object: THREE.Object3D): void;
-  removeObject(object: THREE.Object3D): void;
-  requestRender(): void;
-  log(...values: unknown[]): void;
-};
-
-type PluginDefinition = {
-  activate?: (api: RendererPluginApi) => unknown | Promise<unknown>;
-  onFrame?: (frame: RendererPluginFrame, api: RendererPluginApi) => unknown | Promise<unknown>;
-  dispose?: () => unknown | Promise<unknown>;
-};
+type RendererPluginApi = ModuleApi;
+type PluginDefinition = ModuleActivation & { activate?: ModuleDefinition["activate"] };
 
 type PluginInstance = {
   info: RendererPluginInfo;
@@ -42,7 +30,8 @@ type RuntimeHost = {
   state(info: RendererPluginInfo): void;
 };
 
-export class RendererPluginRuntime {
+export class RendererModuleRuntime {
+  readonly registry = new ModuleRegistry();
   private instances = new Map<string, PluginInstance>();
   private frameContext?: RendererContext;
 
@@ -58,6 +47,7 @@ export class RendererPluginRuntime {
       status: "bundling",
       moduleCount: source.moduleCount,
       source: source.source,
+      manifest: source.manifest,
     };
     this.host.state(baseInfo);
     const objects = new Set<THREE.Object3D>();
@@ -65,11 +55,19 @@ export class RendererPluginRuntime {
     try {
       const api = this.createApi(source.id, objects, resources);
       const exports = evaluatePluginBundle(source.code);
-      const exported = (exports.default ?? exports.plugin ?? exports) as
-        PluginDefinition | PluginDefinition["activate"];
-      if (!exported || (typeof exported !== "function" && typeof exported !== "object"))
-        throw new Error("既定exportはプラグインオブジェクトまたはactivate関数である必要があります");
-      const definition: PluginDefinition = typeof exported === "function" ? { activate: exported } : exported;
+      const exported = exports.default ?? exports.plugin ?? exports;
+      // Pre-module renderer packages did not have an API-version field.
+      const legacy = typeof exported === "function" ? { activate: exported } : exported;
+      const candidate =
+        legacy &&
+        typeof legacy === "object" &&
+        !("apiVersion" in legacy) &&
+        !("objects" in legacy) &&
+        !("effects" in legacy)
+          ? { ...legacy, apiVersion: 1 }
+          : legacy;
+      const definition = validateModuleDefinition(candidate, source.manifest);
+      this.registry.register(source.id, definition, api);
       const activated = await definition.activate?.(api);
       const activation = activated && typeof activated === "object" ? (activated as PluginDefinition) : undefined;
       const dispose =
@@ -79,6 +77,8 @@ export class RendererPluginRuntime {
       const info: RendererPluginInfo = {
         ...baseInfo,
         status: "active",
+        objects: definition.objects?.map(moduleContributionInfo),
+        effects: definition.effects?.map(moduleContributionInfo),
         bundleBytes: new TextEncoder().encode(source.code).byteLength,
       };
       this.instances.set(source.id, {
@@ -93,10 +93,12 @@ export class RendererPluginRuntime {
       this.host.requestRender();
       return info;
     } catch (error) {
+      this.registry.unregister(source.id);
       releasePluginObjects(objects, this.host.context()?.scene);
       resources.dispose();
       const info: RendererPluginInfo = { ...baseInfo, status: "error", error: errorMessage(error) };
       this.host.state(info);
+      this.host.requestRender();
       return info;
     }
   }
@@ -105,10 +107,11 @@ export class RendererPluginRuntime {
     const instance = this.instances.get(id);
     if (!instance) return;
     this.instances.delete(id);
+    this.registry.unregister(id);
     try {
       await instance.dispose?.();
     } catch (error) {
-      console.error(`[plugin:${id}] dispose`, error);
+      console.error(`[module:${id}] dispose`, error);
     }
     releasePluginObjects(instance.objects, this.host.context()?.scene);
     instance.resources.dispose();
@@ -149,6 +152,7 @@ export class RendererPluginRuntime {
       version: 1 as const,
       own: <T extends { dispose(): void }>(resource: T) => resources.own(resource),
       three: THREE,
+      tsl: TSL,
       get renderer() {
         return context()?.renderer;
       },
@@ -161,7 +165,7 @@ export class RendererPluginRuntime {
       addObject(object: THREE.Object3D) {
         const scene = context()?.scene;
         if (!scene) throw new Error("レンダラーはまだ初期化されていません");
-        object.userData.gfxutlPlugin = id;
+        object.userData.gfxutlModule = id;
         objects.add(object);
         scene.add(object);
       },
@@ -170,7 +174,7 @@ export class RendererPluginRuntime {
         object.removeFromParent();
       },
       requestRender: () => host.requestRender(),
-      log: (...values: unknown[]) => console.info(`[plugin:${id}]`, ...values),
+      log: (...values: unknown[]) => console.info(`[module:${id}]`, ...values),
     });
   }
 }
@@ -183,7 +187,7 @@ function evaluatePluginBundle(code: string) {
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error || "プラグインのロードに失敗しました");
+  return error instanceof Error ? error.message : String(error || "モジュールのロードに失敗しました");
 }
 
 /** Free plugin-owned meshes while preserving resources still used elsewhere in the scene. */
@@ -214,8 +218,11 @@ function releasePluginObjects(objects: Set<THREE.Object3D>, scene?: THREE.Scene)
     try {
       resource.dispose();
     } catch (error) {
-      console.error("Plugin resource disposal failed", error);
+      console.error("Module resource disposal failed", error);
     }
   }
   objects.clear();
 }
+
+/** Compatibility with the renderer-plugin protocol. */
+export { RendererModuleRuntime as RendererPluginRuntime };

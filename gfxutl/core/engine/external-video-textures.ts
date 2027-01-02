@@ -1,7 +1,7 @@
 import type * as THREE from "three/webgpu";
 
 // Three.js 0.186.1 uploads VideoFrameTexture as an ordinary 2D texture. Keep
-// this adapter local to each WebGPU backend; WebGL keeps its native upload path.
+// this adapter local to each WebGPU backend.
 type VideoTexture = THREE.Texture & { isVideoFrameTexture?: boolean };
 type SampleGenerator = (
   texture: VideoTexture,
@@ -21,7 +21,6 @@ type Builder = {
 };
 type Binding = { isSampledTexture?: boolean; texture?: VideoTexture };
 type Backend = {
-  isWebGPUBackend?: boolean;
   get(texture: THREE.Texture): { externalTexture?: VideoFrame; initialized?: boolean; version?: number };
   createTexture(texture: VideoTexture, options?: object): void;
   createDefaultTexture(texture: VideoTexture): void;
@@ -39,7 +38,7 @@ const isVideo = (texture?: VideoTexture) => texture?.isVideoFrameTexture === tru
 /** Install after renderer.init(), before any shader compilation or rendering. */
 export function enableExternalVideoTextures(renderer: { backend: unknown }) {
   const backend = renderer.backend as Backend;
-  if (!backend?.isWebGPUBackend || installed.has(backend)) return;
+  if (installed.has(backend)) return;
   installed.add(backend);
 
   let placeholder: VideoFrame | undefined;

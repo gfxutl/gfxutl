@@ -304,18 +304,27 @@ export function EditorContextMenu() {
                     >
                       {t("フィルター")}
                     </MenuItem>
-                    <MenuItem
-                      icon={<Type />}
-                      onClick={(event) => run(event, () => controller.addText2DObject(placement))}
-                    >
-                      2D Text
-                    </MenuItem>
-                    <MenuItem
-                      icon={<Type />}
-                      onClick={(event) => run(event, () => controller.addText3DObject(placement))}
-                    >
-                      3D Text
-                    </MenuItem>
+                    <Menu>
+                      <MenuTrigger disableButtonEnhancement>
+                        <MenuItem icon={<Type />}>Text</MenuItem>
+                      </MenuTrigger>
+                      <MenuPopover>
+                        <MenuList aria-label="Text">
+                          <MenuItem
+                            icon={<Type />}
+                            onClick={(event) => run(event, () => controller.addText2DObject(placement))}
+                          >
+                            2D
+                          </MenuItem>
+                          <MenuItem
+                            icon={<Type />}
+                            onClick={(event) => run(event, () => controller.addText3DObject(placement))}
+                          >
+                            3D
+                          </MenuItem>
+                        </MenuList>
+                      </MenuPopover>
+                    </Menu>
                     <Menu>
                       <MenuTrigger disableButtonEnhancement>
                         <MenuItem icon={<Box />}>{t("3Dオブジェクト")}</MenuItem>

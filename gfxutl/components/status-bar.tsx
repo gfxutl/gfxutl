@@ -30,13 +30,7 @@ export function StatusBar() {
   const mediaMax = state.mediaBuffer.maxBytes / 1024 / 1024;
   const ramPreviewEnabled = state.settings.ramPreviewEnabled;
   const gpuContext =
-    state.engine === "webgpu"
-      ? "WebGPU"
-      : state.engine === "webgl2"
-        ? "WebGL"
-        : state.engine === "unsupported"
-          ? t("GPU利用不可")
-          : t("GPU初期化中");
+    state.engine === "webgpu" ? "WebGPU" : state.engine === "unsupported" ? t("GPU利用不可") : t("GPU初期化中");
   return (
     <footer className="status-bar panel">
       <TabList className="bottom-pane-tabs" size="small" selectedValue="timeline" aria-label={t("下部ペイン")}>

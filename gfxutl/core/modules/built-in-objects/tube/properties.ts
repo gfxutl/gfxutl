@@ -1,0 +1,55 @@
+import { defineObjectProperties } from "../shared/object-properties";
+
+export default defineObjectProperties("tube", "TubeGeometry", {
+  argument0: {
+    type: "number",
+    label: "管分割",
+    default: 64,
+    path: ["geometry", "args", 0],
+    integer: true,
+    min: 1,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument1: {
+    type: "number",
+    label: "半径",
+    default: 0.2,
+    path: ["geometry", "args", 1],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument2: {
+    type: "number",
+    label: "径分割",
+    default: 12,
+    path: ["geometry", "args", 2],
+    integer: true,
+    min: 1,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  argument3: {
+    type: "boolean",
+    label: "閉じる",
+    default: 0,
+    path: ["geometry", "args", 3],
+    trueValue: 1,
+    falseValue: 0,
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+  points3D: {
+    type: "json",
+    label: "3Dパス",
+    default: [
+      [-1.5, -0.8, 0],
+      [-0.5, 0.8, 0.4],
+      [0.5, -0.4, -0.4],
+      [1.5, 0.8, 0],
+    ],
+    path: ["geometry", "points3D"],
+    group: "ジオメトリ",
+    visibleWhen: [{ path: ["kind"], equals: "object" }],
+  },
+});

@@ -220,6 +220,7 @@ export async function replaceCanvas(
     | "resolveImageTexture"
     | "ThreeRendererCore"
     | "ThreeSceneCore"
+    | "pluginRuntime"
     | "ThreeTransformHandles"
     | "ThreeCameraHandles"
     | "THREE"
@@ -287,8 +288,10 @@ export async function replaceCanvas(
       resolveTexture: (assetId, usage) => runtimeContext.resolveImageTexture(assetId, usage),
     },
   );
-  runtimeContext.sceneCore = new runtimeContext.ThreeSceneCore(runtimeContext.graphics.scene, (assetId, usage) =>
-    runtimeContext.resolveImageTexture(assetId, usage),
+  runtimeContext.sceneCore = new runtimeContext.ThreeSceneCore(
+    runtimeContext.graphics.scene,
+    (assetId, usage) => runtimeContext.resolveImageTexture(assetId, usage),
+    runtimeContext.pluginRuntime.registry,
   );
   runtimeContext.transformHandles = new runtimeContext.ThreeTransformHandles(
     runtimeContext.graphics.previewOverlayScene,
@@ -357,7 +360,8 @@ export async function recoverRenderer(
 }
 
 export function visualEffectSignature(
-  runtimeContext: Pick<WorkerContext, "isNeutralColorGrading" | "shaderEffectStructure" | "maskStructure">,
+  runtimeContext: Pick<WorkerContext, "isNeutralColorGrading" | "shaderEffectStructure" | "maskStructure"> &
+    Partial<Pick<WorkerContext, "pluginRuntime">>,
   clip: RenderClip,
 ) {
   return JSON.stringify([
@@ -369,6 +373,7 @@ export function visualEffectSignature(
     ),
     runtimeContext.maskStructure(clip.masks),
     clip.propertyActionOrder,
+    runtimeContext.pluginRuntime?.registry?.revision,
   ]);
 }
 

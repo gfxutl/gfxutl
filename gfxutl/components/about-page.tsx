@@ -131,7 +131,7 @@ export function AboutPage() {
           title={t("動作環境")}
           intro={t("ローカルファイルを安全に扱うため、HTTPSで提供されるChromium系ブラウザを推奨します。")}
           rows={[
-            { name: "WebGPU", description: t("GPUレンダリング。未対応環境ではWebGL 2へ切替"), meta: t("推奨") },
+            { name: "WebGPU", description: t("GPUレンダリング。WebGPU対応環境が必要"), meta: t("必須") },
             { name: "WebCodecs", description: t("動画・音声のデコードとプレビューキャッシュ"), meta: t("必須") },
             {
               name: "File System Access",
@@ -204,7 +204,7 @@ export function AboutPage() {
             },
             {
               name: "Renderer core",
-              description: t("Three.js WebGPU / WebGLレンダー基盤"),
+              description: t("Three.js WebGPUレンダー基盤"),
               meta: "TypeScript",
               href: `${REPOSITORY_URL}/tree/main/gfxutl/core/engine`,
             },
