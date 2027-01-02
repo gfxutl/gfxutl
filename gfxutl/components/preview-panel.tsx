@@ -816,7 +816,7 @@ export function PreviewPanel() {
             aria-keyshortcuts="Control+Meta+1"
             title={`${t("カメラを含むシーン全体を俯瞰")} (Ctrl+Meta+1)`}
           >
-            {t("Inspector")}
+            {t("インスペクター")}
           </Tab>
         </div>
         <div className="preview-tab-object preview-tab-camera">
@@ -827,7 +827,7 @@ export function PreviewPanel() {
             aria-keyshortcuts="Control+Meta+2"
             title={`${t("{name}の視点をプレビュー", { name: cameraName })} (Ctrl+Meta+2)`}
           >
-            {t("Camera")}
+            {t("カメラ")}
           </Tab>
         </div>
         {gfxTextTabs.map((entry) => (
